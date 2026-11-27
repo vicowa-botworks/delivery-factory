@@ -71,14 +71,22 @@ factory/install.sh --json --target <project-checkout> --reviewer-team <team-slug
 ```
 
 `{"ok":true,"checks":{...}}` means the timer is armed and read back from
-systemd; `"ok":false` names the failed check in `reason`, and no unit was
-written. Branch on the exit code: `0` done, `1` a named check failed, `2` bad
-arguments, `3` this machine cannot host the harness at all. Checks that
+systemd; `"ok":false` names the failure in `reason`, and no unit was written.
+The keys answer one question each: `ok` is this action's verdict, `checks`
+holds only the probes this script ran (`pass`, `fail` or `warn`), and what the
+supervisor itself said arrives as a top-level `status` string — never as a
+check, because a probe named `verdict` answering `pass` inside four failing
+probes once read to an automation as a healthy machine. Branch on the exit
+code: `0` done — including tearing down a name that was never installed, which
+answers `verified absent` rather than failing — `1` a named check failed, `2`
+bad arguments or a name that cannot be resolved, `3` this machine cannot host
+the harness at all. Checks that
 matter to an operator: `"linger":"warn"` (the timer dies at logout until
 `loginctl enable-linger <user>`), `"opencode":"warn"` (ticks will fail until
 the CLI is on PATH), `"harness-current":"warn"` (pull the harness first). A
-dry run with `--dry-run` answers the same questions without writing anything;
-`--verify` re-checks a machine that already has an install. The full unit
+dry run with `--dry-run` answers the same questions without writing anything,
+and its envelope says `dry run only` — never `removed`; `--verify` re-checks a
+machine that already has an install. The full unit
 file, knob table and journal vocabulary are in
 [`docs/factory.md`](docs/factory.md); [`factory/install.sh --help`](factory/install.sh)
 prints every option.

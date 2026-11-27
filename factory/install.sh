@@ -165,6 +165,10 @@ say() { printf '%s\n' "$*" >&2; }
 # from the journal, not from the terminal the installer had open.
 CHECKS=
 REASONS=
+# The machine's own sentence, when a mode managed to ask it (`--verify` runs `factory.sh --status`).
+# Kept apart from CHECKS because it is not a verdict of ours: CHECKS says what this tool concluded,
+# STATUS_LINE says what the supervisor said back.
+STATUS_LINE=
 BLOCK=0
 check() { # check <name> <pass|fail|warn> [detail]
 	local name=$1 state=$2 detail=${3-}
@@ -175,7 +179,20 @@ check() { # check <name> <pass|fail|warn> [detail]
 	fi
 	say "  [$state] $name${detail:+ -- $detail}"
 }
-j_escape() { printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'; }
+# JSON's own escapes for the five characters that can otherwise end a string or make the whole
+# object unparseable, then the C0 controls are deleted. The reason this closes the class instead
+# of trusting callers: the envelope's ONLY job is to be parsed, and every detail value today is
+# single-line -- a `--name` with a quote in it, or a path a filesystem handed back with a control
+# byte, would otherwise print something `jq` refuses and the agent reading it has no verdict.
+j_escape() {
+	local s=${1-}
+	s=${s//\\/\\\\}
+	s=${s//\"/\\\"}
+	s=${s//$'\t'/\\t}
+	s=${s//$'\r'/\\r}
+	s=${s//$'\n'/\\n}
+	printf '%s' "$s" | tr -d '\001-\010\013\014\016-\037'
+}
 finish() { # finish <true|false> <reason> <exit-code>
 	# The envelope is stdout's ONLY line: the whole point of --json is that an agent may parse
 	# it, and a journal echo appended after the object would poison every parse. So the
@@ -192,6 +209,14 @@ finish() { # finish <true|false> <reason> <exit-code>
 		fi
 		if [ -n "$TARGET" ]; then
 			printf ',"target":"%s"' "$(j_escape "$TARGET")"
+		fi
+		# The supervisor's own first line, when --verify got one. It is a field and not a check
+		# because it is not ours to grade: `.checks` answers "did this tool's probes pass", and a
+		# key called `verdict` answering `pass` while four probes around it answered `fail` read
+		# as a healthy machine to anything branching on it. What it really meant -- `--status`
+		# spoke -- is now that key's name; what it SAID is here, where a parser can use it.
+		if [ -n "$STATUS_LINE" ]; then
+			printf ',"status":"%s"' "$(j_escape "$STATUS_LINE")"
 		fi
 		if [ -n "$reason" ]; then
 			printf ',"reason":"%s"' "$(j_escape "$reason")"
@@ -216,7 +241,24 @@ finish() { # finish <true|false> <reason> <exit-code>
 resolve_name() {
 	[ -n "$NAME" ] && return 0
 	if [ -n "$TARGET" ]; then
+		# A target's units are named for its ORIGIN slug, not for the directory it happens to
+		# sit in: that is what the install path writes (`NAME="${repo##*/}-factory"` below).
+		# Deriving from the basename here made the two halves disagree -- a clone into a renamed
+		# directory installed the units under the origin's slug and then resolved a name built
+		# from the directory, so `--uninstall --target <dir>` could not find the timer this same
+		# tool had armed. It refuses rather than removing the wrong thing, but the README's quick
+		# start passes --target with no --name, so that is the documented path it breaks.
+		local slug
+		slug=$(git -C "$TARGET" remote get-url origin 2>/dev/null |
+			sed -e 's#/*$##' -e 's#^[a-z+]*://[^/]*/##' -e 's#^git@[^:]*:##' -e 's#\.git$##' -e 's#.*/##')
+		if [ -n "$slug" ]; then
+			NAME="$slug-factory"
+			return 0
+		fi
+		# No origin to read: the directory is all the machine has. Say where the name came from
+		# rather than letting a guess arrive as a fact.
 		NAME="$(basename -- "${TARGET%/}")-factory"
+		say "install: $TARGET has no readable origin -- guessing the unit name $NAME from its directory; pass --name to be sure"
 		return 0
 	fi
 	local found n
@@ -239,7 +281,7 @@ resolve_name() {
 # enable reads enabled only to whoever believes the installer's last line (#1180's lesson, one
 # level down).
 do_verify() {
-	local units_dir service timer st nextline execline rootline verdict rc
+	local units_dir service timer st nextline execline rootline verdict rc unitknown unit_known
 	units_dir=$(factory_units_dir)
 	service="$units_dir/$NAME.service"
 	timer="$units_dir/$NAME.timer"
@@ -248,20 +290,45 @@ do_verify() {
 	else
 		check unit-files fail "missing $service or $timer"
 	fi
+	# One authority for "does systemd know this timer at all", read once and used by the three
+	# rows below. Without it each row invented its own answer and all three were wrong about a
+	# name that does not exist: `list-timers` prints a header and a blank line for a unit it has
+	# never heard of, `awk '{print $1, $2}'` turns that blank into a single space, and the space
+	# is a non-empty string -- so `timer-scheduled` answered PASS with `next= ` on a machine
+	# holding no timer (measured at c06a580 and still here: `[pass] timer-scheduled -- next= `).
+	# `is-active` answers `inactive` for an unknown unit too, which is exactly what an installed
+	# and idle timer answers, so a missing unit read as a merely idle one.
+	unitknown=$( { systemctl --user list-unit-files --no-legend --no-pager "$NAME.timer" 2>/dev/null || true; } | tr -d '[:space:]')
+	if [ -n "$unitknown" ]; then
+		unit_known=1
+	else
+		unit_known=0
+	fi
 	if systemctl --user list-unit-files --no-legend --no-pager "$NAME.timer" 2>/dev/null | grep -q enabled; then
 		check timer-enabled pass ""
 	else
-		check timer-enabled fail "$NAME.timer is not enabled"
+		if [ "$unit_known" = "1" ]; then
+			check timer-enabled fail "$NAME.timer is not enabled"
+		else
+			check timer-enabled fail "$NAME.timer is not on this machine at all"
+		fi
 	fi
 	st=$(systemctl --user is-active "$NAME.timer" 2>/dev/null || true)
 	if [ "$st" = "active" ]; then
 		check timer-active pass ""
+	elif [ "$unit_known" = "0" ]; then
+		check timer-active fail "$NAME.timer is not known to systemd: state=$st is what an unknown unit answers"
 	else
 		check timer-active warn "state=$st (idle is fine; missing is not)"
 	fi
-	nextline=$( { systemctl --user list-timers --no-pager "$NAME.timer" 2>/dev/null || true; } | sed -n '2p' | awk '{print $1, $2}')
+	# `NF` drops a whitespace-only row, and the trailing-space trim is the belt: an empty field
+	# must never satisfy a claim that something is scheduled.
+	nextline=$( { systemctl --user list-timers --no-pager "$NAME.timer" 2>/dev/null || true; } | sed -n '2p' | awk 'NF{print $1, $2}')
+	nextline=${nextline%"${nextline##*[![:space:]]}"}
 	if [ -n "$nextline" ]; then
 		check timer-scheduled pass "next=$nextline"
+	elif [ "$unit_known" = "0" ]; then
+		check timer-scheduled fail "$NAME.timer is not on this machine: nothing is scheduled"
 	else
 		check timer-scheduled fail "no elapse armed: a timer that will not fire"
 	fi
@@ -287,10 +354,16 @@ do_verify() {
 	# this script mid-claim and leave the envelope unparsed -- rc 1 with no reason.
 	verdict=$( { FACTORY_ROOT=${rootline:-${FACTORY_ROOT:-}} "$FACTORY_HARNESS/factory/factory.sh" --status 2>/dev/null || true; } | sed -n '1p')
 	if [ -n "$verdict" ]; then
-		check verdict pass "${verdict%% *}"
+		STATUS_LINE=$verdict
+		# The sentence's own label is stripped for the human row and the sentence is printed in
+		# full on the next line: `${verdict%% *}` used to be the detail, and the first word of
+		# `factory.sh --status` is the word `verdict:`, so the row read `it answered: verdict:` --
+		# a detail that quoted the label and repeated nothing. `.status` carries the whole line as
+		# the supervisor wrote it, which is what docs/factory.md quotes.
+		check status-reads pass "the supervisor answered; the sentence is in .status"
 		say "install: verdict: $verdict"
 	else
-		check verdict fail "factory.sh --status answered nothing"
+		check status-reads fail "factory.sh --status answered nothing"
 	fi
 	[ "$BLOCK" = "1" ] && finish false "$REASONS" 1
 	finish true "healthy" 0
@@ -298,7 +371,15 @@ do_verify() {
 
 # ---------- uninstall ----------
 do_uninstall() {
-	local out rc=0 dry=()
+	local units_dir service timer had out rc=0 dry=() left
+	units_dir=$(factory_units_dir)
+	service="$units_dir/$NAME.service"
+	timer="$units_dir/$NAME.timer"
+	# Was there anything under this name at all? Recorded BEFORE the handoff, because the only
+	# honest difference between "removed it" and "there was nothing to remove" is a look taken
+	# while both were still true.
+	had=0
+	{ [ -f "$service" ] || [ -f "$timer" ]; } && had=1
 	[ "$DRY" = "1" ] && dry=(--dry-run)
 	out=$("$FACTORY_DIR/install-timer.sh" --remove "${dry[@]}" --name "$NAME" 2>&1) || rc=$?
 	if [ -n "$out" ]; then
@@ -308,8 +389,45 @@ do_uninstall() {
 		check install-timer-remove fail "rc=$rc (its sentences above name the condition)"
 		finish false "removal refused" 1
 	fi
-	check install-timer-remove pass "units removed"
-	finish true "removed $NAME" 0
+	# A rehearsal must not report the thing it rehearsed. install-timer prints DRY-RUN lines and
+	# writes no units, and `rm -f` of a unit that is absent is a no-op that exits 0 -- so the
+	# handoff's rc says nothing here, and believing it is how an agent that rehearsed a teardown
+	# ends up convinced the timer is off. Same rule as the install path, same words.
+	if [ "$DRY" = "1" ]; then
+		if [ "$had" = "1" ]; then
+			check install-timer-remove pass "dry run: it would remove $service and $timer, nothing was written"
+		else
+			check install-timer-remove pass "dry run: nothing is installed under $NAME, nothing to remove"
+		fi
+		finish true "dry run only" 0
+	fi
+	# Read the machine, never the writer's last line (#1180). Both authorities: the files, and
+	# systemd's own list -- a unit file left behind is a timer that still fires, and a file that
+	# is gone while systemd still lists the unit means a daemon-reload that did not land.
+	left=
+	[ -f "$service" ] && left="$left $service"
+	[ -f "$timer" ] && left="$left $timer"
+	if [ -n "$left" ]; then
+		check read-back fail "unit files survived the removal:$left"
+		check install-timer-remove pass "install-timer.sh returned 0"
+		finish false "removal not confirmed" 1
+	fi
+	if systemctl --user list-unit-files --no-legend --no-pager "$NAME.service" 2>/dev/null | grep -q . ||
+		systemctl --user list-unit-files --no-legend --no-pager "$NAME.timer" 2>/dev/null | grep -q .; then
+		check read-back fail "systemd still lists $NAME -- run 'systemctl --user daemon-reload'"
+		check install-timer-remove pass "install-timer.sh returned 0"
+		finish false "removal not confirmed" 1
+	fi
+	check read-back pass "no unit files under $NAME, and systemd lists neither unit"
+	if [ "$had" = "1" ]; then
+		check install-timer-remove pass "units removed"
+		finish true "removed $NAME" 0
+	fi
+	# Nothing was ever installed under this name. The goal state holds and is verified, so this is
+	# not a failure -- but the reason says which of the two happened, because `removed <name>` is
+	# a sentence about an act, and no act took place.
+	check install-timer-remove pass "nothing was installed under $NAME"
+	finish true "nothing was installed under $NAME; verified absent" 0
 }
 
 if [ "$MODE" = "verify" ]; then
