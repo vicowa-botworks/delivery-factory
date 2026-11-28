@@ -72,8 +72,42 @@ done
 	exit 2
 }
 
-factory_preflight
-[ -n "$NAME" ] || NAME="${FACTORY_NAME}-factory"
+# `--remove` gets a different preamble from `--install`, and the difference is a measured
+# failure rather than tidiness. `factory_preflight` demands git, gh and opencode on PATH,
+# an authenticating `gh auth status`, a `$FACTORY_ROOT` that is a git repository, and a
+# repository identity -- and dies without them. A teardown addresses two unit files and
+# systemd: it has no business asking who owns a repository, and every one of those demands
+# is a door that shuts the exact moment a timer must come off -- the repository is gone, gh
+# is logged out, or the caller is standing outside any checkout. Measured 27 Nov through the
+# front door from a directory that is not a checkout: every `install.sh --uninstall --name X`
+# answered `removal refused` with `cannot determine the repository from origin`, so the one
+# verb that takes a timer away had never run name-only anywhere, and no leg covered it
+# (H-0410 review item 1, `factory/selftest.d/005-agent-front-door.sh` legs 8-12).
+if [ "$MODE" = "remove" ]; then
+	# The journal still belongs to a tree -- `$FACTORY_ROOT`, which the front door has already
+	# set from --target -- and the unit name comes off that tree when the tree can name itself,
+	# and is demanded only when it cannot. Demanding it unconditionally was a refusal of the very
+	# shape this block exists to remove, and `make verify` said so: measured 28 Nov at 99530f6,
+	# `a stale tree can still be taken off` (`factory/selftest.sh:14643 install_remove_never_refused`,
+	# #249's polarity claim) answered rc 1 with `--remove needs --name` -- a stale checkout, which
+	# is a real repository with an origin, could no longer be uninstalled unless the caller already
+	# knew the name this tool derives by itself. The refusal is now reserved for the state that
+	# genuinely has nothing to read, and its wording names that state.
+	if [ -z "$NAME" ]; then
+		# The slug expression the install path and the front door both use, so a teardown addresses
+		# the units the install armed. `|| true` inside the substitution is not decoration: with
+		# `set -euo pipefail` a git failure here would abort the script in the assignment's status
+		# instead of falling through to the refusal, which is the truncation class H-0410 already
+		# met twice in the front door.
+		NAME=$({ git -C "${FACTORY_ROOT:-/nonexistent}" remote get-url origin 2>/dev/null || true; } |
+			sed -e 's#/*$##' -e 's#^[a-z+]*://[^/]*/##' -e 's#^git@[^:]*:##' -e 's#\.git$##' -e 's#.*/##')
+		[ -n "$NAME" ] && NAME="$NAME-factory"
+	fi
+	[ -n "$NAME" ] || die "--remove needs --name: neither --name nor an origin under ${FACTORY_ROOT:-<unset>} names a unit to take off; pass --name <repo>-factory"
+else
+	factory_preflight
+	[ -n "$NAME" ] || NAME="${FACTORY_NAME}-factory"
+fi
 
 # The unit runs `ExecStart=$FACTORY_HARNESS/factory/factory.sh` (H-0407: the harness tree and the
 # target tree are two things), so that path has to contain the harness *at boot time* -- which means
@@ -81,7 +115,11 @@ factory_preflight
 # A timer installed from a worktree whose branch is not merged therefore points at whatever the
 # primary checkout happens to hold, and if main does not carry factory/ yet, every activation finds
 # no script, exits 127, and looks like a machine that is trying.
-if [ ! -x "$FACTORY_HARNESS/factory/factory.sh" ]; then
+# Not on the teardown: a harness tree that has moved or lost its script is a reason not to ARM
+# a timer, never a reason a person cannot take one off the machine. Refusing there makes the
+# unit file unremovable by the only tool that knows its name -- so the timer keeps firing at a
+# path that answers 127, which is the failure this block exists to prevent.
+if [ "$MODE" != "remove" ] && [ ! -x "${FACTORY_HARNESS:-}/factory/factory.sh" ]; then
 	printf 'install-timer: %s has no executable factory/factory.sh.\n' "$FACTORY_HARNESS" >&2
 	printf '  The timer runs the harness from its primary checkout, so the harness must be merged\n' >&2
 	printf '  there first -- or point the install at the tree that holds it: FACTORY_HARNESS=<checkout> %s --install\n' "$0" >&2
@@ -173,7 +211,15 @@ if [ "$MODE" = "remove" ]; then
 	systemctl_user stop "$NAME.service" || true
 	run_action rm -f -- "$SERVICE" "$TIMER"
 	systemctl_user daemon-reload
-	log_event "TIMER-REMOVED $NAME ($SERVICE, $TIMER)"
+	# A rehearsal does not get the act's journal line. TIMER-REMOVED is what a later
+	# reader asks when they want to know who took a timer off this machine, and a dry run
+	# that writes it leaves evidence of something nobody did -- the phantom this harness
+	# keeps paying for (#1180), one file down from the front door.
+	if [ "$DRY_RUN" = "1" ]; then
+		log_event "TIMER-REMOVE-DRY $NAME ($SERVICE, $TIMER)"
+	else
+		log_event "TIMER-REMOVED $NAME ($SERVICE, $TIMER)"
+	fi
 	exit 0
 fi
 

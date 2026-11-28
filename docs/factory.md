@@ -846,6 +846,31 @@ classifier label line that can name any other class (H-0140): stop, and nothing 
 
 ## Installing it
 
+Agents and automation start from `factory/install.sh`, the front door over `install-timer.sh`:
+`--target` and the reviewer knobs as flags, every machine check run **before** any write, a
+one-line `--json` verdict on stdout (prose goes to stderr), exit codes an automation can branch
+on (`0` done, `1` a named check failed and the envelope names it, `2` bad arguments, `3` this
+machine cannot host the harness), a `--dry-run` that answers the same questions writing nothing,
+and a `--verify` that reads an existing install back from systemd and the files rather than
+believing an installer's last line. It adds checks and a verdict and **no policy**:
+`install-timer.sh` remains the only writer of unit files, and every front-door run journals
+`INSTALL-true` / `INSTALL-false` with its refusals. A person following this page by hand may run
+either door -- the front door's checks are the same refusals `install-timer.sh` will make, read
+out before the sequence instead of at its end.
+
+The envelope is a contract because an agent branches on it instead of reading it, so each key answers
+exactly one question. `.ok` is this action's verdict, `.reason` the sentence explaining it, and
+`.checks` holds only the probes this tool ran itself, keyed by probe name, each `pass`, `fail` or
+`warn`. Nothing in that column is the machine's own state. `--verify` asks the supervisor, and its
+first line arrives as a top-level `.status` string -- a field, not a check, because it is not ours to
+grade -- while the probe `status-reads` answers only whether that line parsed. Before this commit the
+probe was named `verdict`, and that is how an empty machine read healthy: on a name no unit and no
+file holds, the shipped envelope carried `verdict:pass` inside `unit-files:fail`,
+`timer-enabled:fail`, `exec-path:fail` and `target-pinned:fail` (`install.sh --verify --name
+ghost-factory-unit --json` measures it, `ok:false`, rc 1). Both halves of #4's fix are structural: the
+key no longer claims to be a verdict, and `--verify` reads `--status` in the same call, so two answers
+about one machine can no longer be produced by two calls that disagree.
+
 Generate the units; do not copy them out of a README. `factory/install-timer.sh` asks the machine
 where `gh` and `opencode` actually live, derives the unit's `TimeoutStartSec` from `FACTORY_BUDGET`,
 and refuses to install anything that would fail quietly:
