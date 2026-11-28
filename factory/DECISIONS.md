@@ -43,890 +43,6 @@ harness log now lives here, at `factory/DECISIONS.md`, with its own prefix, and 
 occasional line in `docs/factory.md` that predates the split. `D-0013` in anything written before 6 Nov
 means `H-0013` here. Nothing was renumbered out of existence; the numbers moved prefix, not order.
 
-## H-0001 · The harness lives in the repository, not in a shared skill
-
-- Question: where does the delivery loop live -- in this repository, or in the shared agent-skill
-  tree where every project could use it?
-- Options: in this repository | in the shared skills repository
-- Chose: in this repository
-- Why: the loop is only trustworthy where this repository's own gate runs. `.opencode/` is already
-  tracked for `issue-check` and `adversarial-review`, and a harness that lives outside the tree it
-  drives cannot pin `make verify`, cannot be reviewed with the change it is merged alongside, and
-  cannot be reverted with the code it was written for. The generality the second option offers is
-  bought later by lifting the scripts once they have survived a real queue -- nothing in them may
-  name this repository, which is why `FACTORY_REPO` is read from `origin` and `FACTORY_REVIEWER` is
-  an override.
-- Checkpoint: 122a80ee2b4a324562e8de82a025a47a6e4dae07
-- Effect: factory/factory.sh, factory/triage.sh, factory/common.sh, .opencode/skills/factory/SKILL.md
-
-## H-0002 · Mechanical GitHub actions are bash; a model is only for judgement
-
-- Question: does a tick perform every action, or does the supervisor do the ones that need no
-  judgement itself?
-- Options: a tick does everything, so there is one code path | the supervisor does the mechanical
-  ones in bash and starts a session only for judgement
-- Chose: the supervisor does the mechanical ones in bash and starts a session only for judgement
-- Why: measured on 4 Nov, four of the five open pull requests needed one `gh` call and no judgement
-  at all -- request a reviewer, merge an approved PR. Routing those through a session means they
-  wait for a session, and a session is exactly the thing that has been dying. It also puts a model
-  in the path of an irreversible action for no reason: `factory_merge` re-reads `reviewDecision`,
-  `mergeable`, `mergeStateStatus` and every check from the API immediately before merging and
-  refuses unless all four still say yes.
-- Checkpoint: 122a80ee2b4a324562e8de82a025a47a6e4dae07
-- Effect: factory/factory.sh
-
-## H-0003 · Never merge unapproved; poll forever, at a relaxed interval
-
-- Question: what does the loop do with a pull request that is green but has no review?
-- Options: merge it once every check is green | park it after N days and report | keep asking for a
-  review forever, slowing to a 30-minute cadence, and never merge it
-- Chose: keep asking for a review forever, slowing to a 30-minute cadence, and never merge it
-- Why: the user's rule, given directly. An approval is a human statement about code, and a machine
-  that can substitute its own judgement about a green tick has replaced the only control the process
-  has left. The park half of the second option is what loses work -- #212 and #214 were already
-  three days invisible when this was decided, and a parked unit is invisible with a label on it. So
-  the wait is unbounded and loud instead: `FACTORY_REVIEW_POKES=1800`, `FACTORY_ESCALATE_AFTER=86400`
-  posts one comment a day saying what is blocking and that nothing has been parked.
-- Checkpoint: 122a80ee2b4a324562e8de82a025a47a6e4dae07
-- Effect: factory/common.sh, factory/factory.sh
-
-## H-0004 · `question` is denied to the agent; a question becomes a logged decision
-
-- Question: how does a headless session handle a decision point -- stall, or decide?
-- Options: leave `question` available and let the tick stall | deny the tool and require a
-  checkpoint-plus-log procedure instead | deny the tool and let the model improvise
-- Chose: deny the tool and require a checkpoint-plus-log procedure instead
-- Why: `question` pauses and presents the question to a user, and `opencode run` renders no question
-  UI. Leaving it available does not produce an answer, it produces a worktree held until the
-  wall-clock ceiling kills the tick, with no reason recorded anywhere. Denied, the call returns an
-  error to the model, and there has to be something to do instead of improvising -- hence the
-  tie-break order in the skill (dependency rule #856 first, then decode-ambiguity-toward-lockout
-  #873, then refuse-rather-than-proceed, then blast radius, then reversibility, then what the
-  surrounding code already does) and the escalation list for the four classes of decision that are
-  not the agent's: dependencies, security semantics, publishing, deleting data.
-- Checkpoint: 122a80ee2b4a324562e8de82a025a47a6e4dae07
-- Effect: .opencode/opencode.jsonc, .opencode/skills/factory/SKILL.md
-
-## H-0005 · One decision is one commit, and rollback is `git revert`
-
-- Question: how is an autonomous decision made reversible?
-- Options: rewrite history back to before it | commit a checkpoint before it and revert the effect
-  afterwards | keep no record and rely on the branch being closed
-- Chose: commit a checkpoint before it and revert the effect afterwards
-- Why: the third is how work gets lost quietly, and the first is forbidden here on its own terms --
-  `review-loop` refuses to force-push a branch under review, and this repository has
-  `allow_squash_merge=false` and `allow_rebase_merge=false`, so history is already merge-commit
-  shaped. A checkpoint commit plus one effect commit carrying a `Decision:` trailer gives the same
-  power as a rewrite, forward-only: `git log --grep 'Decision: H-0007'` finds the effect, `git
-  revert` undoes it, and both are visible to whoever arrives next.
-- Checkpoint: 122a80ee2b4a324562e8de82a025a47a6e4dae07
-- Effect: .opencode/skills/factory/SKILL.md
-
-## H-0006 · A ref that is a backup by its name is reported, not worked
-
-- Question: the classifier finds branches with commits and no pull request; should the supervisor
-  open a pull request for every one?
-- Options: open one for each, and let review reject it | refuse the names that say backup and report
-  them | refuse every orphaned branch and report them all
-- Chose: refuse the names that say backup and report them
-- Why: measured on the first pass over this repository, five branches had no open pull request --
-  `backup/audit-page-pre-rebase`, `backup/pre-rebase-66`, `local/e2e-rig`, `fix/nav-marks-the-current-page`
-  and `chore/ignore-plock-binary`, one of them seven commits deep. The last two are unmerged work
-  worth adopting; the first three are safety copies somebody chose to keep, and a machine turning
-  one into a contribution is a machine deciding what a person meant. The third option was rejected
-  because the seventh-commits-deep branch is exactly the thing this class exists to catch: work
-  already paid for and invisible to every queue that reads issues and pull requests.
-- Checkpoint: 122a80ee2b4a324562e8de82a025a47a6e4dae07
-- Effect: factory/factory.sh (`factory_refuseto_work`)
-
-## H-0007 · Pull-request work outranks issue work, which outranks orphaned branches
-
-- Question: within one pass, what orders the units a model is offered?
-- Options: oldest `first-seen` first, regardless of kind | work nearest to merged first, age as the
-  tie-break | whatever triage happened to return
-- Chose: work nearest to merged first, age as the tie-break
-- Why: this is a deliberate reversal of a queue's usual oldest-first rule, and it is warranted by a
-  measurement rather than by taste. `red checks` and `conflict` mean a pull request that cannot be
-  merged; `unclaimed` means work that has not started. The state this repository has actually been
-  observed stuck in is a green pull request nobody is looking at, and a red one is one edit away from
-  that. An orphaned branch is last because its work is already written and its only deadline is the
-  day somebody prunes refs. Age still decides within a kind, so #199 cannot be starved by a stream of
-  new issues, and the lowest number breaks a tie because every unit is tied on the very first pass.
-- Checkpoint: 122a80ee2b4a324562e8de82a025a47a6e4dae07
-- Effect: factory/factory.sh (`factory_class_rank`)
-
-## H-0008 · The decision log is gated inside `make verify`, and the gate pins itself
-
-- Question: what makes an unattended session actually write the log -- the gate, CI, or a pre-commit
-  hook?
-- Options: check it in `make verify` | check it only in CI | a pre-commit hook | nothing, and trust
-  the skill's instructions
-- Chose: check it in `make verify`
-- Why: a pre-commit hook is per-clone and unversioned, so a fresh worktree -- which is every worktree
-  the supervisor creates -- has no hook at all; CI checks it after the push, which is the same rule
-  arriving late enough to require another commit; and the fourth option is what every previous session
-  in this repository already demonstrated it does, which is nothing at all. `verify` is the gate this
-  repository already treats as the deliverable, and the check costs milliseconds. The gate then
-  asserts its own invocation in `verify`, because the cheapest way to pass a gate is to delete the
-  line that calls it: measured by removing both lines, and the self-test refuses with
-  `a gate whose invocation has been deleted is a suggestion`.
-- Checkpoint: 55b4a2041f70eee42bbc7282c59f8fbe94204bad
-- Effect: scripts/check-decisions.py, Makefile
-
-## H-0009 · Install the timer against the harness checkout, not the primary one, until this merges
-
-- Question: which checkout does the supervisor's systemd unit point at, while the harness itself is
-  still an open pull request?
-- Options: wait for the merge, then install | point the unit at the harness worktree and reinstall
-  after the merge | point it at the primary checkout and let it fail until the merge lands
-- Chose: point the unit at the harness worktree and reinstall after the merge
-- Why: the third option is the one a person gets by accident and it is the worst of the three,
-  because it fails quietly: the timer fires, systemd finds no script at the `ExecStart` path, the unit
-  exits 127, and the journal is the only place that says so -- so `install-timer.sh` now refuses when
-  `factory/factory.sh` is not executable in the target tree, rather than installing a timer that
-  looks alive. The first option leaves the queue exactly as stuck as it is today, which is the state
-  this whole change exists to end, and the merge is the one step the factory is forbidden to perform
-  on its own pull request. The second is reversible in one command and unblocks the half that is
-  already unblocked: four review requests and one merge need no tick and no merged skill file.
-- Checkpoint: c8da095c350d472dab540579538eb5d8bc85bdbe
-- Effect: factory/install-timer.sh
-
-## H-0010 · Request the review through REST, not `gh pr edit --add-reviewer`
-
-- Question: which command asks a human for a review?
-- Options: `gh pr edit --add-reviewer` | REST `POST /pulls/N/requested_reviewers` | leave it to the
-  reviewer's own notification rules
-- Chose: REST `POST /pulls/N/requested_reviewers`
-- Why: the CLI verb is broken on this account and fails *quietly in the log, loudly in the exit code*.
-  Measured on 4 Nov while opening #217: `gh pr edit 217 --add-reviewer hermesvicowa` exited 1 with
-  nothing but `GraphQL: Projects (classic) is being deprecated …
-  (repository.pullRequest.projectCards)` on stderr, and `/requested_reviewers` stayed empty; the REST
-  POST on #217, #214, #212 and #209 all returned the reviewer and read back as requested. The whole
-  reason `needs_reviewer` exists is that nothing had ever asked, so a poke path that silently does
-  nothing rebuilds the original bug with a log line claiming otherwise. Writing and reading the same
-  fact through one route is also what keeps the two from disagreeing.
-- Checkpoint: 6ac22d91504b0f4be7f2fb2f9c76c46da358972e
-- Effect: factory/factory.sh (`factory_request_review`)
-
-## H-0011 · Name the tick's project with `$PWD`, because a unit's `WorkingDirectory` is not one
-
-- Question: how does a headless tick get told which project it is inside, when the project is what
-  defines the agent, its `deny` rules and the skill the instruction points at?
-- Options: export `PWD` for the CLI | hand the CLI a directory argument | define the `factory` agent
-  globally in `~/.config/opencode/opencode.json`
-- Chose: export `PWD` for the CLI
-- Why: in the generated unit (`Environment=PWD=@REPO@`) and again at the call site in `run_tick`
-  (`env PWD="$FACTORY_HARNESS"`), which is the half that fixes a pass started from anywhere else.
-  Measured on 5 Nov, on the unit itself. `opencode run` reads `$PWD` and chdir*s *there* -- a
-  `$PWD` naming a directory that does not exist fails with `Error: Failed to change directory to
-  <path>` -- and a real `$PWD` beats the process's own cwd (`PWD=<primary checkout>` with cwd=/tmp
-  resolved the primary's agents, not /tmp's). With no `$PWD` at all the CLI never moves and the
-  session opens in the background server's directory, here `/home/rodney` where
-  `opencode-cli serve --service` has run since 1 Nov. Nothing defines an agent there, so
-  `--agent factory` died in 90 ms on `Error: Agent not found: "factory"` for **152 passes running**,
-  4-5 Nov, while `supervisor.log` recorded only `exit=1` and systemd called the unit
-  `status=4/NOPERMISSION`; the CLI's own words appeared nowhere in the journal (0 hits for
-  `Agent not found` in `journalctl --user -u parental-lockout-factory.service` since 4 Nov), because
-  the tick's output is redirected into its per-tick log. The third option is the dangerous one, not
-  the safe one: it moves the tick's boundary out of the repository, where `make verify`, this log and
-  every review can see it, into a `$HOME` file no clone carries and nothing gates -- and the one rule
-  in the present config that the CLI resolves at all is `question: deny`, a tool name, so a copy made
-  there would inherit finding 1 of the `#217` review (why the eleven command-shaped rules bind nothing
-  yet) without inheriting the review.
-  The second option does not exist:
-  `opencode run [flags] [<message...>]` takes a message and no directory; only the top-level command
-  has the positional. So the fix is not a property of this one unit, and the unit half is the part a
-  person reading `systemctl cat` can see. Both point at the harness tree (`FACTORY_DIR/..`) and not
-  at `FACTORY_ROOT`, because `FACTORY_ROOT` is the *primary* checkout and that tree holds no
-  `.opencode/opencode.jsonc` until this branch merges (H-0009). A second change rides along because
-  the same outage was unreadable for 29 hours: `TICK-FAILED` now carries the last line of the tick's
-  own log, so the cause is in the journal rather than only in a 47-byte file nobody opens.
-- Checkpoint: 53a0850c4bc6ccb37a6004f4f2aab9cf57ed68f9
-- Effect: factory/common.sh (`FACTORY_HARNESS`), factory/factory.sh (`run_tick`),
-  factory/install-timer.sh (generated `[Service]` unit), docs/factory.md
-
-## H-0012 · Cut the worktree from the branch when the branch is already committed, and name the tree that owns it
-
-- Question: what builds a tick's worktree when the unit's branch already exists locally but nothing
-  is checked out at `$FACTORY_TREES/<slug>`?
-- Options: try the checked-out form (`worktree add "$path" "$branch"`) ahead of the two creating
-  forms and stop with the other tree's path when one holds it | keep the two `-b` attempts and let the
-  unit fail | move whatever worktree git reports as holding the branch, into place
-- Chose: try the checked-out form (`worktree add "$path" "$branch"`) ahead of the two creating
-  forms and stop with the other tree's path when one holds it
-- Why: measured 5 Nov on this repository, not inferred. Both creating attempts answer
-  `fatal: a branch named 'fix/audit-row-label' already exists` -- `worktree add -b` cannot be used for
-  a branch that exists, and it is the `-b` form in both attempts -- so every unit that is already a
-  pull request was unworkable: `pr:209`, `pr:214`, `pr:215` and `pr:217` produced 285
-  `could not create a worktree` lines in the journal on 5 Nov alone, and `git worktree list` shows the
-  branches were checked out, clean, the whole time -- six trees under `/tmp/opencode`, left there by
-  interactive sessions, which is the location `common.sh` already rules out for unmerged work because
-  a reboot deletes it. The third option is refused rather than deferred: a tree this supervisor did
-  not create may hold a person's uncommitted work, and one of those six does (`/tmp/opencode/wt-204`,
-  four dirty paths, copied out to `~/prj/at-risk` on 4 Nov precisely because it was not safe to
-  touch). So the message names the other tree and the one command that relocates it, which turns a
-  silent queue jam into an instruction, and touches nothing. The checked-out form costs nothing in the
-  cases that used to work: it is guarded by `show-ref --verify refs/heads/$branch`, and a branch that
-  is only on origin still falls through to `--track -b` exactly as before.
-- Checkpoint: c07b9c5ca2496376454ebcc34507ed8ebc3235e6
-- Effect: factory/common.sh (`factory_worktree`)
-
-## H-0013 · Key the deny rules under `bash`, because a flat command pattern denies nothing
-
-- Question: a headless tick has `--auto` on, so the deny list in `.opencode/opencode.jsonc` is the
-  whole boundary. Why did the previous list not bind?
-- Options: leave the rules flat and trust the CLI to recognise a command pattern as a rule | nest the
-  command patterns under the `bash` tool key, where a pattern is a `resource` | drop the deny list and
-  keep only the rule that a tick cannot merge
-- Chose: nest the command patterns under the `bash` tool key, where a pattern is a `resource`
-- Why: measured on v2.2.5 in this tree, both ways, same entries. Flat, `opencode debug agents` reads
-  `"git push --force*": "deny"` as `{"action": "git push --force*", "resource": "*", "effect": "deny"}`
-  -- an ACTION, and no tool reports an action named after a shell command, so no check ever consults
-  it; the probe `gh pr merge 999999` under `--auto` ran and reached `gh`. Nested, the same entries read
-  as `{"action": "shell", "resource": "gh pr merge*", "effect": "deny"}` and the identical probe comes
-  back `Permission denied: shell` without starting `gh`. A `deny` that parses as a rule for a tool that
-  does not exist is not a weak rule, it is no rule, and the file read as a serious one for a week.
-  Two things follow that are recorded rather than fixed. The matcher is a wildcard over the whole
-  parsed command line, not a prefix matcher, so the push rules are written `* push --force*` --
-  `git -C <tree> push --force` is the form this harness actually uses, and a rule beginning `git push`
-  would have let it through even with the keying right. And it cannot spell "this API call is a read":
-  `-X` moves around in the arguments, so `gh api` is denied whole and the two reads a tick used to do
-  with it move to first-class commands (`gh pr view --json reviewRequests`) or to the supervisor. That
-  costs a read the skill previously instructed: `gh pr view --json` has no `closingIssuesReferences`
-  field (measured: `Unknown JSON field`), so only GraphQL can ask GitHub what a body closed, GraphQL is
-  `gh api`, and `factory/triage.sh` -- which is not an agent and is not gated by this file -- is now the
-  place that read happens. The skill says so instead of instructing a command that will be refused.
-- Checkpoint: a4c714c62abe7c8b00892a766ed4161ae7adc450
-- Effect: .opencode/opencode.jsonc, .opencode/skills/factory/SKILL.md
-
-## H-0014 · Run each tick against a private server, so the ceiling is a kill and not a hang-up
-
-- Question: the supervisor killed a tick at its 2700 s ceiling, recorded `TICK-FAILED exit=124`,
-  reported the tree as clean, and the tree kept changing for four more minutes. What is the ceiling
-  actually bounding?
-- Options: bound the wall clock and accept that the session keeps running | pass `--standalone` so the
-  tick's server is our child and TERM reaches it | have the supervisor kill sessions by id at the
-  ceiling, through the server's API
-- Chose: pass `--standalone` so the tick's server is our child and TERM reaches it
-- Why: measured on the first long tick, 5 Nov. `timeout` fires at 22:15:07Z and the supervisor logs the
-  failure; file mtimes in that tick's worktree are 22:17:34Z, 22:17:57Z and 22:19:18Z, and `git status`
-  keeps reporting a different set of paths -- `logind.go`, then `sessionbus.go`, then `command.go`,
-  then `profiles.go`, none of which is the issue's area -- while `opencode session list` in that
-  project still shows three `factory unclaimed:204` sessions from before the ceiling. The default
-  `opencode run` is a client of the shared background server, so the session and every process it
-  spawns live in another process tree: the ceiling detaches the supervisor from the work, it does not
-  stop the work. Nothing was merged, because a tick cannot merge (H-0006), but the supervisor's
-  statement that a unit failed and its tree is nobody's is false while that session is editing it, and
-  the model budget burns with nobody accounting for it. Killing by session id is refused: the operation
-  is not exposed to a shell caller (measured -- `POST /session/<id>/abort` answers 405 on every port
-  this CLI will talk to, and the `session.abort` operation id errors inside the CLI), so it is not
-  something the harness can rely on. `--standalone` costs a server startup per tick and moves the
-  conversation out of the shared session store; the per-tick log named by `TICK-START` was always the
-  record, so nothing that is read afterwards changes.
-- Checkpoint: a4c714c62abe7c8b00892a766ed4161ae7adc450
-- Effect: factory/factory.sh (`factory_tick`)
-
-## H-0015 · Put the gate's whole toolchain in the unit's PATH, and refuse to install without it
-
-- Question: a tick ran 45 minutes, never ran a build, and died at the ceiling. Where did the compiler
-  go?
-- Options: build the unit's PATH from the two binaries the installer itself needs (`gh`, `opencode`) |
-  name every binary `make verify` shells out to and refuse the install when one is absent | let the
-  tick discover it and log the failure
-- Chose: name every binary `make verify` shells out to and refuse the install when one is absent
-- Why: the third option is what was happening, and the log is the part nobody reads. Measured: that
-  tick's own capture step ends in `FileNotFoundError: [Errno 2] No such file or directory: 'go'`, and
-  the unit's PATH was `~/.opencode/bin:/usr/bin:/usr/local/bin:/usr/bin:/bin` -- `go` and `gofmt` are
-  in `~/.local/bin` on this machine, and a unit inherits no shell profile, so a compiler that works in
-  a terminal does not exist for the service. The failure also arrives in the wrong place: 230 KB into
-  a Python traceback inside a per-tick log, two levels of indirection from the `TICK-FAILED` line that
-  is the only thing the journal shows. A tick that cannot compile cannot satisfy the one condition it
-  is required to satisfy, so the installer now asks the machine for `make git python3 go gofmt` as well
-  and stops with the names when one is missing. It costs a person one sentence at install time instead
-  of 45 minutes of model budget and a queue that looked busy.
-- Checkpoint: a4c714c62abe7c8b00892a766ed4161ae7adc450
-- Effect: factory/install-timer.sh
-
-## H-0016 · `factory_resolve_conflict` answers three ways; only a real conflict opens a tick
-
-- Question: the function already logs `CONFLICT-SKIPPED pr:217 attempted 10s ago`, and the caller then
-  queued a tick for the same unit anyway. What was the second answer for?
-- Options: keep one non-zero status and let the caller treat every refusal as work for a model | give
-  the function three answers -- done, needs a reader, not now -- and make the caller act on the third
-  | throttle the caller instead of the function
-- Chose: give the function three answers -- done, needs a reader, not now -- and make the caller act on
-  the third
-- Why: a tick is the expensive thing here: 2700 s of ceiling, a model run, in a tree that cannot even
-  compile the language (H-0015). With one non-zero status, a conflict ten minutes old, a working tree
-  left dirty by a dead tick, a failed `fetch` and a failed `push` each meant "send it to a model", so
-  the log carried a self-explanation -- "we tried 10 seconds ago" -- that changed nothing about what
-  the pass did next. Two of those are worth naming separately. The dirty-tree branch also writes
-  `$FACTORY_HALT`, and queueing a tick behind it spends a model run on a unit the pass has just decided
-  to stop for; and a push that failed after a clean local merge is a permissions or network fault that
-  the next activation retries by itself, not a conflict anyone can read their way out of. So `0` merged,
-  `1` means origin/main genuinely does not merge in and only a reader can keep both intents, `2` means
-  try again on the next activation; the caller logs `CONFLICT-DEFERRED` for `2` and opens a tick only
-  for `1`. An unrecognised status is a supervisor bug and sets `rc=4` rather than being treated as
-  either answer.
-- Checkpoint: a4c714c62abe7c8b00892a766ed4161ae7adc450
-- Effect: factory/factory.sh (`factory_resolve_conflict`, `factory_body`)
-
-## H-0017 · A dry run writes no ledger
-
-- Question: `--dry-run` prints `DRY-RUN` for every action it does not take. It also stamped ledger
-  files. Does that matter, when a ledger file is just a timestamp?
-- Options: leave it -- the ledger is bookkeeping, not an action | suppress the ledger writers under
-  `--dry-run`, and keep the journal real | suppress the journal too, so a dry run leaves no trace
-- Chose: suppress the ledger writers under `--dry-run`, and keep the journal real
-- Why: a ledger file is a timestamp with consequences, and those consequences are the queue's
-  behaviour. `first-seen` is what makes a unit old enough to be picked first; `stuck-since` starts the
-  clock that produces an escalation comment; `last-notice` is the throttle that stops the supervisor
-  commenting at a maintainer every ten minutes; `conflict-at` is the ten-minute guard in H-0016. A dry
-  run that writes them has rehearsed a state change: after one, the next real pass quotes `after
-  86400s` for a wait that never happened, and a maintainer who was never contacted has already been
-  throttled. "Print, don't do" cannot be partial, because the half that is done is the half a later run
-  reads. The journal stays real for the opposite reason -- a dry run that records nothing is a dry run
-  nobody can audit afterwards, and `log_event` is the artefact a person reads to decide whether the
-  plan was right.
-- Checkpoint: a4c714c62abe7c8b00892a766ed4161ae7adc450
-- Effect: factory/common.sh (`factory_ledger_set`, `factory_ledger_clear`)
-
-## H-0018 · Quote the unit heredocs: an interpolated template executes its own comments
-
-- Question: adding a comment to the generated unit made the installer run `gh --help`, print
-  `Unit network-online.target could not be found.`, and report `Permission denied` on a path under
-  `factory/run/`. What was executing?
-- Options: escape the backticks in the new comment text and leave the heredoc interpolating | quote the
-  heredoc (`<<'UNIT'`) and pass every value through the `@TOKEN@` renderer instead | keep the
-  interpolation and add a guard that rejects backticks in `install-timer.sh`
-- Chose: quote the heredoc (`<<'UNIT'`) and pass every value through the `@TOKEN@` renderer instead
-- Why: both unit templates are `$(cat <<UNIT | render ...)` with an unquoted delimiter, so the shell
-  expands the body before `render` ever sees it -- every backtick pair inside the unit is a command
-  substitution executed by whoever runs `--install`, and every `$VAR` is taken from the installer's
-  environment. That is the second time this harness has shipped it: the first pass escaped `\$PWD` in
-  one comment, which is the signature of having found the bug and fixed the instance. The instance fix
-  cannot hold, because the comments in this file are the documentation and documentation names things in
-  backticks -- `Wants=`, `gh`, `loginctl show-user $USER --property=Linger` -- and each one is a
-  command. Measured after the change: the dry run renders with no subprocess noise, no `@TOKEN@` left
-  unsubstituted, and the comment text intact, including a literal `$USER` that would otherwise have
-  frozen this box's username into every other user's unit. The renderer gained `sed_replacement` in the
-  same pass for the matching hole on the other side: a value containing `&` used to paste the matched
-  text into the unit, and `FACTORY_REVIEWER=a#b` used to install `Environment=FACTORY_REVIEWER=a`.
-  Measured both, and a name with a `#` in it now survives whole.
-- Checkpoint: a4c714c62abe7c8b00892a766ed4161ae7adc450
-- Effect: factory/install-timer.sh (`sed_replacement`, `render`, both unit templates)
-
-## H-0019 · The timer's two load-bearing claims were both false, and the real condition is linger
-
-- Question: `docs/factory.md` says `Persistent=true` is what re-runs a pass missed while the machine
-  was off, and that systemd kills a long oneshot at the 90 s default regardless of the tick ceiling.
-  Are either of those true here?
-- Options: keep the prose and the flag as they are -- they are conventional settings | delete both
-  claims, cite the manual pages that refute them, and write down what actually decides whether an
-  unattended timer runs | add an explicit `TimeoutStartSec=90` to match the prose
-- Chose: delete both claims, cite the manual pages that refute them, and write down what actually
-  decides whether an unattended timer runs
-- Why: systemd.timer(5): `Persistent=` "only has an effect on timers configured with `OnCalendar=`",
-  and this unit has none -- so the flag was inert and the sentence about missed runs described nothing,
-  while `Persistent=yes` still shows in `systemctl --user show` and told a reader the opposite of the
-  truth. systemd.service(5): `TimeoutStartSec` "Defaults to `DefaultTimeoutStartSec=` set in the
-  manager, except when `Type=oneshot` is used, in which case the timeout is disabled by default" --
-  measured here (systemd 259): the live unit reported `TimeoutStartUSec=infinity` against a manager
-  default of 1 min 30 s, and a pass ran 45 minutes untouched, so the claim that a tick would be killed
-  at 90 s is not merely wrong but wrong in the direction that matters: nothing bounded the wedged pass
-  at all, and while it holds `factory/run/lock` every later activation says "another supervisor holds
-  the lock" and does nothing. The generator now writes `TimeoutStartSec` explicitly at the same value as
-  `TimeoutStopSec`, because a default that depends on `Type` is a default that changes the day someone
-  changes `Type`. What is really load-bearing is `Linger`, and the honest statement of it is the check
-  rather than a reading: at 22:17Z on 5 Nov `loginctl show-user rodney --property=Linger` answered `no`
-  -- the user manager, and therefore this timer, does not run when nobody is logged in -- and at
-  22:32:51Z `/var/lib/systemd/linger/rodney` appeared, root-owned, so it had been switched on
-  underneath this work by something running as root, between the two times I measured it. A fact that
-  changes while the doc about it is being written is a fact a tool has to re-check, so `--install` now
-  runs that check and warns when it is off. No flag in a generated unit affects it either way. The third correction is the pair
-  `After=network-online.target` / `Wants=` it orders: measured, `systemctl --user status
-  network-online.target` answers `Unit network-online.target could not be found.` -- the target belongs
-  to the system instance, where NetworkManager-wait-online.service pulls it in -- so the pass was
-  ordered after a unit that cannot load, and implied a network wait it does not perform. It does not
-  need one: `gh` failing is a visible `TRIAGE-FAILED` with rc=3 and nothing attempted, and the next
-  activation is ten minutes away.
-- Checkpoint: a4c714c62abe7c8b00892a766ed4161ae7adc450
-- Effect: factory/install-timer.sh (both unit templates), docs/factory.md
-
-## H-0020 · A claim on an issue needs a verb, not a mention
-
-- Question: `triage.sh` treats an issue as claimed when an open pull request already covers it, so it
-  does not open a second pull request for the same work. Which pull-request bodies count as covering
-  an issue?
-- Options: any open body that contains `#NNN` | only the closing references GitHub itself registers |
-  any body that names the number with a verb -- `closes`, `fixes`, `resolves`, `refs`, `part of`
-- Chose: any body that names the number with a verb -- `closes`, `fixes`, `resolves`, `refs`, `part of`
-- Why: measured against the live open bodies on 5 Nov, the mention rule reported fourteen numbers
-  claimed -- 144, 149, 199, 202, 206, 207, 209, 210, 211, 212, 213, 214, 215, 216 and 1048, the last
-  one a memory id inside a table cell -- while the verb rule reports five: 202, 207, 210, 211, 216,
-  which are precisely the ones the bodies claim. On the pull-request half a false claim is merely
-  untidy; on the issue half it is a withdrawal, because a claimed issue is dropped from `unclaimed` and
-  never offered to a tick. Two open issues were sitting there: #199, "Improve the design of the web UI",
-  and #213, whose own status was the subject of a sentence in another pull request ("#213 stands and is
-  unchanged") -- naming an issue to say it is *not* being finished is the exact sentence that reads as
-  a claim to a mention matcher. The second option is refused for the reason in #1256: this repository
-  writes `Part of #10 only` and `Refs #10` on purpose, because an adjacent inflection of "close" next
-  to an umbrella issue closes it at merge time, and GitHub registers neither of those forms -- a
-  classifier that reads only closing references reports finished work as untouched and opens a
-  duplicate pull request for it. The verb list is therefore the union of what GitHub registers and what
-  this repository writes, and nothing else.
-- Checkpoint: a4c714c62abe7c8b00892a766ed4161ae7adc450
-- Effect: factory/triage.sh (`mentioned_issues`)
-
-## H-0021 · Two decision logs, two id spaces: the harness log moves to `factory/DECISIONS.md`
-
-- Question: merging `origin/main` into this branch produced an add/add conflict in `DECISIONS.md` whose
-  two halves used the same ids for different decisions. Which half moves?
-- Options: renumber this branch's twenty harness entries | renumber `main`'s five product entries | keep
-  one file and let the ids repeat | give each log its own file and its own id prefix
-- Chose: give each log its own file and its own id prefix
-- Why: product `D-` stays in `DECISIONS.md`, harness `H-` moves to `factory/DECISIONS.md`. Measured while
-  resolving the merge on 6 Nov. `main` carries `D-0011`..`D-0015` as page-design
-  decisions (a control's typeface, `:has()` reaching a tick box's words, three refusals measured through
-  Chrome); this branch carries `D-0011`..`D-0020` as harness decisions (the tick's `$PWD`, the worktree
-  cut, the deny keying). The merge base `3b2f594` has no `DECISIONS.md` at all, which is the whole
-  mechanism: a tick numbers from the highest id it can *see*, a worktree cut before this file existed sees
-  none of it, and both loops therefore opened their log at 11. The damage is not the duplicate headings,
-  it is the citations -- `main`'s own `D-0015` cites `D-0001` and `D-0010`, and neither exists on `main`
-  (`git show origin/main:DECISIONS.md | grep -c '^## D-0001'` answers 0), so a reversible record had
-  become unresolvable prose. Renumbering either side silently invalidates pull requests that were written
-  against it: #217 and its review cite the harness `D-0011`..`D-0020` right now, while merged #218's body
-  cites the product ones. A prefix keeps both sets of citations true, makes the collision structurally
-  impossible rather than merely noticed, and costs one mapping line in each log.
-  `scripts/check-decisions.py` now reads both files and refuses an id that appears in both, so a future
-  reuse fails the gate instead of the reader. Two smaller things came with it: the same gate refused
-  `main`'s `D-0015` because its `Chose:` line carried the chosen option *plus* the arithmetic that
-  followed it and therefore matched no recorded option -- the field is now the option and the arithmetic
-  sits in `Why:`, text unchanged -- and this log's own entries were rewritten `D-` to `H-` in place, with
-  the header stating that anything written before 6 Nov citing `D-0013` means `H-0013`.
-- Checkpoint: 26d4b5f8948cf19c30d5cb762651e095ab84059a
-- Effect: DECISIONS.md, factory/DECISIONS.md, scripts/check-decisions.py,
-  .opencode/skills/factory/SKILL.md, docs/factory.md, README.md, AGENTS.md
-
-## H-0022 · A tick is delivered when a pull request names its branch, not when it exits 0
-
-- Question: `TICK-DONE` means the session exited 0. The first unclaimed issue this harness worked
-  properly produced nine commits and no pull request. What should the supervisor believe?
-- Options: trust the exit status and clear the unit | ask GitHub for a pull request on that branch after
-  every tick and treat its absence as the unit not having moved | require the tick to print the pull
-  request url in its last line
-- Chose: ask GitHub for a pull request on that branch after every tick and treat its absence as the unit
-  not having moved
-- Why: measured 6 Nov on issue #199. `TICK-START unclaimed:199` 01:05:27Z, `TICK-DONE` 01:30:43Z, exit 0;
-  the branch `issue-199` is nine commits ahead of `main`, is not on `origin` at all
-  (`git ls-remote --heads origin` lists only `fix/audit-row-label` and `fix/manifest-records-conditions`),
-  and the tick's final line was "Reading the battery and byte-repeatability results will decide the PR
-  body's evidence table, so I'm holding the push until those logs land." The unit fell straight back into
-  `unclaimed` -- the same 01:05 pass had just printed `NEXT unclaimed 199` -- so every activation re-offers
-  the issue while the work sits invisible in one worktree, which is the queue-jam this harness exists to
-  end, now with a green log line next to it. The exit code measures whether the *program* stopped, and a
-  model that runs out of ceiling while waiting for its own background measurement stops politely. A pull
-  request is the only evidence available to a shell, and it is exactly what the agent's own authority ends
-  at (#1823), so the check is `gh pr list --head` and the answer is `TICK-UNDELIVERED` with status 4, which
-  leaves `stuck-since` standing. A failed *read* is reported as `TICK-UNCHECKED` rather than as a missing
-  pull request: the supervisor must not convert its own outage into somebody else's failure. The skill now
-  tells the tick the consequence -- push and open the pull request even with unmeasured claims, saying so
-  in the body -- because the check alone would just move the surprise into the log.
-- Checkpoint: 26d4b5f8948cf19c30d5cb762651e095ab84059a
-- Effect: factory/factory.sh (`factory_tick`), .opencode/skills/factory/SKILL.md
-
-## H-0023 · Refuse where the refusal will be read, and start a throttle at the attempt
-
-- Question: for `pr:217` the supervisor logged "not a merge a model can settle; the next activation
-  retries" every ten minutes, when the branch is not reachable at all. Where did the real reason go?
-- Options: leave `factory_worktree`'s `die` to reach the journal and reword the caller's line | capture
-  the refusal's stderr at the call site and log it as `CONFLICT-BLOCKED`, and take the throttle stamp
-  after the worktree is obtained | have `factory_worktree` return the reason on stdout
-- Chose: capture the refusal's stderr at the call site and log it as `CONFLICT-BLOCKED`, and take the
-  throttle stamp after the worktree is obtained
-- Why: `factory_worktree` refuses with `die`, and this is the second shape of a bug already recorded here
-  -- a `die` inside `$(...)` exits the subshell, so the status crosses the assignment and the sentence
-  does not. Measured 6 Nov across the passes from 00:49Z: `CONFLICT-DEFERRED pr:217 not a merge a model can
-  settle` three times, and no `checked out in` line anywhere in the unit's journal, so the only account of
-  it in the repository asserted a reason that had nothing to do with the truth -- the branch is checked out
-  in the tree the supervisor itself runs from, which H-0012 deliberately refuses to move. The stamp was the
-  second half: `conflict-at` was written *before* the worktree call, so a branch this supervisor cannot
-  reach still started the 600 s throttle, and each following pass printed `CONFLICT-SKIPPED attempted Ns
-  ago` over the one line that could have explained it. Two rules, both general: a refusal must be logged by
-  the thing that refused, in the file a person reads the queue from, and a throttle must measure the work,
-  not the intention to work.
-- Checkpoint: 26d4b5f8948cf19c30d5cb762651e095ab84059a
-- Effect: factory/factory.sh (`factory_resolve_conflict`, and the `2)` arm of its caller)
-
-## H-0024 · Commands the permission scanner cannot parse are refused, so keep one statement per call
-
-- Question: a tick that used to run any `gh pr view` now dies repeating `Error: Portable shell scanner
-  cannot analyze command: unterminated-quote`. Is that the deny table denying?
-- Options: read it as a deny and move on | flatten the deny table again so unparseable commands run |
-  keep the table nested and teach the agent command shapes the scanner can parse
-- Chose: keep the table nested and teach the agent command shapes the scanner can parse
-- Why: measured 5 Nov on `address_review:214`: one `gh pr view` carrying a `-q` program with `\n` escapes
-  and several nested quotes, refused on every retry, `TICK-FAILED exit=124` at the 2700 s ceiling with the
-  review never answered -- the reason line only because of H-0011's change to log the tick's own failure
-  line. It is not a deny and it is not a bug in the command: H-0013 moved the patterns under `bash` so that
-  they are evaluated, and evaluating them means parsing every command this agent types, so a shape the
-  parser cannot analyse is now fatal where it used to be merely unmatched. That is the honest price of a
-  working deny list and it belongs on the record, because flattening the table would "fix" the error by
-  making `gh pr merge` runnable again -- the failure mode this harness was built to close. The fix is the
-  shape, not the rule: one statement per call, `--json` with a short `--jq`, no escaped newlines inside a
-  shell quote. The skill's own examples already have that shape; this tick had invented a worse one.
-- Checkpoint: 26d4b5f8948cf19c30d5cb762651e095ab84059a
-- Effect: .opencode/skills/factory/SKILL.md (Step 1)
-
-## H-0025 · A conflict is resolved against the base the pull request names, not against `main`
-
-- Question: `CONFLICT-RESOLVED pr:215 merged origin/main into fix/manifest-records-conditions` printed
-  twice, the pull request stayed `CONFLICTING` both times, and nothing was wrong with the sentence. Which
-  part is the harness getting at?
-- Options: keep merging `main` and let a tick sort out the real base | merge the branch named by
-  `baseRefName`, refusing rather than guessing when it cannot be read | refuse to touch any pull request
-  whose base is not `main` and call it out of scope
-- Chose: merge the branch named by `baseRefName`, refusing rather than guessing when it cannot be read
-- Why: #215 is based on `fix/audit-row-label` -- another open pull request, deliberately, because the
-  capture work needs the audit-row change that #214 makes, and the tick that stacked them said so in its
-  own merge message ("this is the PR's base"). Measured 6 Nov: `git merge-base --is-ancestor origin/main
-  73a65fc` answers yes -- `main` was already in the head -- so the mechanical resolver's merge was a no-op
-  dressed as a fix, and the API still reported `CONFLICTING` because the conflict is against the base. The
-  log line was therefore the most expensive kind of wrong: a supervisor that reports a problem closed while
-  the queue hands the same unit to the next pass, which is the failure mode H-0011 and H-0022 were written
-  about, arriving from a direction nobody had pointed a test at. Refusing rather than falling back to
-  `main` when the base cannot be read is the same rule as H-0023: a refusal with a reason in the log beats
-  a confident action on a guessed branch. The third option was rejected because stacked pull requests are
-  what this harness produces on purpose -- one issue's fix waiting on another's -- and declaring them out
-  of scope would leave the queue's most common shape permanently jammed. The tick's prompt moves with the
-  resolver: it used to read "does not merge with main" and "the supervisor already tried `git merge
-  origin/main`", which sent a model to re-verify a merge that had never been attempted, and it now names
-  the base and says plainly when that base is another open pull request that may land first.
-- Checkpoint: c4d7e08d7eef44445e67ea1ce79cb1d434358e24
-- Effect: factory/factory.sh (`factory_resolve_conflict`, the `conflict)` arm of `factory_tick`)
-
-## H-0026 · Repair the three entries that disagree with the gate, rather than relax the gate
-
-- Question: `origin/main` is 42 commits ahead of this branch, and merging it turns `make verify` red --
-  `D-0016`, `D-0017`, `D-0018` each have a `Chose:` that is string-equal to none of its recorded
-  `Options`. Which side changes?
-- Options: relax the predicate so `Chose:` may elaborate an option (with a `--self-test` case for the new
-  rule) | rewrite each entry's `Chose:` down to the terse option it chose | name the chosen wording in
-  each `Options:` line, keeping the elaboration where the evidence is | leave the entries and let whoever
-  merges next discover it
-- Chose: name the chosen wording in each `Options:` line, keeping the elaboration where the evidence is
-- Why: the reviewer measured the weakenings and none of them works -- exact, substring and prefix are all
-  `False` for at least one of the three -- so this is not a choice between a strict gate and a lenient
-  one, it is a choice about what the record should say. Relaxing the predicate would have been a rule
-  invented to fit three entries that were written before the rule existed, and every weakening is a hole
-  an unlucky future entry falls into. Trimming `Chose:` would have deleted evidence: what those entries
-  actually chose was a *combination* -- `D-0017` is `curfew end → 00:00` *and* `re-take the POST frames
-  here`, two of the six options at once, which the terse list could not express at all. Naming the
-  compound choice as a selectable option says what was really on the table and keeps the entry's claim
-  that the losing options were written down. Fourth option rejected outright: the tick that inherits a red
-  gate has been told to leave the tree green, so a gate that disagrees with the body of entries it
-  inherits will be "fixed" by whoever is least able to judge it. Two things this exposed are worth
-  keeping: the gate only ever reads its own tree, so it can be green while the tree it is about to
-  inherit is red -- measurable before the merge with `git merge-tree --write-tree origin/main <branch>`
-  piped into `git archive` and the checker -- and one consequence of my own was in the same measurement:
-  my previous round's `D-0015` field repair auto-merged with main's own edit of that entry into one entry
-  carrying two `Why:` fields, which the gate reports as "the last one wins and the first one is silently
-  the one nobody reads". The merge takes main's log wholesale; the harness's own entries are already
-  separate (H-0021).
-- Checkpoint: 869564a7ef19fb8349afe57c6596ca74cad8343b
-- Effect: DECISIONS.md (the merged log plus `D-0016`, `D-0017`, `D-0018`)
-
-## H-0027 · Every deny pattern opens with a wildcard, because the matcher globs the whole command line
-
-- Question: seven of the seventeen `bash` denies in `.opencode/opencode.jsonc` match nothing. Fix the
-  seven, or fix the reason?
-- Options: prefix only the seven measured patterns | make the whole table wildcard-led and re-derive each
-  family's shape from the flags that can precede the subcommand | keep literal patterns and add a
-  supervisor-side guard that greps the tick log for the commands it meant to block
-- Chose: make the whole table wildcard-led and re-derive each family's shape from the flags that can
-  precede the subcommand
-- Why: the second time in this harness's life that a deny list was shipped without measuring what it
-  resolves to, and the reason is now understood rather than patched: the matcher globs the *whole* parsed
-  command line, so a pattern opening on a literal matches only a command opening on that literal.
-  Measured on v2.2.5 at `869564a` with `opencode debug agent factory`: `gh pr merge*` allowed
-  `gh -R vicowa-botworks/parental-lockout pr merge 218`, because `gh`'s own `--repo` flag sits between the
-  program and the subcommand. That is why the fix is the *shape rule* and not the seven names -- any
-  literal-led pattern added next week is the same bug -- and why the wildcard has to start at the
-  subcommand (`* pr merge*`) rather than at the program. Prefixing seven and leaving the rule untaught was
-  rejected for the same reason `docs/factory.md` was wrong in the last round: the paragraph describing the
-  whole-line match was re-read, the patterns were not. Broadening everything to the widest glob was
-  rejected too: `* tag*` also denies `git describe --tags`, which the packaging gate runs, and a deny that
-  breaks a legitimate read teaches the next tick to route around denies -- so `* tag *` keeps the argument
-  requirement that separates creating a tag from listing them, `* release create|delete|edit*` leave
-  `gh release list` readable, and `* rm -r*`/`* rm --recursive*` replace two patterns that covered exactly
-  one of `-rf`, `-fr`, `-r -f`, `--recursive --force`. `gh api` widens from a literal to `* api *` plus
-  `* api`, which is what its own comment already claimed ("denied whole rather than filtered by method").
-  The scanner is now named as the reason this is load-bearing rather than cosmetic: keying these patterns
-  under `bash` means every command the agent types is parsed, so an inert pattern is invisible in exactly
-  the way an unevaluated one was.
-- Checkpoint: 869564a7ef19fb8349afe57c6596ca74cad8343b
-- Effect: .opencode/opencode.jsonc, docs/factory.md, .opencode/skills/factory/SKILL.md
-
-## H-0028 · A guard is only as real as the case that disables it, so point a case at every shape that mutes one
-
-- Question: `check-decisions.py --self-test` returns 0 against a Makefile whose gate line is commented
-  out, and the cross-log rule added in H-0021 has no case at all. What is the repair?
-- Options: fix the commented-line bug and leave the cross-log rule inline and untested | fix the bug, add
-  the fourth Makefile case, and extract the cross-log rule into a function so `--self-test` can assert it
-  both ways | trust both rules because they are simple
-- Chose: fix the bug, add the fourth Makefile case, and extract the cross-log rule into a function so
-  `--self-test` can assert it both ways
-- Why: `invocation_problems` split each recipe line on `;` and *then* discarded chunks beginning with `#`,
-  so `#\techo "== decision log"; python3 scripts/check-decisions.py; \` put the invocation in chunk two,
-  out of reach of the comment test -- the gate and its own self-test both answered 0 while `make verify`
-  handed that line to no shell at all. The docstring asserted the refuted premise ("a chunk beginning with
-  `#` is a comment and cannot match"), which is how a wrong belief survives: the code says one thing, the
-  sentence above it says another, and only a shell disagrees. Commenting is now tested at the line, before
-  the split. The cross-log rule is extracted for the same reason as the Makefile cases: review measured
-  that replacing its loop with `for ident in []` left the self-test green at 12 fail / 6 pass, so
-  `SKILL.md` was advertising a check nothing runs; it now has one case that must refuse (`D-0012` in both
-  logs) and one that must pass (`D-0012` and `H-0012` are different decisions in different logs, which is
-  the whole point of the prefix split). Three smaller guards go in on the same principle: `gh pr list
-  --head ""` is not a filter and answers with somebody else's open pull request, so an empty branch would
-  let the delivery check certify delivery off unrelated work; `git fetch origin <base>` exits 0 and creates
-  nothing in a single-branch or shallow clone, so the base fix would die as `not something we can merge`
-  and be logged as a conflict that does not exist -- exactly the misdiagnosis H-0025 was written to end,
-  arriving from the clone's shape; and the stranded-branch prompt told a tick it could drop the work in a
-  local log while the new delivery check charged that same tick as undelivered forever, so the prompt now
-  requires the pull request and says plainly to put a "drop this" argument in its body.
-- Checkpoint: 869564a7ef19fb8349afe57c6596ca74cad8343b
-- Effect: scripts/check-decisions.py, factory/factory.sh
-
-## H-0029 · Resolve the issue before closing the superseding pull request, because triage's exclusion is an open PR
-
-- Question: review of #223 said the right answer was to close it. What breaks first?
-- Options: close the PR, then deal with #211 | close #211 first, then the PR | leave both open until a
-  maintainer acts
-- Chose: close #211 first, then the PR
-- Why: `factory/triage.sh` keeps an issue out of the unclaimed queue by scanning **open** pull-request
-  bodies for a close/refs/part-of mention (`:157-160`), and #223's body was the only thing holding #211
-  out. Closing the PR first would have put #211 in front of a fresh lane within one activation -- a third
-  implementation of a feature main has carried since 05:35Z, from a base 42 commits older, at roughly 45
-  minutes of ceiling each. The order is not cosmetic and nothing in the repository says so: the same
-  mechanism means a PR that *legitimately* parts of an issue is the only reason that issue is not queued,
-  so any close has to look at what its body was shielding. Recorded here rather than only in the two
-  close comments because it is a property of the supervisor, not of those issues.
-- Checkpoint: aa9c1841a949ecd2ac4805ce28b6e0f97a658307
-- Effect: none in code; the ordering is a rule for whoever closes next, and the remaining cases are in
-  #224
-
-## H-0030 · A sticky halt stays sticky, but its reason has to carry the resume command
-
-- Question: the queue halted at 10:41Z on a dirty worktree and stayed halted through four activations,
-  including one after the tree had been made clean. The reason line names the tree and nothing else.
-  Self-heal, or make the stop readable?
-- Options: clear `factory/HALT` automatically once the named tree is clean again | keep the halt sticky
-  and write the resume step into the reason text | add `factory.sh --resume` and tell people to use it
-  instead of `rm`
-- Chose: keep the halt sticky and write the resume step into the reason text
-- Why: a dirty worktree means a tick died in the middle of editing files, and the only thing standing
-  between the next tick and a half-written file is this flag -- auto-clearing on `status --porcelain`
-  empty would let a tick into a tree where a person may still be deciding what to keep, and the failure
-  would look like the harness corrupting a branch. The measurable problem was legibility: from 12:37Z to
-  13:11Z the journal said `HALTED a worktree was left dirty by a previous tick:
-  /home/rodney/prj/wt/issue-222` and nothing more, while `rm factory/HALT` existed only in
-  docs/factory.md:200, and `factory.sh --status` prints the same file verbatim (`common.sh:144`). The
-  reason string now ends `-- resolve the tree (commit it to its branch, or discard it on purpose), then
-  `rm <path>` to resume`, so whoever finds a stopped queue learns from the stop itself that the fix is a
-  decision about the tree, not a flag to hunt for. Same commit sweeps the eight zero-byte
-  `worktree-error.<pid>` files a day had accumulated in `factory/run/`: a tick killed by the ceiling dies
-  between the write and the reader's `rm`, so the pass now deletes any older than three hours at startup
-  -- young ones could belong to a supervisor running right now.
-- Checkpoint: aa9c1841a949ecd2ac4805ce28b6e0f97a658307
-- Effect: factory/factory.sh (`factory_tick`'s halt emit, the startup sweep)
-
-## H-0033 · A deny list is re-checked by matching commands against it, not by reading it; and a whole-line glob matches inside a quote, which is documented rather than narrowed
-
-- Question: `.opencode/opencode.jsonc` is the only thing standing between `opencode run --auto` and an
-  irreversible command, and four rounds of review read it instead of testing it. How is it kept honest,
-  and what is done about the fact that these patterns also match inside quoted arguments?
-- Options: add `scripts/check-denies.py`, asserting every denial in both the bare and the
-  flag-inserted spelling plus a short allow-list against the ruleset the CLI resolves, and write the
-  quoted-argument collision into `docs/factory.md` as expected behaviour | narrow the patterns so they
-  cannot match inside a quote | refuse to merge until one live tick has executed a refused command
-  inside the rules | keep reviewing the list by reading it
-- Chose: add `scripts/check-denies.py`, asserting every denial in both the bare and the
-  flag-inserted spelling plus a short allow-list against the ruleset the CLI resolves, and write the
-  quoted-argument collision into `docs/factory.md` as expected behaviour
-- Why: reading the list is what produced the defect twice in opposite directions -- at `869564a` seven
-  of seventeen patterns opened on a literal and could never match the flag-inserted form, and deleting
-  those literals to repair it left `rm -rf`, `systemctl --user stop <the timer>` and `go get` allowed
-  at `37120a8` in the bare form a model types first, which is what round four measured. Both are one
-  command away now: against HEAD's own file the new check refuses exactly those six commands, and
-  against the repaired file it passes 34. Narrowing is not available, because the matcher globs the
-  whole parsed line and has no notion of quoting -- `git rm -r --cached legacy/dir` and
-  `git commit -m "why * rm -r* is denied"` are the same bytes to it as the commands being denied, and a
-  trailing space (`* rm -r `) reaches a quoted argument identically. So the collision is written down
-  where the next tick will meet it, in the file whose job is to stop it routing around a denial: a
-  refusal on a quoted argument is the design, and the repair is to reword the message. Two limits stay
-  on the record rather than being argued away. The check models the matcher and does not exercise it --
-  `opencode run --auto --agent factory` still dies `UnknownError` on the reviewing box, so no command
-  has ever been executed inside these rules on either machine, and the third option remains the one
-  thing that would settle the semantics; it is blocked behind this pull request, because the timer
-  that starts the first tick is installed by merging it. And the ruleset has to be read from disk:
-  `opencode debug agents` without `--standalone` answers from a running server's startup config,
-  measured 6 Nov by replacing the file with the broken list and getting the good ruleset back -- so
-  the check asks with `--standalone` and refuses any resolved pattern the file does not contain. That
-  guard paid for itself at the new script's own first run, where a character class typed as `[ \t]`
-  instead of `[ \t]*` matched no config pattern at all and would otherwise have made every config-side
-  assertion vacuously true; it now names a broken reader as a broken reader.
-- Checkpoint: 46d74ccb9dfdc35238fa9caeb92de2735d3106a1
-- Effect: .opencode/opencode.jsonc, scripts/check-denies.py, Makefile (`agent deny list` step),
-  docs/factory.md, .opencode/skills/factory/SKILL.md
-
-## H-0034 · A check that needs the CLI checks nothing where the CLI is not, and a reader that cannot parse must never be allowed to hand back a verdict on the thing it reads
-
-- Question: `scripts/check-denies.py` reads the ruleset `opencode` resolves, and a second release
-  answers under different keys -- `permission` singular, `{"permission","pattern","action"}`, the tool
-  named `bash` -- so the reader saw zero rules and reported the config as inert. Fix the reader, and
-  what is done about the two things that made that survivable: CI has no CLI at all, and a false verdict
-  here aborts `set -e` before the gates behind it?
-- Options: normalise both vocabularies, turn "the reader parsed no shell denial" into its own loud skip
-  naming the binary and version, and add `--self-test` -- synthetic rulesets in both shapes plus the two
-  one-shaped regressions -- so the matcher is gated where no CLI exists | pin the harness to one opencode
-  version and let the check skip everywhere else | make the check `CHECK_DENIES_REQUIRED=1`-only in CI so
-  a missing CLI is at least visible | leave the reader as it is and document that the step is one box
-- Chose: normalise both vocabularies, turn "the reader parsed no shell denial" into its own loud skip
-  naming the binary and version, and add `--self-test` -- synthetic rulesets in both shapes plus the two
-  one-shaped regressions -- so the matcher is gated where no CLI exists
-- Why: the failure was not a wrong answer about a CLI, it was 51 imperative sentences about a correct
-  file, in the voice of the rule that exists to catch mis-keying, and `docs/factory.md` tells a reader to
-  confirm keying by looking for `"action": "shell"` -- which on 1.18.5 is how a good file gets "repaired".
-  `make -n verify` starts `set -e;` with this step ninth, so a false verdict also silences the attack
-  suite and both capture contracts behind it. Reproduced exactly rather than argued: a CLI written to
-  1.18.5's behaviour against this tree's real config through the pre-fix reader printed
-  `51 problem(s) ... (0 shell deny rules ...)`, 23 mis-keying accusations, 27 ALLOW-where-DENY, one
-  missing `question` rule, and not one allow row failing, because a ruleset of nothing cannot fail an
-  allow-list. The self-test exists because every live path here skips in CI: the patterns are a property
-  of the patterns, so the table is assertable without a CLI, and only keying stays a live-only claim.
-- Checkpoint: 509aaea2b7317e587f13332be50f0e397f0253f8
-- Effect: `check-denies --self-test` gates 23 patterns in both shapes and nine synthetic cases in CI;
-  the live pass line names binary and version; a third shape skips as a reader fault, and as a failure
-  under `CHECK_DENIES_REQUIRED=1`.
-
-## H-0035 · A merge is what the API says it is, not what `gh`'s exit status says, because `--delete-branch` fails after the merge succeeds
-
-- Question: three pulls the journal recorded as `MERGE-FAILED` had in fact merged. Where does the
-  supervisor's verdict come from, and what does it say when the two sources disagree?
-- Options: read `.merged`/`.state` back from the API before deciding, and log gh's own last stderr line
-  as the reason, naming a post-merge step when that is what failed | drop `--delete-branch` so gh has
-  nothing left to fail at | trust gh and let a person notice the ledger disagrees | keep gh's verdict and
-  re-run the merge until it exits 0
-- Chose: read `.merged`/`.state` back from the API before deciding, and log gh's own last stderr line
-  as the reason, naming a post-merge step when that is what failed
-- Why: `gh pr merge --merge --delete-branch` returns 1 when the merge worked and the branch deletion did
-  not, and a local branch held by a worktree always fails that deletion -- #221, #215 and #214 are
-  `merged=true mergedBy=virtualcodewarrior` on the API against journal lines at 03:37:31Z, 05:35:30Z and
-  10:41:31Z saying `gh pr merge failed`. Dropping `--delete-branch` fixes this instance and leaves the
-  class: any post-merge step can fail, and an exit status is not a verdict about someone else's database.
-  The class is worse than a wrong log line, because everything after the merge in that block -- the
-  ledger entry, the worktree cleanup -- is skipped on a merge that happened. Three arms measured against
-  the real tail: gh 1 with the API merged logs `MERGED pr:215 ... gh_exit=1 is a post-merge step, not
-  the merge :: failed to delete local branch fix/audit-row-label ...` and returns 0; gh 1 with nothing
-  merged returns 1 carrying gh's sentence; gh 0 is clean.
-- Checkpoint: 509aaea2b7317e587f13332be50f0e397f0253f8
-- Effect: a merge that succeeded is recorded as succeeded and the cleanup runs; a merge that failed
-  names gh's own words instead of `gh pr merge failed`.
-
-## H-0036 · A halt is a decision the supervisor made, so the unit reports success and the reason stays in the log
-
-- Question: the first pass after `factory/HALT` was written left `Failed with result 'exit-code'` and
-  `Failed to start` in the journal two lines under its own `HALTED` sentence. Does an intentional stop
-  get a failing unit?
-- Options: name the halt code `FACTORY_EXIT_HALT` in `common.sh` and list it in the unit's
-  `SuccessExitStatus=`, so the exit code survives for anything that reads it and the unit stops claiming
-  a crash | exit 0 from the halt arm and lose the distinct code | leave the unit failing so a stopped
-  queue is loud in `systemctl --user status` | move the halt check into the unit as
-  `ConditionPathExists=!/…/factory/HALT` so the pass is skipped rather than run
-- Chose: name the halt code `FACTORY_EXIT_HALT` in `common.sh` and list it in the unit's
-  `SuccessExitStatus=`, so the exit code survives for anything that reads it and the unit stops claiming
-  a crash
-- Why: this is the third instance of one defect in this harness -- `status=4/NOPERMISSION` stood in for
-  `Agent not found` across 152 activations, and the ceiling printed an exit code while the session kept
-  running -- and in each the unit's verdict was the only thing a reader outside the repository saw, and
-  it pointed away from the cause. Red is not "loud" when it is wrong: a stop requested on purpose and a
-  crash look identical, so the reader learns to ignore both. `ConditionPathExists=` was rejected because
-  the halt carries a reason and a resume command, and a skipped unit runs nothing that could print them.
-  Measured after the change: the same pass logs `HALTED a session is working address_review lanes ...`,
-  exits 8, and the unit finishes `Finished parental-lockout-factory.service` with `Result=success`.
-- Checkpoint: 509aaea2b7317e587f13332be50f0e397f0253f8
-- Effect: `journalctl` shows a halt as a finished pass with its reason; the exit code is one constant in
-  `common.sh`, named by both the script and the generated unit.
-
-## H-0037 · `OnUnitInactiveSec` alone never arms after a boot, and an install that finds the timer running must restart it
-
-- Question: nothing ran for 3h13m after the 15:58:48Z boot while the timer reported `active`. How is the
-  first pass of a boot scheduled without letting a long pass stack a second supervisor behind it -- and
-  what makes the reinstall actually take effect?
-- Options: write both `OnStartupSec=` and `OnUnitInactiveSec=`, restart the timer in `--install` when it
-  is already active, and say in the unit why each anchor exists | add `OnBootSec=` | add
-  `Persistent=` back with an `OnCalendar=` | leave it and rely on a person noticing the queue is quiet
-- Chose: write both `OnStartupSec=` and `OnUnitInactiveSec=`, restart the timer in `--install` when it
-  is already active, and say in the unit why each anchor exists
-- Why: a monotonic timer relative to a unit's *inactivation* needs that unit to have become inactive, so
-  a service that has not run since the manager started has no such timestamp and the timer loads holding
-  no elapse at all -- measured without a reboot on a purpose-built pair: `OnUnitInactiveSec=20s` bound to
-  a never-run service sat `SubState=elapsed NextElapseUSecMonotonic=infinity`, unchanged after 30s, its
-  `ExecStart` never touching its file. This systemd accepts both settings and the elapses are the union:
-  adding `OnStartupSec=20s` turned `SubState` to `waiting`, gave the elapse a value, fired, and re-armed
-  21s after that pass finished. `OnStartupSec` rather than `OnBootSec` because systemd.timer(5)
-  recommends it for the per-user manager, which starts at first login -- anchored to the boot, a machine
-  left up overnight would fire the factory the instant somebody logged in. The second half was found one
-  step later: the reinstall that added the anchor wrote both lines and changed nothing, because
-  `enable --now` is a no-op on a running timer and a running timer keeps the settings it was started
-  with, so a fix can be true in the repository and absent from the machine.
-- Checkpoint: 509aaea2b7317e587f13332be50f0e397f0253f8
-- Effect: the installed timer is `SubState=waiting` with a finite elapse after a reinstall and after a
-  boot, and a long pass still cannot stack; measured on this box at the reinstall that shipped this.
-
-## H-0038 · A gate that skips on the machine doing the gating is not a gate; install the tool and let the box be red
-
-- Question: `make verify` printed `verify: OK` twice on `bf81761` and CI returned red from both `verify`
-  and `shellcheck` on the same commit. The shell step was a skip here because `shellcheck` is not
-  installed, while CI runs it with `SHELLCHECK_REQUIRED=1`. Does a locally-green tree mean anything
-  without the tool, and what goes in the reply to the reviewer?
-- Options: install shellcheck v0.10.0 -- the CI release -- at `~/.local/bin` so this box runs the same
-  gate, fix both findings, and say plainly in the PR thread that the two green gates quoted yesterday
-  were green with the step skipped | report the CI result as an environment difference | widen
-  `check-shell.sh` to ignore SC2015 and SC2034 so the two tools agree on what a finding is | treat CI as
-  the only shell gate and stop quoting local `verify` for shell changes
-- Chose: install shellcheck v0.10.0 -- the CI release -- at `~/.local/bin` so this box runs the same
-  gate, fix both findings, and say plainly in the PR thread that the two green gates quoted yesterday
-  were green with the step skipped
-- Why: one of the two findings was a latent mislog of exactly the class this branch exists to remove --
-  `gone=$(git branch -d …) && log_event BRANCH-CLEANED … || log_event BRANCH-KEPT …` runs the `||` arm
-  when the *logging* in the success arm fails, so the ledger prints BRANCH-KEPT for a branch it just
-  deleted -- and it was invisible to every local run, twice quoted to the reviewer as proof. A skip that
-  prints nothing but `SKIPPED` and still exits 0 is how a machine that cannot check something ends up
-  certifying it; the honest repair is to make the box able to check, not to argue the delta away. Both
-  findings were mine, both from the merge-verdict commit, and both tools (0.9.0 in `verify`, 0.10.0 in
-  the dedicated job) agreed.
-- Checkpoint: 2a095564d215e8e6293b43af3d27e21b84160462
-- Effect: `check-shell` here prints `0.10.0 over 26 scripts` and runs rather than skipping; the SC2015
-  site is an if/else so the arm is chosen by the deletion verdict alone; `FACTORY_EXIT_HALT` keeps one
-  home with the consumers named in the directive that silences the true positive.
-
-## H-0039 · `--log` skipped the two rules that would have caught a fabricated checkpoint
-
-- Question: a checker with two invocation modes has one set of rules; which mode runs which, and who says so?
-- Options: the modes genuinely differ and the usage text names the difference | the rules are one set and `--log` only narrows the file | drop `--log` and always check both logs
-- Chose: the rules are one set and `--log` only narrows the file
-- Why: `checkpoint_problems` and `verify_invocation` moved out from behind `if path == LOG`, and the usage text now states what the code does. The two hidden rules are the only thing that catches an invented `Checkpoint:`, and `--log` is the mode an agent reaches for when it wants one branch's log checked. Measured on the same script against the same file: `--log DECISIONS.md` answered 3 problems with a fabricated sha absent, no argument answered 5 with it named. Four passes over #229's log in that mode is how its mis-transcribed checkpoint survived to be found by a reviewer instead. The usage text had it the other way -- "and only the rules that live inside an entry: checkpoint existence" -- so this is a documented-hazard contradiction as well as a bug: the promise is what made the silence look like a clean log. The duplicate-id rule is the honest exception and the text now says it is one: it compares logs, so over one file it can only find a repeat inside that file.
-- Checkpoint: 1c0c89e99d69b7bfa4cab2382c91da85e9b3100e
-
-## H-0040 · A guard that refuses working code is a guard that gets widened away
-
-- Question: what does the `"$DRY_RUN"`-runs-as-a-program class actually cover?
-- Options: any `$VAR` in command position | only a variable that only ever holds 0 or 1 | only the literal name `DRY_RUN`, matched by string
-- Chose: only a variable that only ever holds 0 or 1
-- Why: the chosen rule reads every assignment in every shipped script, so a name that holds anything else anywhere is not refused at all. The first draft took the first option, as the finding asked, and the tree's first run produced six false positives -- `2adea1ba:testing/capture/fixture.sh:117` and `2adea1ba:testing/e2e/e2e.sh:188` among them -- because `"$PLOCK_BIN" version` is the idiom for running a binary whose path the caller chose. A gate that refuses working code does not get fixed in the code; it gets widened, ignored, or deleted inside a week, and then the two real sites are unguarded again. The narrower rule still refuses both shapes that shipped (`if ! "$DRY_RUN"; then`, `"$DRY_RUN" || systemctl --user restart`), and its `--self-test` asserts the false-positive case as a first-class requirement: `"$PLOCK_BIN" version` staying green is now as much a failure to break as the bad line passing.
-- Checkpoint: 1c0c89e99d69b7bfa4cab2382c91da85e9b3100e
-
 ## H-0041 · The dirt test asked git a stat question, so the queue could halt on work that was not there
 
 - Question: what does the pass ask git when it decides a tree has somebody else's work in it, and what does it do when git will not answer at all?
@@ -3494,9 +2610,9 @@ means `H-0013` here. Nothing was renumbered out of existence; the numbers moved 
     `factory/factory.sh:268` is unmoved, and both remain correct as written -- the payload there is the
     REST envelope, which is the whole point of `H-0098`. This entry is `#1180`'s dated correction beside
     the record, not a rewrite of it.
-  - **Two sentences in the log are now stale and neither was edited.** `factory/DECISIONS.md:3178`
+  - **Two sentences in the log are now stale and neither was edited.** `factory/DECISIONS.md:2294`
     (`H-0097`) says `381 passed, 0 failed` and "counted off the tally (368 before, 381 after)"; on the
-    merged tree the tally is 382 and the extra leg is `H-0098`'s. `factory/DECISIONS.md:3259` (`H-0098`)
+    merged tree the tally is 382 and the extra leg is `H-0098`'s. `factory/DECISIONS.md:2375` (`H-0098`)
     says "368 -> 369 legs (measured on this tree: `369 passed, 0 failed`)"; on the merged tree it is 382
     and the other thirteen are `H-0097`'s. Each stays true of the tree it was measured on, and editing
     either one turns the `184 0` / `9 0` above into a deletion -- destroying the only evidence this
@@ -3552,7 +2668,7 @@ means `H-0013` here. Nothing was renumbered out of existence; the numbers moved 
 - Chose: renumber this branch's three entries to `H-0102`/`H-0103`/`H-0104`, the first ids free on every ref
 - Why: measured before anything was edited, because a collision is visible only across refs and never inside one checkout. `for r in $(git for-each-ref --format='%(refname)' refs/heads refs/remotes); do git show "$r:factory/DECISIONS.md" 2>/dev/null | grep -q '^## H-0055 ' && printf '%s ' "$r"; done` lists thirteen refs holding `H-0055` -- `main`, `origin/main`, `origin/HEAD`, `feat/factory-harness`, `issue-241`, `issue-247`, `issue-249`, `issue-253`, `issue-270`, `issue-272`, `origin/issue-270`, `backup-tip`, `backup/issue-249-session` -- and the same thirteen hold `H-0056`; `H-0057` is held by `issue-235` alone. The headings are not one decision under two numbers: `main`'s read `A dispatch carried the review's timestamp and not its text, so a tick was sent to answer a review whose body had never arrived` and `The supervisor runs whatever is checked out in its worktree, and a tree 121 commits behind the trunk passes every check in the repository`. What the merged file would be told is read off the shipped gate, not argued: `scripts/check-decisions.py:173`, `id %s is already used at %s:%d; 'revert to before %s' would name two commits`, and the ordering rule six lines later in the same loop, which refuses the naive append as well -- a block of `H-0055`/`H-0056`/`H-0057` left after `main`'s `H-0100` is `out of order (H-0100 came before it)`. This branch moves because its three entries live in commits that exist on no remote: `git ls-remote origin refs/heads/issue-235` prints nothing, so the renumber is text in one file and costs no force-push, which is the one moment `H-0061` and `H-0065` both name as free. `main`'s two stay because they are merged history, and moving merged history is a rewrite `AGENTS.md` bars and a force-push this agent is denied. Why `H-0057` goes with them although nothing else holds it, when tie-break 6 points the other way -- `H-0065` kept the one id its branch alone held (`H-0058`): two things outrank that precedent. It is not merely free on `main`, it is documented closed -- `origin/main:factory/next-decision-id.sh:14` refuses a smallest-gap allocator precisely because one "would recycle those numbers and turn every historical citation into an alias", and `H-0057` is its own example -- so taking it now is that recycle from the other side, and it turns a shipped sentence false the moment this merges. And placement: `H-0057 < H-0100`, so a kept `H-0057` must be threaded between `main`'s `H-0056` and `H-0058`, i.e. a hand edit inside the other side's 45-entry block, which is exactly where `H-0096` and `H-0100` record lines vanishing without leaving a conflict marker; moving all three keeps this branch's block contiguous above `main`'s, so the sync is one insert with nothing edited inside the other side's prose. Tie-break 3 set the reading of a documented refusal (a closed gap is not an available slot) and tie-break 5 is satisfied either way, because a text edit in one commit is reversible by `git revert` and no commit moved.
 - Checkpoint: f6b30292c789cb3a05248e3075093d834b5c82a9
-- Effect: `factory/DECISIONS.md` (the three headings `H-0055` → `H-0102`, `H-0056` → `H-0103`, `H-0057` → `H-0104`, plus six citations inside it) and `docs/factory.md:317` (one citation) -- nine lines in two files, `git diff --numstat` reading 8 and 1, every changed line an id and nothing else. The citations that moved are one in `H-0053`'s `Effect:`, one in `H-0054`'s `Effect:`, one in this branch's own `H-0102` `Effect:`, one in `H-0103`'s `Effect:` and three in `H-0104`'s `Why:`, plus the `docs` one. Two of those nine lines are inside `H-0053` and `H-0054`, which are merged entries: this edits their prose forward, it does not rewrite their commits, and this entry is the dated note `#1180` asks for -- without them the citations would point at a gap `main` says is permanent, the broken reference `H-0096` refused to create. No code and no leg: nothing that runs reads a decision id. Read back rather than asserted, four ways: `grep -cE '^## H-005[567] ' factory/DECISIONS.md` is `0` (no heading keeps an old id), `grep -cE 'H-005[567]' docs/factory.md` is `0`, `git grep -lE 'H-005[567]' -- . ':!factory/DECISIONS.md'` names no file, and all 28 surviving mentions in `factory/DECISIONS.md` are inside this record -- `awk '/^## H-0105 /,0' factory/DECISIONS.md | grep -oE 'H-005[567]' | wc -l` is 28, the same number -- so the old ids now exist only as the mapping this entry exists to be. `python3 scripts/check-decisions.py` answers `80 entries across 2 log(s)`, exit 0, where the same command printed `79` one line above. **The allocator's own path is not in this branch** -- `factory/next-decision-id.sh` landed upstream after the merge base `358fad3` -- so the read was taken from `origin/main`'s copy run against this repository: it printed `H-0102` before the move and `H-0105` for this record immediately before this commit, both above every id on every ref (the ceiling is `H-0101`, on `issue-270` and `origin/issue-270`). What lost, as measured: the three commits `2462994`, `f60c367`, `afeb148` keep `Decision: H-0055`, `Decision: H-0056`, `Decision: H-0057` in their messages and are not rewritten -- a rewrite is a force-push here -- so once this merges, two of those three trailers resolve on `main` to someone else's decision and the third resolves to a gap: following a trailer arrives at the wrong answer twice and at nothing once, `git log --grep='Decision: H-0102'` finds this rename rather than the work, and the mapping lives in this entry alone. The log also keeps a permanent hole where this branch's numbering ran, which is what the log's own note at `factory/DECISIONS.md:1042` ("Nothing was renumbered out of existence; the numbers moved") means in practice: anyone counting headings against the highest id reads three as missing. No leg pins any of it, for `H-0061`'s reason -- a collision leg would have to read sibling refs, a network read inside a pass the harness deliberately keeps off the network. And the allocator is untouched, so the next branch cut from a base older than `H-0101` can take `H-0102` alongside this one: this is the fourth renumbering over the same wound after `H-0061`, `H-0065` and `H-0068`, and it is a notice, not a lock. The base sync itself is the NEXT commit and is deliberately not claimed here, because an `Effect:` naming a merge that has not run is the prophecy this log has been corrected for twice already.
+- Effect: `factory/DECISIONS.md` (the three headings `H-0055` → `H-0102`, `H-0056` → `H-0103`, `H-0057` → `H-0104`, plus six citations inside it) and `docs/factory.md:317` (one citation) -- nine lines in two files, `git diff --numstat` reading 8 and 1, every changed line an id and nothing else. The citations that moved are one in `H-0053`'s `Effect:`, one in `H-0054`'s `Effect:`, one in this branch's own `H-0102` `Effect:`, one in `H-0103`'s `Effect:` and three in `H-0104`'s `Why:`, plus the `docs` one. Two of those nine lines are inside `H-0053` and `H-0054`, which are merged entries: this edits their prose forward, it does not rewrite their commits, and this entry is the dated note `#1180` asks for -- without them the citations would point at a gap `main` says is permanent, the broken reference `H-0096` refused to create. No code and no leg: nothing that runs reads a decision id. Read back rather than asserted, four ways: `grep -cE '^## H-005[567] ' factory/DECISIONS.md` is `0` (no heading keeps an old id), `grep -cE 'H-005[567]' docs/factory.md` is `0`, `git grep -lE 'H-005[567]' -- . ':!factory/DECISIONS.md'` names no file, and all 28 surviving mentions in `factory/DECISIONS.md` are inside this record -- `awk '/^## H-0105 /,0' factory/DECISIONS.md | grep -oE 'H-005[567]' | wc -l` is 28, the same number -- so the old ids now exist only as the mapping this entry exists to be. `python3 scripts/check-decisions.py` answers `80 entries across 2 log(s)`, exit 0, where the same command printed `79` one line above. **The allocator's own path is not in this branch** -- `factory/next-decision-id.sh` landed upstream after the merge base `358fad3` -- so the read was taken from `origin/main`'s copy run against this repository: it printed `H-0102` before the move and `H-0105` for this record immediately before this commit, both above every id on every ref (the ceiling is `H-0101`, on `issue-270` and `origin/issue-270`). What lost, as measured: the three commits `2462994`, `f60c367`, `afeb148` keep `Decision: H-0055`, `Decision: H-0056`, `Decision: H-0057` in their messages and are not rewritten -- a rewrite is a force-push here -- so once this merges, two of those three trailers resolve on `main` to someone else's decision and the third resolves to a gap: following a trailer arrives at the wrong answer twice and at nothing once, `git log --grep='Decision: H-0102'` finds this rename rather than the work, and the mapping lives in this entry alone. The log also keeps a permanent hole where this branch's numbering ran, which is what the log's own note at `factory/DECISIONS.md:158` ("Nothing was renumbered out of existence; the numbers moved") means in practice: anyone counting headings against the highest id reads three as missing. No leg pins any of it, for `H-0061`'s reason -- a collision leg would have to read sibling refs, a network read inside a pass the harness deliberately keeps off the network. And the allocator is untouched, so the next branch cut from a base older than `H-0101` can take `H-0102` alongside this one: this is the fourth renumbering over the same wound after `H-0061`, `H-0065` and `H-0068`, and it is a notice, not a lock. The base sync itself is the NEXT commit and is deliberately not claimed here, because an `Effect:` naming a merge that has not run is the prophecy this log has been corrected for twice already.
 
 
 ## H-0106 · The branch sat 121 commits behind a `main` that had already fixed the same sentence twice, and the merge that lost no line still ran 12 legs red
@@ -3575,7 +2691,7 @@ means `H-0013` here. Nothing was renumbered out of existence; the numbers moved 
   **Additivity, counted not eyeballed.** Per file, lines each side added since `d34c85c` and how many of them are ABSENT from the merged tree: `factory/common.sh` ours 0/0 vs main 40/0; `factory/DECISIONS.md` 100/0 vs 165/0; `factory/selftest.sh` 256/0 vs 271/0; `.opencode/skills/factory/SKILL.md` 12/0 vs 0/0. Nothing missing in eight cells. The deletion side needs a second test, because a merge that reorders also shows deletions: every line the merged tree drops relative to a parent was checked against the lines that parent itself dropped relative to the base, as sets — `selftest.sh` 25 dropped vs HEAD against 25 dropped by main, `common.sh` 5 against 5, `DECISIONS.md` 0 against 0, `SKILL.md` 0 against 0; and from main's side 3/0/1 against ours' 3/0/1. Unexplained in either direction: zero. (`--numstat` says 26 dropped for `selftest.sh` against HEAD while the set says 25: diff counts one duplicated line twice. The set test is the one that answers; the numstat is quoted so the two can be reconciled by a reader.)
   **Both sides attacked on the merged tree.** Baseline `bash factory/selftest.sh` → `388 passed, 0 failed`, exit 0, 15 s. Plant A, this branch's leg: `.opencode/skills/factory/SKILL.md:93`'s `[.reviewRequests[].login]` back-revolved to the shipped `[.users[].login]` (unique-occurrence anchor, asserted count 1) → `387 passed, 1 failed`, exit 1, failing leg `the --jq programs the skill quotes`. Plant B, main's legs: `common.sh:2042`'s `|| dirt_rc=$?` back to the pre-#267 `|| true` (the unique-occurrence anchor is the whole assignment — bare `|| dirt_rc=$?` occurs three times, at `:1268`, `:1554` and `:1838`, so the short form would have aimed at the wrong two) → `380 passed, 8 failed`, exit 1, and all eight name a `cause=` arm (`[primary]`/`[worktree]` × nothing-was-dirty, verdict-unreadable, inert-shim, plus the two process legs). Both plants restored by `cp` with `sha256sum` before == after, and `git diff` empty afterwards; neither used `git checkout`, which would have taken the merge with it. The tally arithmetic closes: this branch alone was 382, `main`'s tip is 387, the merge is 388 = 387 + this branch's one leg, which puts the base at 381 and main's contribution at 6 legs.
   **`#1048` has no surface here, measured rather than assumed.** All 847 mutant anchors in the thirteen `scripts/mutations/*.json` sets name `.go` (797) or `.tmpl` (50) files; none names anything under `factory/`, `.opencode/` or a `.md`. This merge touches only those three excluded kinds, so no mutant can have been retired by it, and `scripts/check-mutations.py` was therefore not run — it mutates this same working tree in place and must not overlap the gate below (#1807).
-  **Citations re-opened.** Every `file:line` quoted by the four colliding entries was read on the merged tree: `.opencode/skills/factory/SKILL.md:93`, `triage.sh:308` (`H-0101`'s own correction), `common.sh:1399`, `common.sh:1829`, `factory/DECISIONS.md:3178`, `factory/DECISIONS.md:3259` all resolve. Two do not, and they are worth naming because the reason is not drift: `H-0099` cites `factory/selftest.sh:1675` (`expect_quarantine`'s `PROCEED` arm, `q_journal_has 'TREE-CLEAN'`) and `:3057-3076` (the print-only note). Neither is at those lines on `main`'s tip or here — both resolve exactly against the BASE `d34c85c`, which is what the sentence is describing: where the assertion USED to be before the fix moved it. Read as base-relative they are correct (verified: base `:1675` is that `q_journal_has`, base `:3057` opens that note); read as merged-tree references they send a reader to `expect_quarantine`'s `UNREADABLE` arm. Recorded here rather than edited into `H-0099`, for the reason `H-0101` gave: editing either entry turns its `0` deletions above into a deletion and destroys the evidence this entry just spent its ceiling producing.
+  **Citations re-opened.** Every `file:line` quoted by the four colliding entries was read on the merged tree: `.opencode/skills/factory/SKILL.md:93`, `triage.sh:308` (`H-0101`'s own correction), `common.sh:1399`, `common.sh:1829`, `factory/DECISIONS.md:2294`, `factory/DECISIONS.md:2375` all resolve. Two do not, and they are worth naming because the reason is not drift: `H-0099` cites `factory/selftest.sh:1675` (`expect_quarantine`'s `PROCEED` arm, `q_journal_has 'TREE-CLEAN'`) and `:3057-3076` (the print-only note). Neither is at those lines on `main`'s tip or here — both resolve exactly against the BASE `d34c85c`, which is what the sentence is describing: where the assertion USED to be before the fix moved it. Read as base-relative they are correct (verified: base `:1675` is that `q_journal_has`, base `:3057` opens that note); read as merged-tree references they send a reader to `expect_quarantine`'s `UNREADABLE` arm. Recorded here rather than edited into `H-0099`, for the reason `H-0101` gave: editing either entry turns its `0` deletions above into a deletion and destroys the evidence this entry just spent its ceiling producing.
   **Sentences that go stale on this tree, deliberately not edited:** `:3417` `check-decisions: 135 entries` and `:3419` `387 passed` (`H-0100`, true of the tree it measured), `:3479` `381 passed, 1 failed`, `:3498` and `:3500` (`H-0101`'s own forecast of this exact staleness).
   **Gates, on the tree this commit leaves:** `python3 scripts/check-decisions.py` → `138 entries across 2 log(s)`, exit 0 (137 before this entry), `--self-test` → 32 must-fail / 9 must-pass, exit 0; `python3 scripts/check-denies.py` → exit 0; `bash factory/selftest.sh` → `388 passed, 0 failed`, exit 0; `make verify` → `verify: OK`, exit 0.
   **One live re-measurement, taken on the way in.** The `main` working copy of `.opencode/skills/factory/SKILL.md:93` still carries the program `H-0098` exists to fix — `#274` has not merged — so running the quoted read against `#274` today printed `cannot iterate over: null`, exit 1, and the merged copy's `[.reviewRequests[].login]` on the same call printed `[]`, exit 0. So the reviewer list for `#274` is empty, which is the supervisor's to fill and not this tick's to request.
@@ -3758,7 +2874,7 @@ means `H-0013` here. Nothing was renumbered out of existence; the numbers moved 
   - **The merged tree was red before it was green, and the reason was the index.** First run: `407 passed, 1 failed`, failing leg `the timer's scripts are executable`, printing `not 100755 in the index: selftest.sh(100755 100755 100755)`. That leg reads `git ls-files -s`, and while a path is mid-conflict the index holds THREE stage entries for it -- base, ours, theirs -- so the leg sees three rows for one file. Nothing about the resolution touched a mode: after the two resolved paths were staged, the same command reads `408 passed, 0 failed`, and 408 is the union arithmetic closing (`H-0109` records main's tip at 407, and this branch contributes exactly one leg, `the --jq programs the skill quotes`, green at that count). A tick that meets this red leg mid-merge and does not read the three rows will go hunting for a lost chmod.
   - **Both sides attacked on the merged tree.** Each plant's anchor asserted to occur exactly once before it is believed, applied to a `cp` backup, restored by `cp` -- never `git checkout`, which would take the merge with it -- and proved byte-identical on `sha256sum`, with `git status --short` unchanged after each. Plant A, this branch's leg: `[.reviewRequests[].login]` back-revolved to `[.users[].login]` in `.opencode/skills/factory/SKILL.md` -> `407 passed, 1 failed`, exit 1, failing leg `the --jq programs the skill quotes`. Plant B, main's #279 plant: the shipped `--json number,title,updatedAt` at `factory/triage.sh:600` shortened by one field -> `385 passed, 23 failed`, exit 1, and the two legs `H-0109` added end to end name it (`a read one field short delivers nothing`, `...while the shipped read still does`). Plant C, main's projection in the PROCESS shim (`gh_json_payload "$file" "$jsonf"` at `:2853` -> plain `cat`) -> `407 passed, 1 failed`, failing leg `...and the process shim obeys it too`. Plant D, the same in the CLAIM shim (`:3833`) -> `405 passed, 3 failed`, first failure `the shim answers only the fields named`. After all four, `408 passed, 0 failed`.
   - **#1048 has no surface here, measured:** 13 mutation sets, 847 anchors naming a file, 797 `.go` and 50 `.tmpl`, and zero naming anything under `factory/`, `.opencode/` or `docs/`, or any `.md`. This merge touches only the excluded kinds, so nothing could have been retired by it and `scripts/check-mutations.py` was not run -- it mutates this working tree in place and must not overlap the gate (#1807).
-  - **Citations re-opened, and two are wrong.** On the merged tree: `.opencode/skills/factory/SKILL.md:93`, `:97`, `:339` hold what `H-0098`/`H-0101` say of them; `factory/factory.sh:268` holds the REST-envelope `--jq '[.users[].login] | index($who) != null'`; `factory/DECISIONS.md:3178`, `:3259`, `:3417`, `:3479`, `:3498`, `:3500` land exactly -- `H-0107`'s five internal line references survive only because every one points BELOW this branch's first insertion point at main's line 3416, and an entry citing a line under main's `H-0106` would not have survived. Two do not resolve: `H-0098`'s `factory/triage.sh:283`, and `H-0101`'s own dated correction of it to `:308`. Main's 45 new `triage.sh` lines moved the `requested_reviewers` read to **`:336`** (`grep -Fn '.users[].login' factory/triage.sh` -> one hit, 336). Neither entry was edited, for the reason all five collision entries give: an edit turns the `116 0` above into a deletion and destroys the evidence this entry spent its ceiling producing. This line is the dated correction `#1180` asks for.
+  - **Citations re-opened, and two are wrong.** On the merged tree: `.opencode/skills/factory/SKILL.md:93`, `:97`, `:339` hold what `H-0098`/`H-0101` say of them; `factory/factory.sh:268` holds the REST-envelope `--jq '[.users[].login] | index($who) != null'`; `factory/DECISIONS.md:2294`, `factory/DECISIONS.md:2375`, `factory/DECISIONS.md:2533`, `factory/DECISIONS.md:2595`, `factory/DECISIONS.md:2614`, `factory/DECISIONS.md:2616` land exactly -- `H-0107`'s five internal line references survive only because every one points BELOW this branch's first insertion point at main's line 3416, and an entry citing a line under main's `H-0106` would not have survived. Two do not resolve: `H-0098`'s `factory/triage.sh:283`, and `H-0101`'s own dated correction of it to `:308`. Main's 45 new `triage.sh` lines moved the `requested_reviewers` read to **`:336`** (`grep -Fn '.users[].login' factory/triage.sh` -> one hit, 336). Neither entry was edited, for the reason all five collision entries give: an edit turns the `116 0` above into a deletion and destroys the evidence this entry spent its ceiling producing. This line is the dated correction `#1180` asks for.
   - **The audit's own probe lied once, and it is the same class of failure it is looking for.** `grep '\.users\[\]\[\]\.login' factory/factory.sh` answers "no match" on a file that holds that text at `:268` -- exit 1, no stderr -- while `grep -c 'users\[\]'` on the same file answers 1: in GNU BRE a DOUBLED escaped bracket pair matches nothing. Fixed strings find both sites. So every "no match" in an audit gets re-run with `-F` before it is believed, or the audit reports absence for presence and the citation looks fine.
   - **Gates, on the tree this commit leaves:** `python3 scripts/check-decisions.py` -> `145 entries across 2 log(s)` (144 before this entry), exit 0; `--self-test` -> 32 must-fail / 9 must-pass, exit 0; `python3 scripts/check-denies.py` -> 23 deny rules resolved by opencode v2.2.5 from disk `--standalone`, 34 commands refused or allowed as declared, exit 0; `bash factory/selftest.sh` -> `408 passed, 0 failed` (fixture root on tmpfs, git 2.53.0), exit 0; `make verify` -> `verify: OK`, exit 0. `verify` runs this suite and both decision gates and the deny gate inside itself (`2adea1ba:Makefile:102-116`), so those numbers are quoted as its parts, not as a substitute for it.
   - **What lost, and what is still not established.** (a) The push this merge makes is expected to void `#274`'s approving row under the rule `H-0095`/`H-0097` wrote into Step 5; whether it did is a read after the push, and the pull request carries the answer, not this entry. (b) Plants B, C and D are canned legs under `H-0054`'s rule -- `385 passed, 23 failed` pins the classifier's arithmetic against a fixture, not GitHub's behaviour. (c) Main's `H-0102`..`H-0106` prose carries counts true of the tree each was measured on (182 -> 191 legs, 302 columns, 395 and 387 passed) and stale here by construction; deliberately not edited, and named so no reader takes them for this tree. (d) The three `/tmp` scripts that produced this evidence are not repository artifacts and die with the session -- the seventh collision re-derives them unless someone lands them, which is the residue `H-0101` disclosed and this entry repeats. (e) The zero-anchor `#1048` finding is a property of THIS file set; a merge that touches a `.go` file gets no comfort from it.
@@ -5195,7 +4311,7 @@ means `H-0013` here. Nothing was renumbered out of existence; the numbers moved 
   `.opencode/skills/factory/SKILL.md` *requires* before every judgement call, every tick killed between
   its checkpoint and its effect commit leaves this shape behind, which is what `f64ddcd` is: reserved
   as `H-0062` at 18:39Z on 9 Nov, never written here, and `H-0062` on `main`
-  (`factory/DECISIONS.md:1235`) is a different decision. (2) A comment on #249 with this ticket's four
+  (`factory/DECISIONS.md:351`) is a different decision. (2) A comment on #249 with this ticket's four
   requirements measured on `main` today -- `factory_supervisor_lines` run against a fixture moved
   through at-trunk / 3-behind / behind-and-forked / unreadable, printing `SUPERVISOR-AT`,
   `SUPERVISOR-STALE … 3 commits ahead`, `SUPERVISOR-STALE` with `SUPERVISOR-FORKED … a fast-forward is
@@ -6234,7 +5350,7 @@ means `H-0013` here. Nothing was renumbered out of existence; the numbers moved 
   `headRefOid` `8f349cc`, base `main`, and `git status --porcelain` empty at that head. One file
   conflicts: `git merge origin/main` answers `CONFLICT (content): Merge conflict in
   factory/DECISIONS.md` and `git status --short` prints exactly one `UU` row. The two parents are
-  byte-identical through `factory/DECISIONS.md:5305` (`cmp` on the two `git show` blobs: first
+  byte-identical through `factory/DECISIONS.md:4421` (`cmp` on the two `git show` blobs: first
   difference byte 671091, line 5306) and each appends at 5306 -- main brings `H-0139` (PR #314, #311's
   escalation record, 111 lines), this branch brings `H-0140` and `H-0141` (126 lines). No id is used
   twice. So: which order do the two blocks go in, is anything owed by the yield rule, and does either
@@ -7535,7 +6651,7 @@ means `H-0013` here. Nothing was renumbered out of existence; the numbers moved 
   citation anywhere in a parent tree that names a file this merge changes is 118 rows over 74 unique
   probes on *each* parent, and re-read against the merged tree **18 of this branch's and 33 of
   `main`'s now land on different text from the text their own parent had at that line** -- e.g.
-  `factory/DECISIONS.md:6635` cites `docs/factory.md:1046`, which is 1037 merged (`main`'s +10 at
+  `factory/DECISIONS.md:5751` cites `docs/factory.md:1046`, which is 1037 merged (`main`'s +10 at
   `:245`), and `:5985` cites `factory/factory.sh:725`, which is 739 (this branch's +11 at
   `factory/factory.sh:191` and +3 at `:631`). A further 20 and 21 rows point at text occurring 34, 132, 241 or 352 times and so cannot be
   re-pointed by text at all, exactly as `H-0145` found. None lost its target text; none went past
@@ -7766,7 +6882,7 @@ means `H-0013` here. Nothing was renumbered out of existence; the numbers moved 
   of this branch's and 53 of `main`'s land on different text than their own parent had at that
   line**, with 9 and 5 more pointing at text that occurs many times and cannot be re-pointed by text
   at all (`H-0145`'s finding, repeated). Exactly one lost its target sentence, and it is this
-  branch's own doing, not the splice's: `factory/DECISIONS.md:4280` cites `factory/factory.sh:245`,
+  branch's own doing, not the splice's: `factory/DECISIONS.md:3396` cites `factory/factory.sh:245`,
   a coordinate the splice does not move, which on
   `origin/main` is `backup/* | local/* | integration/* | wip/* | tmp/*) return 0 ;;` -- the very line
   `H-0157` replaced with the `[-/]` spelling was at `factory/factory.sh:267`. That citation is dead
@@ -7781,7 +6897,7 @@ means `H-0013` here. Nothing was renumbered out of existence; the numbers moved 
   README) and the splice only renumbers where they sit. The splice adds no citation and repairs
   none; the 185 rows whose path is written relative to its own directory are 185 on all four trees.
   This entry then adds its own coordinates, and each was re-read against this tree after the entry
-  was written -- the four headings at `factory/DECISIONS.md:7281`, `:7331`, `:7392` and `:7434`, the
+  was written -- the four headings at `factory/DECISIONS.md:6397`, `factory/DECISIONS.md:6447`, `factory/DECISIONS.md:6508` and `factory/DECISIONS.md:6550`, the
   two `factory/selftest.sh` definitions, and the three code lines above: all land.
 - Checkpoint: a5eab7d282e5b7722fd879cb9b7c4e89dad90d93
 - Effect: `factory/DECISIONS.md` alone -- the splice, this branch's `H-0157` block 60 lines now at
@@ -7849,7 +6965,7 @@ means `H-0013` here. Nothing was renumbered out of existence; the numbers moved 
   `reviewRequests`, a line labelled `Correction (`D-0046``, the word "census" which appears in
   `testing/capture/README.md` and nowhere in the root README), and one by neither: see the Effect, where
   that repair is disclosed instead of buried. A fully-qualified citation shows how the hazard bites the
-  auditor. `39dd88e54:factory/DECISIONS.md:3497` cites `factory/DECISIONS.md:3178` "legs, counted off the tally (368" and `:3259` "the program now reads" with the path spelled out in full, and says they all resolve --
+  auditor. `39dd88e54:factory/DECISIONS.md:3497` cites `factory/DECISIONS.md:2294` "legs, counted off the tally (368" and `factory/DECISIONS.md:2375` "the program now reads" with the path spelled out in full, and says they all resolve --
   they do, there and here. The first census reported
   that pair false the day it was written, because it matched the *basename* and took `DECISIONS.md`, which
   held 2621 lines at that revision. So the tool invented a defect in the log while holding up a true
@@ -8978,8 +8094,8 @@ means `H-0013` here. Nothing was renumbered out of existence; the numbers moved 
 
 - Checkpoint: 9ac8141da8862777cbc403d9e04bf2b468da2510
 - Effect: two files, one of them this log. `factory/DECISIONS.md` -- `main`'s appended run verbatim at
-  merged `factory/DECISIONS.md:8483` "A stray directory moves the number", then a separator taken from
-  `main`'s own layout, then this branch's `H-0173` last at `factory/DECISIONS.md:8692` "third base sync drops",
+  merged `factory/DECISIONS.md:7599` "A stray directory moves the number", then a separator taken from
+  `main`'s own layout, then this branch's `H-0173` last at `factory/DECISIONS.md:7808` "third base sync drops",
   then this entry after it; 8781 lines before this entry, and no conflict marker surviving an
   anchored grep. The merge carries `main`'s other 5 files whole. Proof both intents survived, as a
   multiset over every file either side touched against base: `main`'s side adds **1577 non-blank lines
@@ -10132,7 +9248,7 @@ means `H-0013` here. Nothing was renumbered out of existence; the numbers moved 
   `.opencode/skills/factory/SKILL.md:315` "Nothing outside that script's output may reach"
   toward `--add-label`.
   The reader-call rule had a home (`factory/common.sh:334` "rather than sourcing the 2,850 lines of")
-  and a precedent (#315, whose record at `factory/DECISIONS.md:7271` "the artifact is a pull request"
+  and a precedent (#315, whose record at `factory/DECISIONS.md:6387` "the artifact is a pull request"
   prescribed naming the working verb), yet the file census stayed green and the leg that read
   this arm stayed green *because* of the copy. What did the guards miss, and what do they become?
 - Options: delete the interpolation, widen `ask_prompt_assembles_it`'s accept clause to admit the
@@ -11718,7 +10834,7 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 - Effect: one file resolved; the twelve auto-merged paths carry both intents with zero absent lines
   (multiset census over all thirteen changed paths: `main`'s 3,982 added non-blank lines absent `0`,
   this branch's 914 absent `0`, outside the colliding file). Splice geometry, read off the merged
-  file after the cut: `## H-0191` sits at `fe210232:factory/DECISIONS.md:10027` "## H-0191 · A halted activation wrote one HALTED line into a", our two entries at `factory/DECISIONS.md:10308` "## H-0195 · #345: the allocator's answer" and `factory/DECISIONS.md:10383` "## H-0196 · #407: the mutant that got", then `fe210232:factory/DECISIONS.md:10731` "## H-0201 · The one-home census omitted" and the run ends at `fe210232:factory/DECISIONS.md:11531` "## H-0213 · The eighth issue-328 base sync is seventeen hunks -- sixteen ". Byte proof from the
+  file after the cut: `## H-0191` sits at `fe210232:factory/DECISIONS.md:10027` "## H-0191 · A halted activation wrote one HALTED line into a", our two entries at `factory/DECISIONS.md:9424` "## H-0195 · #345: the allocator's answer" and `factory/DECISIONS.md:9499` "## H-0196 · #407: the mutant that got", then `fe210232:factory/DECISIONS.md:10731` "## H-0201 · The one-home census omitted" and the run ends at `fe210232:factory/DECISIONS.md:11531` "## H-0213 · The eighth issue-328 base sync is seventeen hunks -- sixteen ". Byte proof from the
   parent blobs (never the conflicted file), measured on the resolved file after the splice and the 36
   repairs and before this entry was appended: `git diff --no-index --numstat` of `main`'s blob to
   merged is `160/36` -- 123 ours-block lines + one seam blank + the 36 repair rewrites, and nothing
@@ -12316,7 +11432,7 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 - Chose: union the two logs at both seams -- `H-0197` at its ascending place with main's `H-0198` and `H-0199` after it, then ours' `H-0222` rows, `H-0223` and main's `H-0224` last -- and re-point every digit the union moved by opening the cited row in the parent blob that holds it verbatim, never by adding a delta
 - Why: the five drift hunks are the residue of the LAST sync, and that is the cause: this branch re-anchored twenty pointers onto the tree it shipped at `0c54ab7`, and main's own sync re-anchored sentences in the same rows onto its tree, so each drift hunk is one row whose two sides are identical with digits stripped -- measured, 5 of 5 equal after digit-normalising the two sides -- and each side's numbers are true only of the tree its author shipped. Taking either side therefore leaves pointers aimed at lines that exist in one parent, so the digits are not won at the marker; they are re-derived from the merged tree afterwards, row by row, by opening what the number named in the row's own parent blob and finding that same row again here. Both whole-side orders were then run outside the gated tree on the parent blobs rather than asserted: ours deletes 129 rows main added since the base and loses `H-0198`, `H-0199` and `H-0224`; theirs deletes 76 rows this branch added and loses `H-0197` and `H-0223`; the union deletes neither. `H-0222`'s rows are decided by the same evidence rather than by preference -- all four pointers inside them open on `HEAD`'s own tree and not on main's, so this branch's side is the newer measurement and main's is the older one -- and the sweep moved them again with the rest, which is why the entry cites them by heading text as well as by number. The gate names this drift and does not cure it: re-run on the resolved-but-unrepaired file in a scratch tree it refuses at rc 1 with all 20 of them listed as pointing at text that is not there, and 7 of the 20 refusals print two, three or four candidate lines -- three are the shared phrase `our two entries at`, which sits on four rows of this log, so the refusal locates the damage and only row identity in the parent blob chooses the target -- while on the bytes this entry ships the same command reads rc 0.
 - Checkpoint: 760e42cf5797a09e69fa777886645e153dc0633f
-- Effect: the merge of `origin/main` (`580d722`) into `issue-346` with one file resolved by hand and five auto-merged, measured on the bytes this entry ships. Zero conflict markers and `git diff --cached --check` empty; `bash -n` passes on `factory/common.sh`, `factory/factory.sh` and `factory/selftest.sh`. Zero-loss census over all 6 paths either parent touched since the base (the `+` lines of `git diff -U0 7eb9632..<rev>` digit-normalised into multisets, against the index copy of each path): of the 664 lines this branch added, 0 absent; of main's 596, 0 absent. numstat against `origin/main` is NEXT.md +225 -331 (this unit rewrote the hand-off body; main added no line to it since the base, so nothing main wrote is lost), `factory/DECISIONS.md` +99 -8, `factory/common.sh` +193 -0, `factory/factory.sh` +3 -0, `factory/selftest.sh` +325 -0; against `HEAD` it is `docs/factory.md` +11 -0, this log +206 -59, `factory/common.sh` +51 -0, `factory/factory.sh` +16 -0, `factory/selftest.sh` +461 -0. The pointer sweep moved 20 coordinates on 12 rows: all 20 same-length and every repaired row byte-identical to its old self with digits stripped; 13 point into `factory/factory.sh`, `factory/selftest.sh` and `factory/common.sh` and were repaired where the quoted anchor has exactly one occurrence in the file, the sweep refusing any other count; the other 7 are self-citations, repaired by opening the cited row in the parent whose copy of the carrying row is verbatim -- 4 traced to `origin/main`, 3 to `HEAD`, one matched by digit-normalised identity alone. Control run first: all 20 inherited coordinates open on at least one parent's own tree (4 on main's, 9 on `HEAD`'s), so every one is drift this merge authored and none is a pre-existing lie. The mid-file seam lands as `fe210232:factory/DECISIONS.md:10432` "## H-0197 · #346 measured a deleted tracked file surviving 101 " above `factory/DECISIONS.md:10503` "## H-0198 · Issue 328's mid-merge rescue exists", `factory/DECISIONS.md:10569` "## H-0199 · The DELIVERED line was a verdict" and `fe210232:factory/DECISIONS.md:10731` "## H-0201 · The one-home census omitted "; the tail run is `fe210232:factory/DECISIONS.md:12276` "## H-0222 · PR #406's base sync weaves one ", `fe210232:factory/DECISIONS.md:12285` "## H-0223 · PR #408's base sync meets an EOF double-append whose shared", `fe210232:factory/DECISIONS.md:12294` "## H-0224 · PR #409's base sync splices a four-hunk" and this entry, one ascending order. Both junctions are blank-clean: headings with a non-blank line above fall from 8 in each parent to 7 here, and the 7 left sit at 2315, 3737, 4907, 6936, 8670, 8998 and 9015 in BOTH parents -- quoted headings inside wrapped prose, pre-existing and untouched by this merge. The candidate blob this entry was written into holds 217 entries in this log and 287 across the two logs, ids unique and ascending, and the checker on these bytes reads 288 entries across 2 logs, 748 `path:line` citations, 539 owing an anchor and 0 pointing somewhere a reader cannot open; the hand-off gate reads `check-next-md: OK` at 297 lines. `make verify`'s and `factory/selftest.sh`'s verdicts are quoted in the pull-request body from the run that ships them, never from here (#1180).
+- Effect: the merge of `origin/main` (`580d722`) into `issue-346` with one file resolved by hand and five auto-merged, measured on the bytes this entry ships. Zero conflict markers and `git diff --cached --check` empty; `bash -n` passes on `factory/common.sh`, `factory/factory.sh` and `factory/selftest.sh`. Zero-loss census over all 6 paths either parent touched since the base (the `+` lines of `git diff -U0 7eb9632..<rev>` digit-normalised into multisets, against the index copy of each path): of the 664 lines this branch added, 0 absent; of main's 596, 0 absent. numstat against `origin/main` is NEXT.md +225 -331 (this unit rewrote the hand-off body; main added no line to it since the base, so nothing main wrote is lost), `factory/DECISIONS.md` +99 -8, `factory/common.sh` +193 -0, `factory/factory.sh` +3 -0, `factory/selftest.sh` +325 -0; against `HEAD` it is `docs/factory.md` +11 -0, this log +206 -59, `factory/common.sh` +51 -0, `factory/factory.sh` +16 -0, `factory/selftest.sh` +461 -0. The pointer sweep moved 20 coordinates on 12 rows: all 20 same-length and every repaired row byte-identical to its old self with digits stripped; 13 point into `factory/factory.sh`, `factory/selftest.sh` and `factory/common.sh` and were repaired where the quoted anchor has exactly one occurrence in the file, the sweep refusing any other count; the other 7 are self-citations, repaired by opening the cited row in the parent whose copy of the carrying row is verbatim -- 4 traced to `origin/main`, 3 to `HEAD`, one matched by digit-normalised identity alone. Control run first: all 20 inherited coordinates open on at least one parent's own tree (4 on main's, 9 on `HEAD`'s), so every one is drift this merge authored and none is a pre-existing lie. The mid-file seam lands as `fe210232:factory/DECISIONS.md:10432` "## H-0197 · #346 measured a deleted tracked file surviving 101 " above `factory/DECISIONS.md:9619` "## H-0198 · Issue 328's mid-merge rescue exists", `factory/DECISIONS.md:9685` "## H-0199 · The DELIVERED line was a verdict" and `fe210232:factory/DECISIONS.md:10731` "## H-0201 · The one-home census omitted "; the tail run is `fe210232:factory/DECISIONS.md:12276` "## H-0222 · PR #406's base sync weaves one ", `fe210232:factory/DECISIONS.md:12285` "## H-0223 · PR #408's base sync meets an EOF double-append whose shared", `fe210232:factory/DECISIONS.md:12294` "## H-0224 · PR #409's base sync splices a four-hunk" and this entry, one ascending order. Both junctions are blank-clean: headings with a non-blank line above fall from 8 in each parent to 7 here, and the 7 left sit at 2315, 3737, 4907, 6936, 8670, 8998 and 9015 in BOTH parents -- quoted headings inside wrapped prose, pre-existing and untouched by this merge. The candidate blob this entry was written into holds 217 entries in this log and 287 across the two logs, ids unique and ascending, and the checker on these bytes reads 288 entries across 2 logs, 748 `path:line` citations, 539 owing an anchor and 0 pointing somewhere a reader cannot open; the hand-off gate reads `check-next-md: OK` at 297 lines. `make verify`'s and `factory/selftest.sh`'s verdicts are quoted in the pull-request body from the run that ships them, never from here (#1180).
 - What lost: this entry decides only the second sync's resolution. `H-0223`'s verdicts were not re-run -- its fixture block and its three-line `factory/factory.sh` delta came through the auto-merge and were re-measured for presence, not for behaviour. The 7 pre-existing headings without a blank line above are left as they are in both parents: repairing them edits seven other units' rows for a rendering nit and would itself move a cascade of pointers. The nine code-file coordinates repaired here were moved by main's insertions, not by this unit's, so this entry repairs other units' prose and owns that: every one was opened on a parent first, and none of the nine was edited beyond its digits.
 
 
@@ -12349,7 +11465,7 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 - Chose: union both logs ascending by id -- `D-0084` then `D-0085` at the `DECISIONS.md` tail, and in this log `H-0201`, ours' `H-0202`, then main's `H-0204` onward -- and re-point every coordinate the union moved by opening the cited row in the parent blob that holds it
 - Why: the tie-break order separates these at step 4 and step 6 before it reaches anything debatable. Fewest files: the union edits the two logs and nothing else, while re-cutting from `main` throws away five commits of feature work (`cmd/plock/doctor.go`, `cmd/plock/doctor_checks.go`, `scripts/check-fixture-window.sh`) that no side of a conflict owns. Surrounding practice: the family's own record, `fe210232:factory/DECISIONS.md:11221` "the tail union is ours-above-theirs and the ", is exactly this shape measured -- a fresh id sorting below main's fresh ids makes the ours-last splice the refused one -- and the skill states the keying as prose rather than a coordinate. The two whole-side orders were then RUN against the parent blobs rather than asserted: ours-first-at-both-seams puts main's `H-0183`..`H-0226` (2667 lines, 44 entries) below this branch's `H-0202`, which is a descending sequence the gate refuses, and main's whole tail deletes this branch's `H-0202` and `D-0085` outright -- the two entries whose absence `H-0202` was written to record. Both orders therefore delete a parent; the union deletes neither, which the added-line census then proves rather than claims. Ids were not renumbered: the allocator, after a fresh `git fetch --prune origin` that moved nothing (`origin/main` was already `5aaa9a7`, fetched 17:14:13), answered `H-0229` with a `REFRESH` line -- union 67 s old, bound 300 s -- and no `PENDING` note, and was re-read immediately before this entry went in.
 - Checkpoint: ca5e47f1b5422d97fed217c27f83821cf65bea45
-- Effect: the merge of `origin/main` (`5aaa9a7`) into `issue-355`, two files resolved by hand and twenty other paths carried by `ort`, measured on the bytes this entry ships. Zero conflict markers in either log; ids unique and ascending across both -- `DECISIONS.md` 71 entries ending `D-0085`, this log 219 ending `H-0226` in the candidate blob this entry was written into, 220 after it. Junctions blank-clean: headings with a non-blank line above hold at 7 in this log (2315, 3737, 4907, 6936, 8670, 8998, 9015 -- the same seven quoted-heading rows both parents carry) and at 4 in `DECISIONS.md`; double-blank runs hold at 34 and 3, so this splice introduced neither. Zero-loss census over all 22 paths either parent touched since `6db0b13` (the `+` lines of `git diff -U0 6db0b13..<rev>` against the index copy of each path): **6** added lines are not byte-identical in the merged tree and **0** are absent with digits folded -- every difference is a coordinate, no content. Those 6 are the 1 row of `DECISIONS.md` whose Makefile pointer moved from line 150 to `2adea1ba:Makefile:155` "fixture window guard" and the 5 rows of this log that carry the eight self-citations the splice moved by +44: `783666b7:factory/DECISIONS.md:11531` "## H-0213 · The eighth issue-328 base sync is seventeen hunks -- sixteen ", `factory/DECISIONS.md:11721` "file after the cut:", `783666b7:factory/DECISIONS.md:12276` "## H-0222 · PR #406's base sync weaves one ", `783666b7:factory/DECISIONS.md:12285` "## H-0223 · PR #408's base sync meets an EOF double-append whose shared ", `783666b7:factory/DECISIONS.md:12294` "## H-0224 · PR #409's base sync splices a four-hunk ", each repaired digits-only and each re-opened on the merged tree with its quoted anchor, having first been opened at its own number on `origin/main`'s blob (so the pointer was true on the tree that published it) and re-checked to be false at the old number here (so this merge authored the drift). The three rows that cite `our two entries at` -- the ambiguity `H-0226` warns of, five candidate lines -- were resolved by row identity, not by the offset: 11474 on `origin/main` is the `H-0216` row, which is 11518 here. Then the census the gate cannot do: all 34 citations of this log in the two logs, chased row-by-row parent→merged, are 26 above the splice with their numbers still true and 8 below it moved, and all 8 re-pointed -- so the gate-blind class, a bare `path:line` whose anchor the checker never opens, is **empty at this head**. `python3 scripts/check-decisions.py` on the resolved-but-unrepaired tree refused at rc 1 naming exactly those 9 (8 here, 1 in `DECISIONS.md`), and on these bytes reads rc 0; `POINTER_DEBT` stays 539, and the union restores the final newline `origin/main:DECISIONS.md` had lost -- its last byte is a full stop, this file's is a newline. One slip, disclosed: the first repair helper called its own read inside `open(path, "w")`, and `"w"` truncates before the argument is evaluated, so BOTH logs were written down to a single line. Nothing was lost: the union had been staged first, so both came back from the index blob byte-identically (`git diff` against the index empty, 72 and 220 headings, 0 markers) and the repair was re-run reading once and writing once. The one `git diff --cached --check` hit, `factory/selftest.sh:23352` "h factory.sh[1]: 2026-11-12T10:00:01Z LOG-AT", is a padded journal fixture that arrived from `main`, not a line this merge wrote, and was left as its author shipped it. `make verify` and `bash scripts/check-next-md.sh` are quoted with their exit statuses in the pull-request body from the run that ships these bytes, never here (#1180).
+- Effect: the merge of `origin/main` (`5aaa9a7`) into `issue-355`, two files resolved by hand and twenty other paths carried by `ort`, measured on the bytes this entry ships. Zero conflict markers in either log; ids unique and ascending across both -- `DECISIONS.md` 71 entries ending `D-0085`, this log 219 ending `H-0226` in the candidate blob this entry was written into, 220 after it. Junctions blank-clean: headings with a non-blank line above hold at 7 in this log (2315, 3737, 4907, 6936, 8670, 8998, 9015 -- the same seven quoted-heading rows both parents carry) and at 4 in `DECISIONS.md`; double-blank runs hold at 34 and 3, so this splice introduced neither. Zero-loss census over all 22 paths either parent touched since `6db0b13` (the `+` lines of `git diff -U0 6db0b13..<rev>` against the index copy of each path): **6** added lines are not byte-identical in the merged tree and **0** are absent with digits folded -- every difference is a coordinate, no content. Those 6 are the 1 row of `DECISIONS.md` whose Makefile pointer moved from line 150 to `2adea1ba:Makefile:155` "fixture window guard" and the 5 rows of this log that carry the eight self-citations the splice moved by +44: `783666b7:factory/DECISIONS.md:11531` "## H-0213 · The eighth issue-328 base sync is seventeen hunks -- sixteen ", `factory/DECISIONS.md:10837` "file after the cut:", `783666b7:factory/DECISIONS.md:12276` "## H-0222 · PR #406's base sync weaves one ", `783666b7:factory/DECISIONS.md:12285` "## H-0223 · PR #408's base sync meets an EOF double-append whose shared ", `783666b7:factory/DECISIONS.md:12294` "## H-0224 · PR #409's base sync splices a four-hunk ", each repaired digits-only and each re-opened on the merged tree with its quoted anchor, having first been opened at its own number on `origin/main`'s blob (so the pointer was true on the tree that published it) and re-checked to be false at the old number here (so this merge authored the drift). The three rows that cite `our two entries at` -- the ambiguity `H-0226` warns of, five candidate lines -- were resolved by row identity, not by the offset: 11474 on `origin/main` is the `H-0216` row, which is 11518 here. Then the census the gate cannot do: all 34 citations of this log in the two logs, chased row-by-row parent→merged, are 26 above the splice with their numbers still true and 8 below it moved, and all 8 re-pointed -- so the gate-blind class, a bare `path:line` whose anchor the checker never opens, is **empty at this head**. `python3 scripts/check-decisions.py` on the resolved-but-unrepaired tree refused at rc 1 naming exactly those 9 (8 here, 1 in `DECISIONS.md`), and on these bytes reads rc 0; `POINTER_DEBT` stays 539, and the union restores the final newline `origin/main:DECISIONS.md` had lost -- its last byte is a full stop, this file's is a newline. One slip, disclosed: the first repair helper called its own read inside `open(path, "w")`, and `"w"` truncates before the argument is evaluated, so BOTH logs were written down to a single line. Nothing was lost: the union had been staged first, so both came back from the index blob byte-identically (`git diff` against the index empty, 72 and 220 headings, 0 markers) and the repair was re-run reading once and writing once. The one `git diff --cached --check` hit, `factory/selftest.sh:23352` "h factory.sh[1]: 2026-11-12T10:00:01Z LOG-AT", is a padded journal fixture that arrived from `main`, not a line this merge wrote, and was left as its author shipped it. `make verify` and `bash scripts/check-next-md.sh` are quoted with their exit statuses in the pull-request body from the run that ships these bytes, never here (#1180).
 - What lost: this entry decides only this sync. Nothing of main's 40 fresh entries was re-derived for behaviour -- `H-0216`, `H-0218`, `H-0221`, `H-0222` and `H-0226` had eight of their published coordinates rewritten by this hand, digit-only, and every one was opened on a parent first; that is a repair of another unit's prose and it is owned here. `D-0085`'s and `H-0202`'s own feature claims were not re-measured against the merged code -- `make verify` is the only verdict this merge has run over the combined `cmd/plock` tree, and the `+44` story is about coordinates, not about whether the doctor join still answers to one clock. The seven headings with no blank line above, the missing trailing newline in `origin/main:DECISIONS.md`'s own history, and the `Makefile` drift that moved `D-0085`'s `fixture window guard` pointer two lines down this merge are left as found: repairing the first edits seven other units' rows for a rendering nit and would itself cascade pointers. Rollback: `git revert -m 1` of the merge retires the whole sync, and this entry rides the merge commit, so the same revert retires the erratum with it; the checkpoint `ca5e47f1` pre-dates the merge. No GitHub write beyond the pull request this branch already has, no merge, no governing file edited by this decision.
 
 ## H-0230 · PR #413's second base sync is ONE pure tail append over a THREE-hunk digit war, and the merged number belongs to neither parent -- the streamed test the shared `H-0167` row names is at 3016 on the base, 3073 on ours, 3947 on `main` and 4004 here, so taking either side's row verbatim ships a false pointer
@@ -12357,10 +11473,10 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 - Question: PR #413 (`issue-361`, the removal guard `factory_worktree_busy` at `factory/common.sh:1894` "factory_worktree_busy() {") reads `OPEN`, `CONFLICTING`, `mergeStateStatus=DIRTY`, `reviewDecision=APPROVED`, `reviewRequests: []`, `headRefOid=a961b7e`, with five checks all `COMPLETED/SUCCESS` -- `verify`, `shellcheck`, `mutation sets`, `packages (amd64)`, `packages (arm64)` (all read back from the API before anything below was claimed, and again after the push). 3 commits ahead of `origin/main` `1c385b7` and 115 behind at that head, merge base `f321450` -- which is `a961b7e`'s own second parent, because the branch already carries a committed sync of that older `main`; a later attempt to sync onto `1c385b7` was left unresolved in this worktree (`U` on exactly two paths), and `git merge-tree --write-tree a961b7e origin/main` names both of them from the three commits alone, so the conflict is the commits', not that attempt's residue. Per file, from the three stage blobs: `factory/DECISIONS.md` base 9455 lines / ours 9533 / theirs 12120, three hunks; `factory/selftest.sh` base 16322 / ours 16519 / theirs 20932, one hunk. `git diff -U0 f321450 a961b7e` says this branch touched exactly four paths -- `AGENTS.md` +11, `factory/common.sh` one insertion of 57 lines opening at `a961b7e:factory/common.sh:1392`, `factory/selftest.sh` +185, `factory/DECISIONS.md` three hunks (rows 8763 and 8787, then +78 at EOF) -- and `DECISIONS.md` (the `D-` log) is untouched by this branch, so it arrives from `main` byte-identically. Fresh ids are disjoint: ours `H-0203`, absent from `origin/main`; `main`'s fresh run `H-0227`..`H-0229`, absent here -- and the two holes that remain in the merged sequence, `H-0225` and `H-0228`, are both held on `refs/heads/issue-348`, a sibling's branch with no pull request, so neither is a row this splice dropped. At the log's seam ours' `H-0203` sorts strictly inside `main`'s fresh run -- between `783666b7:factory/DECISIONS.md:10911` "## H-0204 · PR #400's base sync has exactly one legal splice, and " and `main`'s `H-0227` -- and at the suite's seam both sides appended above the shared tally closer, `main`'s block starting at merged `factory/selftest.sh:25279` "# #334 -- the footprint line." Whose rows go at each seam, and what happens to every coordinate the two insertions move together?
 - Options: union both seams -- this branch's `H-0203` spliced before `main`'s `H-0227`, ours' 196 suite lines above `main`'s 974 -- and re-point every coordinate the union moved by opening the cited row in the parent blob that holds it | take `main`'s side whole at the log seam and re-append this branch's entry last | take this branch's side whole at the log seam and re-append `main`'s fresh entries last | close the pull request and re-cut the guard from the new `main`
 - Chose: union both seams -- this branch's `H-0203` spliced before `main`'s `H-0227`, ours' 196 suite lines above `main`'s 974 -- and re-point every coordinate the union moved by opening the cited row in the parent blob that holds it
-- Why: the tie-break order in the factory skill (step 4, "the option that touches the fewest files and packages"; step 6, practice already in the trunk -- this unit names no coordinate for it because the naming rule in that same file forbids naming the file it was loaded from, and a reader who has it open will find step 4 four lines under its numbered heading) separates these at 4 and 6, and `factory/DECISIONS.md:12350` "the tie-break order separates these at step 4" is the sibling measurement that says a union is what the family ships while `a918aaa2:factory/DECISIONS.md:11221` "the tail union is ours-above-theirs and the " is the case where ours' id sorted BELOW `main`'s, which is the opposite of this seam. The two whole-side orders were then RUN against the shipped bytes rather than asserted, and both answer for themselves: `main`-whole-at-the-seam with ours' `H-0203` re-appended last is refused by the gate at rc 1 with `H-0203 is out of order (H-0229 came before it)`, because ours' id sorts inside `main`'s fresh run; and taking `main`'s tail whole deletes 77 rows -- every row this branch added to this log since `f321450`, the `H-0203` entry and its `Checkpoint:` row among them -- which is the deletion the zero-loss census exists to catch. Then the digit war, which is the part neither side could have kept: rows 8763 and 8787 of this log are the shared `H-0167` Effect naming the streamed blank test, and the three stages give `f321450:factory/common.sh:3016` on the base, `a961b7e:factory/common.sh:3073` on ours, `3947` on `main` and `factory/common.sh:5247` "if [[ $clean != *[![:space:]]* ]]; then" here -- 3016 + 57 (this branch's own insertion opening at `a961b7e:factory/common.sh:1392`) + 931 (what `main` inserted above that point, of the 1291 lines it added to that file) = 4004, a coordinate that is nobody's, so any order that kept one side's row verbatim would have shipped a pointer to a line that does not hold that text on the merged tree. The union's own damage was then measured rather than estimated: `python3 scripts/check-decisions.py` on the resolved-but-unrepaired tree refused at rc 1 naming 34 pointers in 25 rows, and 34 of 34 were repairable -- 18 where the row's anchor matched exactly one candidate line in the parent blob, 16 where it matched 2 to 6 candidates (the five `H-0218/H-0221/H-0222` rows all pointing at one heading text `our two entries at`, the `H-0226` and `H-0229` rows naming `## H-0222`/`H-0223`/`H-0224` which they themselves moved) and were resolved by row identity against the anchor's neighbours in that parent -- with a rule that refuses rather than guesses: a row is only rewritten if applying the candidate's offset to every coordinate on it makes the whole row byte-identical to that parent's row. Those 34 are `factory/common.sh` 14 at offset +57 (13) and +931 (1), `factory/selftest.sh` 5 at +196, and `factory/DECISIONS.md` 15 at +78; 33 were published by `main` and 1 (`factory/DECISIONS.md:10771 (H-0203) factory/common.sh:3073 -> 4004`) by this branch, which is the digit war surfacing in the gate as well as in the two rows it had already fixed. The gate's reach was then measured, not assumed: 761 citations exist in the two logs, 222 carry an anchor the gate compares, and 539 are bare `path:line` rows it never opens -- so the sweep's coverage was re-checked over all 539, including every coordinate written into this entry, and the count of pointers landing past the end of the file they name is 9 on `f321450`, 9 on `a961b7e`, 9 on `origin/main` and 9 on the merged tree: nine inherited rows naming `factory/Makefile`, which does not exist and so is counted as no-such-file rather than past-the-end. This branch therefore authors zero new drift outside those 34, and it neither raises nor lowers that nine.
+- Why: the tie-break order in the factory skill (step 4, "the option that touches the fewest files and packages"; step 6, practice already in the trunk -- this unit names no coordinate for it because the naming rule in that same file forbids naming the file it was loaded from, and a reader who has it open will find step 4 four lines under its numbered heading) separates these at 4 and 6, and `factory/DECISIONS.md:11466` "the tie-break order separates these at step 4" is the sibling measurement that says a union is what the family ships while `a918aaa2:factory/DECISIONS.md:11221` "the tail union is ours-above-theirs and the " is the case where ours' id sorted BELOW `main`'s, which is the opposite of this seam. The two whole-side orders were then RUN against the shipped bytes rather than asserted, and both answer for themselves: `main`-whole-at-the-seam with ours' `H-0203` re-appended last is refused by the gate at rc 1 with `H-0203 is out of order (H-0229 came before it)`, because ours' id sorts inside `main`'s fresh run; and taking `main`'s tail whole deletes 77 rows -- every row this branch added to this log since `f321450`, the `H-0203` entry and its `Checkpoint:` row among them -- which is the deletion the zero-loss census exists to catch. Then the digit war, which is the part neither side could have kept: rows 8763 and 8787 of this log are the shared `H-0167` Effect naming the streamed blank test, and the three stages give `f321450:factory/common.sh:3016` on the base, `a961b7e:factory/common.sh:3073` on ours, `3947` on `main` and `factory/common.sh:5247` "if [[ $clean != *[![:space:]]* ]]; then" here -- 3016 + 57 (this branch's own insertion opening at `a961b7e:factory/common.sh:1392`) + 931 (what `main` inserted above that point, of the 1291 lines it added to that file) = 4004, a coordinate that is nobody's, so any order that kept one side's row verbatim would have shipped a pointer to a line that does not hold that text on the merged tree. The union's own damage was then measured rather than estimated: `python3 scripts/check-decisions.py` on the resolved-but-unrepaired tree refused at rc 1 naming 34 pointers in 25 rows, and 34 of 34 were repairable -- 18 where the row's anchor matched exactly one candidate line in the parent blob, 16 where it matched 2 to 6 candidates (the five `H-0218/H-0221/H-0222` rows all pointing at one heading text `our two entries at`, the `H-0226` and `H-0229` rows naming `## H-0222`/`H-0223`/`H-0224` which they themselves moved) and were resolved by row identity against the anchor's neighbours in that parent -- with a rule that refuses rather than guesses: a row is only rewritten if applying the candidate's offset to every coordinate on it makes the whole row byte-identical to that parent's row. Those 34 are `factory/common.sh` 14 at offset +57 (13) and +931 (1), `factory/selftest.sh` 5 at +196, and `factory/DECISIONS.md` 15 at +78; 33 were published by `main` and 1 (`factory/DECISIONS.md:10771 (H-0203) factory/common.sh:3073 -> 4004`) by this branch, which is the digit war surfacing in the gate as well as in the two rows it had already fixed. The gate's reach was then measured, not assumed: 761 citations exist in the two logs, 222 carry an anchor the gate compares, and 539 are bare `path:line` rows it never opens -- so the sweep's coverage was re-checked over all 539, including every coordinate written into this entry, and the count of pointers landing past the end of the file they name is 9 on `f321450`, 9 on `a961b7e`, 9 on `origin/main` and 9 on the merged tree: nine inherited rows naming `factory/Makefile`, which does not exist and so is counted as no-such-file rather than past-the-end. This branch therefore authors zero new drift outside those 34, and it neither raises nor lowers that nine.
 - Checkpoint: bbb30c65cb41da0a232822e6c1696cc484e74c2d
 - Effect: the merge of `origin/main` (`1c385b7`) into `issue-361`, the two conflicted files resolved by hand and twenty other paths that differ between `a961b7e` and this merge arriving from `main` without a conflict, measured on the bytes this entry ships. `python3 scripts/check-decisions.py` reads rc 0 over 292 entries, 761 citations, `POINTER_DEBT` held at 539 -- it did not move, so no anchor was lost to buy a green -- and 0 pointers pointing somewhere a reader cannot open. Against `main`'s copy of this log the branch is the 78-line `H-0203` block, this entry, and 26 rewritten rows, and all 26 differ from `main`'s row in digits alone (rows removed vs main's copy: 26, of which digits-only rewrites: 26, content changes: 0); against this branch's own copy the log is +2715/-40 and all 40 rows deleted from it reappear with digits folded, so they are `main`'s own drift rewrites landing rather than a loss; over the four paths this branch touched its census is 328 added rows, 0 absent from the merged tree with digits folded, and the 3 that are digits-folded are the `H-0173` rows that had named the streamed test at `a961b7e:factory/common.sh:3073`. `factory/selftest.sh` is `+196 -0` against `main`'s copy and 21128 lines = 20932 + 196 exactly, so `main`'s 974 lines and every line before them are untouched; the union kept one closer, not two -- the tally comment that closes the suite occurs exactly once on each of the four trees -- and it kept both sides' tests: ours' guard leg `783666b7:factory/selftest.sh:23586` "busy_guard_refuses_a_live_tree" "busy_guard_refuses_a_live_tree" calling the definition at `factory/selftest.sh:24526` "busy_guard_refuses_a_live_tree() {", `main`'s four `claim_leg` legs in the block beginning `factory/selftest.sh:25279` "# #334 -- the footprint line.". The suite's own leg census is additive and blind in a way worth recording: `grep -cE '^[[:space:]]*[a-z_]+_leg\b'` minus definitions is 487 / 487 / 563 / 563 (base / ours / main / merged) and `^claim_leg ` counts 381 / 381 / 385 / 385, so this branch's leg -- registered by a bare call, not a `*_leg` verb -- is invisible to the census; the census is evidence that neither side's registered legs shadow the other's, never evidence that this branch's test ran. Two coordinates the merge moves are named here and left in place because the shared `H-0167` row is `main`'s prose: the `TICK-UNDELIVERED` marker call `factory/factory.sh:2025` "factory_stop_marker TICK-UNDELIVERED" and this branch's own removal guard at `factory/common.sh:1894` "factory_worktree_busy() {", whose `TREE-AFTER-TICK` release arm is `factory/common.sh:1909` "delete run[$3]; delete line[$3]" -- both opened on the merged tree at the numbers given. `make verify` and `bash scripts/check-next-md.sh` are quoted with their exit statuses in the pull-request body from the run that ships these bytes, never here. One slip, disclosed: the first resolution run was thrown away, not because it was wrong but because the checkpoint this entry names had to precede the merge -- the resolution was replayed from the three stage blobs and the shipped files are byte-identical to the discarded run, `b9f0e248b957b228c259a17ce7595a38e0695045af51ed2f3065f704b22c64a7` for this log and `31226478df80de1cad3f2d4b4c2d8ef5ce39a61d0e04c7ef5f059bbe6b385ead` for the suite, hashes taken before the checkpoint and re-taken after the replay. Allocator, two reads both answering `H-0230` with a `REFRESH` line and no `PENDING` note (union 259s old on the first, re-fetched and 0s old on the second, `origin/main` unmoved at `1c385b7`), re-read once more immediately before this row was written: `H-0230`. The four ids the merged sequence does not hold, `H-0031`, `H-0032`, `H-0057`, `H-0122`, are old and named by `H-0229` as predating the allocator; `H-0200` is named there as a collision; `H-0225` and `H-0228` are `issue-348`'s; and `H-0227`/`H-0229` arrived from `main`, whose own allocator runs ahead of this branch's by design (#425).
-- What lost: this entry decides only this sync. Nothing of `main`'s 115 commits was re-derived for behaviour -- the guard's own claims (the journal pairing between `factory/factory.sh:1743` "TICK-START $unit tree=" and the `TREE-AFTER-TICK` writer, and what `factory_worktree_busy` returns for a tree it cannot judge) were written against the pre-sync tree and `make verify` over the combined tree is the only verdict this merge has run on them. 34 coordinates across fifteen entries -- fourteen of them other units', `H-0203` this branch's own (`H-0185`, `H-0191`, `H-0198`, `H-0199`, `H-0203`, `H-0210`, `H-0216`, `H-0218`, `H-0219`, `H-0221`, `H-0222`, `H-0223`, `H-0224`, `H-0226`, `H-0229`) -- were rewritten digit-only and each was opened on the parent that published it before it was moved: that is another unit's prose edited here and it is owned here. The nine inherited pointers that name a line past the end of the file they name -- five of them the `README.md` family this log itself discloses at `factory/DECISIONS.md:7215` "pre-existing, unowned", four more whose targets have since moved below their files' present length, nine on all four trees so this splice authors none of them -- and the `H-0167` row's `TICK-UNDELIVERED` coordinate are left as found: repairing the first edits files this branch has no business touching and rewriting the second edits a row whose measurement was true at the head that wrote it. Rollback: `git revert -m 1` of THIS merge retires the whole sync, and this entry rides the merge commit, so the same revert retires the erratum with it; the checkpoint `bbb30c65` pre-dates the merge and the merge is `HEAD`, so nothing else is entangled. No GitHub write beyond the pull request this branch already has, no merge, no governing file edited by this decision.
+- What lost: this entry decides only this sync. Nothing of `main`'s 115 commits was re-derived for behaviour -- the guard's own claims (the journal pairing between `factory/factory.sh:1743` "TICK-START $unit tree=" and the `TREE-AFTER-TICK` writer, and what `factory_worktree_busy` returns for a tree it cannot judge) were written against the pre-sync tree and `make verify` over the combined tree is the only verdict this merge has run on them. 34 coordinates across fifteen entries -- fourteen of them other units', `H-0203` this branch's own (`H-0185`, `H-0191`, `H-0198`, `H-0199`, `H-0203`, `H-0210`, `H-0216`, `H-0218`, `H-0219`, `H-0221`, `H-0222`, `H-0223`, `H-0224`, `H-0226`, `H-0229`) -- were rewritten digit-only and each was opened on the parent that published it before it was moved: that is another unit's prose edited here and it is owned here. The nine inherited pointers that name a line past the end of the file they name -- five of them the `README.md` family this log itself discloses at `factory/DECISIONS.md:6331` "pre-existing, unowned", four more whose targets have since moved below their files' present length, nine on all four trees so this splice authors none of them -- and the `H-0167` row's `TICK-UNDELIVERED` coordinate are left as found: repairing the first edits files this branch has no business touching and rewriting the second edits a row whose measurement was true at the head that wrote it. Rollback: `git revert -m 1` of THIS merge retires the whole sync, and this entry rides the merge commit, so the same revert retires the erratum with it; the checkpoint `bbb30c65` pre-dates the merge and the merge is `HEAD`, so nothing else is entangled. No GitHub write beyond the pull request this branch already has, no merge, no governing file edited by this decision.
 
 ## H-0231 · PR #410's fifth base sync conflicts in TWO files and the harder one is the hand-off — main's `NEXT.md` holds six owed items and one hard rule this branch never carried, so a permitted overwrite deletes another unit's queue instead of its prose, while the log splice moves sixteen anchored pointers at TWO different offsets and a bare-pointer sweep finds four more the anchor rule cannot see
 
@@ -13372,7 +12488,7 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 - Chose: union the seam by entry id, ours between main's `H-0242` and `H-0245`, and re-aim every coordinate the union moved from the merged tree
 - Why: the seam's three orders were RUN against the shipped bytes, not argued. Appending ours' entry after main's run is refused by the gate at rc 1 with `H-0243 is out of order (H-0245 came before it)`. Taking main's tail whole is the finding this entry exists to record: it reads **rc 0** -- `check-decisions: 238 entries`, 718 anchored citations, nothing to refuse -- while deleting all 122 rows of `H-0243` and one whole decision record, 238 entries against the union's 239 and 718 citations against 728. The gate is blind to the deletion half of a wrong merge, exactly as `H-0225` found from the other side, so the zero-loss census and not the green is the evidence here. The union itself: 240 `H-` headings before this row and 241 with it, unique and ascending, no descent. Digits were then taken from the merged tree alone. On the resolved-but-unrepaired tree the citation gate named 64 pointers in 45 rows that a reader cannot open, and every one of the 64 points at `factory/selftest.sh`; each was re-aimed by row identity, and the publishing parent was chosen by the only test that means anything -- the parent whose blob line at the cited number still holds the quoted anchor, since a coordinate is a promise true on the tree that published it. That test answered exactly once for all 64 (55 `origin/main`, 9 this branch, 0 ambiguous): the 55 move +171 from main's number and the 9 move +25 from ours. For the 55 this branch had already published main+146, so the merged number equals neither parent's in 55 of 55 cases -- a merge that took either side whole would ship a pointer to a line that does not hold the text. All 64 substitutions are digit-only over those 45 rows, each row asserted unchanged with its digits stripped and unchanged in length. Two of the four cases my first pass got wrong are worth naming, because both were caught by a census and neither by an argument: three pointers sit in this branch's own `H-0243`, so main's blob is not the tree they were true on and row-matching against it aimed them 25 lines low; and one of the four anchors (`2026-11-12T10:00:01.000000+00:00 h factory.sh[1]`, a padded journal fixture) occurs twice in the merged file, so it needed row identity rather than nearest-number. The sweep's reach was measured, not assumed: 27 of the 45 rows sat inside conflict hunks, where git at least asked, and **18 auto-merged with no word from anyone** and were named only by the citation gate. Tie-break 1: no `go.mod` line, stdlib and shell only. Tie-break 2: nothing here decides when a lockout starts or ends -- the only product-adjacent surface in this merge is the leg `H-0243` fixed at `factory/selftest.sh:22057` "index_exec_problems() { # <repo>", which refuses rather than proceeds when it cannot read a staged mode, and its unmerged verdict word is `factory/selftest.sh:22081` "unmerged at stage %s, mode %s". Tie-break 3: it is the only option under which every citation in the merged tree opens. Tie-break 4: one file resolved by hand, no product diff moves. Tie-break 5: `git revert -m 1` of the merge retires the whole sync and this entry with it; the checkpoint pre-dates the merge, so the resolution can be redone from the same conflicted bytes. Tie-break 6: `H-0173`, `H-0174`, `H-0176`, `H-0177`, `H-0180`, `H-0181`, `H-0221`, `H-0222`, `H-0245` and the rest of the family all carry their base-sync record on the merge commit, and this keeps that shape.
 - Checkpoint: 92bb18e648b854a44bcf495734fae739bbb7935e
-- Effect: the merge of `origin/main` (`449d6e7`) into `issue-368`, one file resolved by hand and four carried by `ort`, measured on the bytes this entry ships. The five paths either parent touched since the base are `NEXT.md`, `docs/factory.md`, `factory/DECISIONS.md`, `factory/factory.sh`, `factory/selftest.sh`; zero-loss census over all five on digit-folded `+` lines against the working copy: **0 of this branch's 320 added rows absent and 0 of main's 1798 added rows absent**, and 0 non-blank rows authored by neither parent in `factory/DECISIONS.md` and `factory/selftest.sh`. Both shell files parse (`bash -n`). The union keeps both intents: this branch's exec-bit fix is present in the merged suite intact -- `factory/selftest.sh:22088` "exec_index_verdict() { # <what index_exec_problems returned" and the four planted arms behind it -- and main's fresh run keeps its own rows at their published numbers above it at `factory/DECISIONS.md:13151` "## H-0243 · A conflicted path has no stage 0" and `783666b7:factory/DECISIONS.md:13356` "## H-0245 · Three append-only files conflict in this round instead of ". `python3 scripts/check-decisions.py` on these bytes reads rc 0 over 915 `path:line` citations with 546 owing an anchor and **0 pointing somewhere a reader cannot open**, and `POINTER_DEBT` is 546 as it was on both parents -- no anchor was traded away to buy the green, which is the only reason the ratchet's silence would have meant anything. One slip of this unit's, disclosed: the first splice sliced one row too far and carried the `>>>>>>> origin/main` marker itself into the log; a marker census (16 `>>>>>>>` against 15 `=======`) caught it before staging, and the marker count is now 0 for all three shapes. The index is staged, which is the condition #368 is about: with all five paths staged, `git ls-files -s` answers one stage-0 row per path again, so the leg reads one mode per path -- and had this tick left any path unmerged to find out, the shipped code now says `unmerged` where it used to print `not 100755` beside a mode of `100755`, which is the defect `H-0243` exists to stop. The suite tally and `make verify` are quoted from the run that ships these bytes, in the pull-request body, never here (#1180).
+- Effect: the merge of `origin/main` (`449d6e7`) into `issue-368`, one file resolved by hand and four carried by `ort`, measured on the bytes this entry ships. The five paths either parent touched since the base are `NEXT.md`, `docs/factory.md`, `factory/DECISIONS.md`, `factory/factory.sh`, `factory/selftest.sh`; zero-loss census over all five on digit-folded `+` lines against the working copy: **0 of this branch's 320 added rows absent and 0 of main's 1798 added rows absent**, and 0 non-blank rows authored by neither parent in `factory/DECISIONS.md` and `factory/selftest.sh`. Both shell files parse (`bash -n`). The union keeps both intents: this branch's exec-bit fix is present in the merged suite intact -- `factory/selftest.sh:22088` "exec_index_verdict() { # <what index_exec_problems returned" and the four planted arms behind it -- and main's fresh run keeps its own rows at their published numbers above it at `factory/DECISIONS.md:12267` "## H-0243 · A conflicted path has no stage 0" and `783666b7:factory/DECISIONS.md:13356` "## H-0245 · Three append-only files conflict in this round instead of ". `python3 scripts/check-decisions.py` on these bytes reads rc 0 over 915 `path:line` citations with 546 owing an anchor and **0 pointing somewhere a reader cannot open**, and `POINTER_DEBT` is 546 as it was on both parents -- no anchor was traded away to buy the green, which is the only reason the ratchet's silence would have meant anything. One slip of this unit's, disclosed: the first splice sliced one row too far and carried the `>>>>>>> origin/main` marker itself into the log; a marker census (16 `>>>>>>>` against 15 `=======`) caught it before staging, and the marker count is now 0 for all three shapes. The index is staged, which is the condition #368 is about: with all five paths staged, `git ls-files -s` answers one stage-0 row per path again, so the leg reads one mode per path -- and had this tick left any path unmerged to find out, the shipped code now says `unmerged` where it used to print `not 100755` beside a mode of `100755`, which is the defect `H-0243` exists to stop. The suite tally and `make verify` are quoted from the run that ships these bytes, in the pull-request body, never here (#1180).
 - What lost: 55 rows of `main`'s published entries and 9 of this branch's own had their digits rewritten by this hand -- digit-only, each opened on the publishing parent first -- and the measurements beside those digits stay stamped on the trees they were taken on, so no re-read of that prose is implied by moving them. 18 of the 45 rows were drift this merge authored silently through `ort`, and nothing in `git` would ever have said so: #381 still owns that price, and this sync is its ninth measurement. Neither parent's fresh behaviour was re-derived here -- main's 16 commits and this branch's stage-0 read were checked for parse and for the additive census only, so the merged behaviour is unverified until `make verify` reports, and no leg asserts this branch's exec-bit arms against main's fresh `#346` and footprint blocks together. Trunk's `H-0244` is still held on `issue-364` and off trunk, a gap this merge neither authored nor can close. Rollback: `git revert` of this entry's commit retires the record alone, `git revert -m 1` of the merge retires the whole sync, and the checkpoint pre-dates the merge. No GitHub write beyond the pull request this branch already has, no label, no merge, no issue write, no governing file edited by this decision. Refs #368.
 
 ## H-0247 · PR #436's seam is forty-six regions in ONE file where forty-five are pure digit drift, and the re-aim instrument's symmetric window has no match for a pointer whose heading the seam itself spliced under -- so union by entry id wins again, and the instrument grows a forward-biased fallback
@@ -13381,7 +12497,7 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 - Question: PR #436 read back before any byte of this sync was written: `state=OPEN`, `baseRefName=main`, `mergeable=CONFLICTING`, `mergeStateStatus=DIRTY`, head `5d3a227`, main at `d602854`, merge base `883b5e8`. `git merge origin/main --no-edit` produced 46 conflict regions and every one sat in `factory/DECISIONS.md` -- no other path conflicted -- while this branch's `H-0244` and trunk's six fresh entries (`H-0240` through `H-0246`) both sit under the base's last entry, `H-0239`, so the two tails are interleaved by id and the log's ascending rule is what decides the shape of the merge.
 - Options: union the seam by entry id, ours seated between trunk's `H-0243` and `H-0245`, and re-aim every coordinate the union moved from the merged tree | take trunk's digits for the 45 drift hunks and append ours' entry last -- refused by the ascending rule that `H-0246` ran against the shipped gate and got rc 1 | hand-resolve the hunks one by one -- forty-five of them differ only in digits, which is an instruction to script, not to eyeball.
 - Chose: union the seam by entry id, ours seated between trunk's `H-0243` and `H-0245`, and re-aim every coordinate the union moved from the merged tree
-- Why: the hunk classifier ran before the choice was made, not after: with markers stripped and digits folded, 45 of the 46 regions had ours-identical-to-theirs content -- pure coordinate drift from trunk's 30 commits -- and only the tail differed (`factory/DECISIONS.md:13274` "## H-0244 · The conflict arm wrote the stream", 82 rows ours against trunk's 379 rows of six entries under `fe210232:factory/DECISIONS.md:13356` "## H-0245 · Three append-only files conflict in this round instead of "). The drift hunks take trunk's digits as the starting point because 140 of the 147 pointers the union broke were published in trunk's blob -- the same neither-parent-belongs-to-the-merged-coordinate shape `H-0246` measured, at the same skew. The tail splices by id because `H-0244`'s number seats it between `H-0243` and `H-0245`, and both assertions the resolver makes before writing -- each side's tail starts at a heading, no id appears twice -- are the cheap version of the census that later proves the whole merge.
+- Why: the hunk classifier ran before the choice was made, not after: with markers stripped and digits folded, 45 of the 46 regions had ours-identical-to-theirs content -- pure coordinate drift from trunk's 30 commits -- and only the tail differed (`factory/DECISIONS.md:12390` "## H-0244 · The conflict arm wrote the stream", 82 rows ours against trunk's 379 rows of six entries under `fe210232:factory/DECISIONS.md:13356` "## H-0245 · Three append-only files conflict in this round instead of "). The drift hunks take trunk's digits as the starting point because 140 of the 147 pointers the union broke were published in trunk's blob -- the same neither-parent-belongs-to-the-merged-coordinate shape `H-0246` measured, at the same skew. The tail splices by id because `H-0244`'s number seats it between `H-0243` and `H-0245`, and both assertions the resolver makes before writing -- each side's tail starts at a heading, no id appears twice -- are the cheap version of the census that later proves the whole merge.
 - Checkpoint: ed47ff245a48e7aa6c939f8cc525df6e5476caf6
 - Effect: one file resolved by hand-script, four carried by `ort`, measured on the bytes this entry ships. The union is 242 entries: a fidelity pass against both parents' blobs reads 198 byte-identical to the parent that wrote them, 44 digit-only, 0 differing otherwise; 242 headings, unique, ascending; zero-loss census over all five paths the parents touched since the base (`NEXT.md` ours +0 / theirs +393, `docs/factory.md` +25/+113, `factory/DECISIONS.md` +149/+645, `factory/factory.sh` +8/+106, `factory/selftest.sh` +261/+781): 0 rows absent digit-folded for either parent, 0 non-blank rows authored by neither parent. Both intents stand in the merged tree: trunk's stage-0 fix at `factory/selftest.sh:22088` "exec_index_verdict() { # <what index_exec_problems returned" with its verdict word at `factory/selftest.sh:22081` "unmerged at stage %s, mode %s", and this branch's helper at `factory/common.sh:5899` "factory_worktree_stream() {" feeding both call sites. 147 pointers across 42 entries were re-aimed, digits only (a per-line digit-fold identity assertion refuses any other edit), each chosen by which parent's blob held the anchor at the cited number -- 140 from trunk, 7 from ours' tip -- every one settled by a unique ±3-row context-window match. One pointer needed the fallback this sync ships: `H-0246`'s pointer at `783666b7:factory/DECISIONS.md:13375` "- Effect: the merge of" aimed at trunk's row of the `H-0245` heading, and the symmetric window is the one the seam itself broke -- the three context rows above that heading are `H-0243`'s tail in trunk but abut `H-0244` here -- so identity fell back to the heading plus six forward rows, which the splice never touches. A sync that splices entries below a cited heading breaks backward context by construction; the instrument now says so in code. `bash -n` is clean on all three shell files, the marker census is 0 for all three shapes in all five paths, and `python3 scripts/check-decisions.py` on the resolved bytes before this entry reads rc 0 over 934 citations with 546 owing an anchor and 0 pointing somewhere a reader cannot open -- debt unchanged, no anchor traded for the green. The suite tally and `make verify` are quoted in the pull-request body from the run that ships these bytes, never here (#1180).
 - What lost: 147 rows across 42 entries had their digits rewritten -- digit-only, each one opened on the publishing parent before and after -- and the ascending rule again beat the cheap append, as `H-0246` proved by running the refusal. `NEXT.md` came from trunk whole (ours added 0 rows, so the hand-off replaced issue-334's head block per the contract, with that unit's record held whole by `git show 449d6e7:NEXT.md`). The `APPROVED` read on #436 is spent by the push into it, both commands silent about it, and the post-push review read is quoted in the body, not here. Nothing was merged, no label written, no reviewer asked, nothing pushed but this branch's own ref.
@@ -13739,9 +12855,9 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
   entry ending 246, 247, 248, 249, 251 with the 250 hole named above; the headings that have a non-blank
   line above hold at seven (2315, 3737, 4907, 6936, 8692, 9020, 9037 -- main's entry landed with a blank
   line added above its heading and this branch's kept its own, so the splice authored no eighth). Main's
-  entry sits at `factory/DECISIONS.md:13400` "## H-0249 · The six clocks clause 5 asks for are a tool"
-  and this branch's at `factory/DECISIONS.md:13594` "which file does the coordinate name"; the
-  adjudicated row is the single `factory/DECISIONS.md:12352` "two files resolved by hand and twenty other".
+  entry sits at `factory/DECISIONS.md:12516` "## H-0249 · The six clocks clause 5 asks for are a tool"
+  and this branch's at `factory/DECISIONS.md:12710` "which file does the coordinate name"; the
+  adjudicated row is the single `factory/DECISIONS.md:11468` "two files resolved by hand and twenty other".
   Zero-loss census over all six paths either parent touched since `3c09d6b` -- every non-blank added line
   of `git diff -U0 3c09d6b..<side>` compared against the working copy: the four `ort` paths lose nothing
   from either side; this log loses nothing once digits are folded (ours' 109 added rows show 1 row not
@@ -14231,7 +13347,7 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 - Chose: implement the rc=5 arm -- early `command -v gh` probe, one numbered line, return 0 -- with a leg that proves nothing was asked
 - Why: dropping it edits the prose of a shipped entry to make it true, and this log's own convention puts corrections in the NEXT entry (H-0259's heading is that convention executed), so the drop would commit a silent rewrite while the implement commits the promise the docs table still prints; both answers satisfy the review, one leaves the documented contract true without touching a record. The arm is the smaller diff and keeps every rule the block states: per-arm polarity (#228), the rc vocabulary (`LOG-AT`'s, #359), and report-only -- a missing gh is a sentence, never a halt, and a probe is cheaper than explaining 127. The leg could not be the obvious one: `gh` lives beside `bash` in `/usr/bin`, so a directory-filtered PATH loses bash with it and `env` resolves the program under the NEW environment -- the hand-run probe answered `env: 'bash': No such file or directory` -- which is why the leg invokes bash by absolute path and arms the arm with a symlink farm over the PATH directories that excludes only gh; the control was measured on these bytes, pulling the arm out re-drew the leg red at `854 passed, 1 failed`, and it was restored before shipping.
 - Checkpoint: b2a511821873cb6af198eccf1305beb06a023a2a
-- Effect: `factory/common.sh:1648` "if ! command -v gh >/dev/null 2>&1" is the shipped arm -- one `TRUNK-CI-UNKNOWN rc=5` line, return 0, armed before any timeout, and the comment block now enumerates it at `factory/common.sh:1618` "# TRUNK-CI-UNKNOWN rc=5 gh is not" as `H-0257` wrote it should; `factory/selftest.sh:28110` "trunk: no gh is rc=5" is the leg, and it journals nothing to the stub by construction (the empty call record is asserted, not assumed). `factory/selftest.sh:855 passed, 0 failed` under the scrubbed environment, and the arm-removed control answers 854 passed, 1 failed naming this leg. The docs table needed no edit -- the code now obeys the prose instead of the prose being cut down to a smaller code. The review's other two blockers measured paid at the merge: the swallowed sentence stands complete at `factory/DECISIONS.md:13792` "keyword, and it is a two-word edit --" with the file ending in a newline, and the six-plus-one merged coordinates plus the debt restatement sit inside that merge's gate reading rc 0 with 0 refused. The trunk legs are 22: H-0257's entry records 21 at its shipping, and this adds one without rewriting that record. What lost: the drop option, the plain-empty-PATH shape of the leg (refused by the same measurement as the farm), and rc=5 stays report-only -- it grants no halt and no new authority. Rollback: `git revert` of the commit carrying this entry. No GitHub write beyond the push to this branch; no merge, no label, no issue write, nothing published.
+- Effect: `factory/common.sh:1648` "if ! command -v gh >/dev/null 2>&1" is the shipped arm -- one `TRUNK-CI-UNKNOWN rc=5` line, return 0, armed before any timeout, and the comment block now enumerates it at `factory/common.sh:1618` "# TRUNK-CI-UNKNOWN rc=5 gh is not" as `H-0257` wrote it should; `factory/selftest.sh:28110` "trunk: no gh is rc=5" is the leg, and it journals nothing to the stub by construction (the empty call record is asserted, not assumed). `factory/selftest.sh:855 passed, 0 failed` under the scrubbed environment, and the arm-removed control answers 854 passed, 1 failed naming this leg. The docs table needed no edit -- the code now obeys the prose instead of the prose being cut down to a smaller code. The review's other two blockers measured paid at the merge: the swallowed sentence stands complete at `factory/DECISIONS.md:12908` "keyword, and it is a two-word edit --" with the file ending in a newline, and the six-plus-one merged coordinates plus the debt restatement sit inside that merge's gate reading rc 0 with 0 refused. The trunk legs are 22: H-0257's entry records 21 at its shipping, and this adds one without rewriting that record. What lost: the drop option, the plain-empty-PATH shape of the leg (refused by the same measurement as the farm), and rc=5 stays report-only -- it grants no halt and no new authority. Rollback: `git revert` of the commit carrying this entry. No GitHub write beyond the push to this branch; no merge, no label, no issue write, nothing published.
 
 ## H-0266 · The verify job ran check-shell on the runner's stock shellcheck, so the runner image owned the verdict -- inside a 34-minute window it rotated 0.9.0 to 0.11.0, main read green on the old binary and a branch beside it read red on the new, and this repository's own pin-by-digest pattern won because the gate was already designed to be handed a binary by name
 
@@ -14302,7 +13418,7 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 - Question: PR #354's round-2 review (2026-11-14T11:31:29Z, filed non-blocking, kept as #373) reads the guide's release paragraph against the `parked)` arm and finds them naming different objects: the page says a park wrote nothing but the label, the arm says the ask lives on the issue in the comment AND the label (`factory/factory.sh:2561` "the ask lives on the issue, in"). An escalation does write twice -- comment, label, stop -- and `is_parked()` (`factory/triage.sh:865` "is_parked() { # is_parked <issue>", whose jq tests the label map and nothing else) reads exactly one of the two, so the page never said which write stops the queue and which one a person answers, and "a park wrote nothing but the label" reads as an instruction that answering the comment does something. Why was the clause not typed in the pass the reviewer asked for it, and what is the smallest change that adds it without moving a single logged pointer?
 - Options: insert the clause as net lines and repair every citation into the page that shifts -- 27 anchored rows the gate will name, 29 bare ones it cannot see | fit the clause inside the release paragraph's existing 11 lines, re-wrapping and compressing that paragraph so the page's line count does not move and no pointer shifts | answer the reviewer in the `parked)` arm comment only, leaving the guide's sentence standing
 - Chose: fit the clause inside the release paragraph's existing 11 lines, re-wrapping and compressing that paragraph so the page's line count does not move and no pointer shifts
-- Why: three parts: the finding, the price of the obvious repair, and what neutrality cost. THE FINDING. The queue's whole park behaviour keys off one write: `is_parked()` (`factory/triage.sh:865` "is_parked() { # is_parked <issue>") is a jq test of the label map, and `factory/factory.sh:2561` "the ask lives on the issue, in" names both writes because the arm knows the escalation made two. A reader deciding whether to release needs exactly the half the page omitted: the label is what the machine reads and what releases the row; the comment is durable for the human and is what the next dispatched tick will read as the answer. The clause now sits at `docs/factory.md:138` "reads only one of an escalation's two writes", in the reviewer's own construction, and the sentence it replaces is quoted at `docs/factory.md:137` "Nothing is reopened and no marker is cleared, but the queue". THE PRICE. `python3 scripts/check-decisions.py --citations docs/factory.md` on base `0a2c093` lists 59 rows into the page: 27 anchored -- every one of them citing line 658 or later -- 3 revision-pinned and exempt, and 29 bare. All 56 openable rows aim at line 204 or later -- the paragraph ends at 128 -- so a net line inserted inside it moves every one: the gate reddens 27 times over rows belonging to twenty other units' entries, and the 29 bare ones -- the exact class #318 exists for, "a citation with no anchor moves silently" -- move with no refusal at all. Option one therefore manufactures 29 fresh silent pointers to deliver one clause, and tie-break 4 (fewest files and rows) separates the same way: it edits eight other units' entries, this one edits a single paragraph. What the commit found while measuring THE PRICE: `H-0169`'s docs pointer (`factory/DECISIONS.md:8469` "the coordinates here are the merged tree's, not") was already dead in the base -- `git show 0a2c093:docs/factory.md` puts its quoted fragment on line 204, not the cited 205 -- a bare pointer drifted one row with the gate blind, exactly the shape this ticket exists to stop. It is re-aimed and anchored at `docs/factory.md:220` "lists only *outstanding* requests, so it cannot distinguish"; that is one of `H-0169`'s bare rows and the hand-off's item 42 says take them first -- the rest of its bare rows point at the scripts, stay bare, and belong to the instrument item 55 owes, not to this ticket. THE RATCHET. An anchored row is not free either: measured 543 against recorded 544 falls, and the ledger refuses a fall that is not recorded -- an unlowered number is "a ratchet with the pawl filed off". So the constant ships at 543, and the fall is what forced this entry's only edit to another unit's bytes: `H-0264`'s Effect quotes the constant line itself (`factory/DECISIONS.md:14225` "unchanged, main's 546 having measured pre-merge bytes this"), and the ledger names the cure for exactly that -- re-pin the row to the revision whose bytes the quote measured. The pin is `0a2c093:scripts/check-decisions.py:770`, verified openable at that revision, where line 770 holds the quoted byte; a pin states which tree it measured, where re-dating the quote would fake a tree that never existed (H-0176 and H-0177 pinned their own log's rows the same way after merges). Census after: exempt 71 -> 72, refused 0, debt 543 held against 543. THE COST. Neutrality was paid in compression, four phrases: "it belongs in the guide" became "it belongs here", "the same choice the `delivered)` arm defends for itself" became the arm's own choice, and "for as long as it sits" and "rather than making anyone guess it" were dropped because the clauses that remain already carry their claims -- the label is the only release and prints `PARKED` on every pass, the row carries the name it read. No claim H-0175's paragraph made was dropped, and the reviewer's clause is the only net addition. `H-0175`'s own Effect prose quotes the retired sentence as what its commit shipped -- true of the tree it shipped, left untouched, because prose without a coordinate is history; the page a reader opens now says the corrected thing. The `esc_one_home` rule binds the new sentence too: the page spells no label name at a write position (`factory/selftest.sh:11155` "the name is spelled once, and that once is common.sh"), the same avoidance H-0175 made when it added this paragraph.
+- Why: three parts: the finding, the price of the obvious repair, and what neutrality cost. THE FINDING. The queue's whole park behaviour keys off one write: `is_parked()` (`factory/triage.sh:865` "is_parked() { # is_parked <issue>") is a jq test of the label map, and `factory/factory.sh:2561` "the ask lives on the issue, in" names both writes because the arm knows the escalation made two. A reader deciding whether to release needs exactly the half the page omitted: the label is what the machine reads and what releases the row; the comment is durable for the human and is what the next dispatched tick will read as the answer. The clause now sits at `docs/factory.md:138` "reads only one of an escalation's two writes", in the reviewer's own construction, and the sentence it replaces is quoted at `docs/factory.md:137` "Nothing is reopened and no marker is cleared, but the queue". THE PRICE. `python3 scripts/check-decisions.py --citations docs/factory.md` on base `0a2c093` lists 59 rows into the page: 27 anchored -- every one of them citing line 658 or later -- 3 revision-pinned and exempt, and 29 bare. All 56 openable rows aim at line 204 or later -- the paragraph ends at 128 -- so a net line inserted inside it moves every one: the gate reddens 27 times over rows belonging to twenty other units' entries, and the 29 bare ones -- the exact class #318 exists for, "a citation with no anchor moves silently" -- move with no refusal at all. Option one therefore manufactures 29 fresh silent pointers to deliver one clause, and tie-break 4 (fewest files and rows) separates the same way: it edits eight other units' entries, this one edits a single paragraph. What the commit found while measuring THE PRICE: `H-0169`'s docs pointer (`factory/DECISIONS.md:7585` "the coordinates here are the merged tree's, not") was already dead in the base -- `git show 0a2c093:docs/factory.md` puts its quoted fragment on line 204, not the cited 205 -- a bare pointer drifted one row with the gate blind, exactly the shape this ticket exists to stop. It is re-aimed and anchored at `docs/factory.md:220` "lists only *outstanding* requests, so it cannot distinguish"; that is one of `H-0169`'s bare rows and the hand-off's item 42 says take them first -- the rest of its bare rows point at the scripts, stay bare, and belong to the instrument item 55 owes, not to this ticket. THE RATCHET. An anchored row is not free either: measured 543 against recorded 544 falls, and the ledger refuses a fall that is not recorded -- an unlowered number is "a ratchet with the pawl filed off". So the constant ships at 543, and the fall is what forced this entry's only edit to another unit's bytes: `H-0264`'s Effect quotes the constant line itself (`factory/DECISIONS.md:13341` "unchanged, main's 546 having measured pre-merge bytes this"), and the ledger names the cure for exactly that -- re-pin the row to the revision whose bytes the quote measured. The pin is `0a2c093:scripts/check-decisions.py:770`, verified openable at that revision, where line 770 holds the quoted byte; a pin states which tree it measured, where re-dating the quote would fake a tree that never existed (H-0176 and H-0177 pinned their own log's rows the same way after merges). Census after: exempt 71 -> 72, refused 0, debt 543 held against 543. THE COST. Neutrality was paid in compression, four phrases: "it belongs in the guide" became "it belongs here", "the same choice the `delivered)` arm defends for itself" became the arm's own choice, and "for as long as it sits" and "rather than making anyone guess it" were dropped because the clauses that remain already carry their claims -- the label is the only release and prints `PARKED` on every pass, the row carries the name it read. No claim H-0175's paragraph made was dropped, and the reviewer's clause is the only net addition. `H-0175`'s own Effect prose quotes the retired sentence as what its commit shipped -- true of the tree it shipped, left untouched, because prose without a coordinate is history; the page a reader opens now says the corrected thing. The `esc_one_home` rule binds the new sentence too: the page spells no label name at a write position (`factory/selftest.sh:11155` "the name is spelled once, and that once is common.sh"), the same avoidance H-0175 made when it added this paragraph.
 - Checkpoint: a1b1b96742bbd12ab1eaa7a3ee9b51c92e453493
 - Effect: three files, none a code path. `docs/factory.md`: the release paragraph rewritten inside its own eleven lines -- 2696 lines before and after, so every logged pointer into the page keeps its row -- and the page still names no label at a write position. `factory/DECISIONS.md`: four in-place edits to other units' rows (the H-0169 docs pointer re-aimed to 204 and anchored; the H-0264 constant quote revision-pinned; the two H-0252 pointers at the NEXT.md fragment re-aimed 262 -> 302 and 366 -> 406 because this hand-off's head moved the file they sit in), this entry, and a log whose line count moves only by this entry's six lines. `scripts/check-decisions.py`: the constant to 543 and its ledger comment extended in place, 2271 lines unchanged. Measured on the exact bytes this commit ships: `python3 scripts/check-decisions.py` answers 328 entries, 1032 citations, 543 owing an anchor, 0 refused, exit 0; the `--citations docs/factory.md` census still lists 59 rows into the page and `H-0169`'s row now reads `anchored`; the full-census exempt list grew 71 -> 72, the pin this entry added; `bash scripts/check-next-md.sh` answers OK, and `make verify` passes -- both quoted, with their raw tails, in the pull-request body per #1180. What the queue does is unchanged in every byte: the triage arm already read only the label map; what changed is what the page tells a person who decides whether to release, and two log rows that now open on the sentences they quote.
 ## H-0274 · The ratchet's pawl only stops the debt rising and nothing obliged it to fall, and the one class of unanchored pointer that rots by construction is the one that asserts a line in the gated tree: #374's current-state refusal, measured before it was cut
@@ -14339,7 +13455,7 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 - Question: This conflict tick's first allocation answered `H-0277` at 16:28:53Z and journalled it against `conflict:452`. The re-read required before the entry commit answered the same id, `REFRESH 0s`, after a full-prune fetch -- and a per-ref, per-worktree scan this clone can run found `## H-0277` in no entry anywhere. The supervisor journal, however, carries the 16:09:10Z line issuing `H-0277` to `unit=conflict:450 branch=issue-371` (that branch's tip 8fd5831 is a merge of main landed 16:0x and its log tops out at `H-0276` -- answered, not landed). The allocator's own guard cannot see this: `PENDING` fires only when the file being written raises the ceiling, and the union is entries-on-refs only, so an id journalled and unlanded raises no note on a fresh read. Honour the union and write `H-0277`, yield to the journalled claim and write `H-0278`, or halt on a tool that disagrees with its own journal?
 - Options: honour `H-0277` -- the refs are the only machine-checkable authority, `REFRESH 0s` on a full fetch is exactly the freshness the tool asks for, and a journal line whose tick died is a corpse, so yielding to corpses poisons ids forever | yield to `H-0278` -- a journalled id is treated as claimed by the tick answered first; the digit it vacates stays the union's answer for the next asker, so yielding defers a digit rather than burning one | halt -- two allocator surfaces disagreeing with no written precedence is a tool defect, and a unit papering over it with a free digit hides it from the queue
 - Chose: yield to `H-0278` -- a journalled id is treated as claimed by the tick answered first; the digit it vacates stays the union's answer for the next asker, so yielding defers a digit rather than burning one
-- Why: the yield was chosen together with surfacing, not papering over: the gap goes into the hand-off owed section and the pull-request body, and the yield only buys the merge's safety while it is not yet adjudicated. honouring ships a conditional defect. If the sibling's tick is alive -- its merge commit landed at 16:0x, the journal line was 19 minutes old at the re-read, and its next log write would be an entry commit -- `H-0277` lands twice, and the duplicate-id rule refuses one of the two logs exactly when the later PR's base sync runs: the loss is not a number, it is a delivery blocked mid-queue over a digit nobody valued. If the sibling died, honouring is harmless -- but yielding is harmless in *both* worlds and costs one deferred digit, and that asymmetry is the whole decision. The corpse worry -- every dead tick poisons its id if journal lines outrank refs -- is the reason the journal needs an abandoned line (owed row 3(b)), not a reason to take an id a live claim may hold. The precedent is this log's own `H-0169` (`factory/DECISIONS.md:8469` "this branch's own history: `7f3edbd`'s subject still reads"), which yields an id it had already been allocated because an entry that has merged cannot move and an unmerged one can; neither entry is merged here, so what moves is the answering order and the rule reads the same way. What yielding cannot do is retire this tick's own two `H-0277` journal rows (16:28:53Z, 16:31Z): the journal has no abandoned line and the end-of-tick comparison reads journalled ids against landed headings, never the reverse, so a journalled-unlanded row can mean a dead tick or a live tick yielding -- and the journal cannot tell them apart. That is the tool defect owed 3(b) names. Halting was refused because the queue needs this base sync, the yield is safe under both worlds, and a unit that stalls delivery to adjudicate a harness gap has made the defect more expensive, not visible: visible it is, in owed 3(b) and the pull-request body. The checkpoint's own subject names `H-0277`, the id the allocator printed when that commit was cut: amending the message would rewrite the parent chain of a merge in flight, which is not done here even to a local commit, and `H-0169` left the same footprint (`7f3edbd`'s subject line, quoted in its own entry) and named it there; this paragraph is why a history reader finds the two numbers are one decision.
+- Why: the yield was chosen together with surfacing, not papering over: the gap goes into the hand-off owed section and the pull-request body, and the yield only buys the merge's safety while it is not yet adjudicated. honouring ships a conditional defect. If the sibling's tick is alive -- its merge commit landed at 16:0x, the journal line was 19 minutes old at the re-read, and its next log write would be an entry commit -- `H-0277` lands twice, and the duplicate-id rule refuses one of the two logs exactly when the later PR's base sync runs: the loss is not a number, it is a delivery blocked mid-queue over a digit nobody valued. If the sibling died, honouring is harmless -- but yielding is harmless in *both* worlds and costs one deferred digit, and that asymmetry is the whole decision. The corpse worry -- every dead tick poisons its id if journal lines outrank refs -- is the reason the journal needs an abandoned line (owed row 3(b)), not a reason to take an id a live claim may hold. The precedent is this log's own `H-0169` (`factory/DECISIONS.md:7585` "this branch's own history: `7f3edbd`'s subject still reads"), which yields an id it had already been allocated because an entry that has merged cannot move and an unmerged one can; neither entry is merged here, so what moves is the answering order and the rule reads the same way. What yielding cannot do is retire this tick's own two `H-0277` journal rows (16:28:53Z, 16:31Z): the journal has no abandoned line and the end-of-tick comparison reads journalled ids against landed headings, never the reverse, so a journalled-unlanded row can mean a dead tick or a live tick yielding -- and the journal cannot tell them apart. That is the tool defect owed 3(b) names. Halting was refused because the queue needs this base sync, the yield is safe under both worlds, and a unit that stalls delivery to adjudicate a harness gap has made the defect more expensive, not visible: visible it is, in owed 3(b) and the pull-request body. The checkpoint's own subject names `H-0277`, the id the allocator printed when that commit was cut: amending the message would rewrite the parent chain of a merge in flight, which is not done here even to a local commit, and `H-0169` left the same footprint (`7f3edbd`'s subject line, quoted in its own entry) and named it there; this paragraph is why a history reader finds the two numbers are one decision.
 - Checkpoint: 4b432f5
 - Effect: this entry, the `NEXT.md` head and its owed row 3, and the merge commit carrying this entry -- the base sync of `origin/main` at 956f8fc into `issue-373` (three conflicted files, resolved in the merge commit above per `H-0271`'s method). Measured on these exact bytes: the gate answers 335 entries, 1102 citations, 585 owing an anchor, 0 refused, rc 0, debt constant 585 -- the 586->585 fall is the `H-0169` docs row whose anchor payment this union merged, by the multiset diff recorded on the constant's own line; the bare-row drift census compares all 585 open rows line-for-line against the tree each author shipped -- 0 drifted by this merge, 0 new, and 9 rows past EOF in both authors identically, pre-existing and untouched; four coordinates re-aimed by content identity (two `H-0252` anchors in `NEXT.md`, this log's `H-0273` self-row, and `H-0271`'s constant citation revision-pinned to 956f8fc where the line it quotes is true); `bash scripts/check-next-md.sh` answers OK; `make verify` answers green with 0 FAIL under `env -u FACTORY_TICK_UNIT -u FACTORY_LOG` and 2 FAIL with those two names exported -- owed row 3(a), both tails in the pull-request body. The journal now holds two `H-0277` rows this branch will never land and one `H-0278` row it ships; no merge, no label, no reviewer ask, no issue write.
 
@@ -14670,7 +13786,7 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 - Question: PR #459 (`issue-380`) reads `OPEN`, `reviewDecision=APPROVED`, `mergeable` **CONFLICTING**, `mergeStateStatus` **DIRTY** at head `2aa6dac7710564318a0b17b7096006576c4b2bfc` with five checks `COMPLETED/SUCCESS`, and its single review row is `hermesvicowa APPROVED` submitted `2026-11-19T00:44:37Z` against that same head — all read back as raw JSON before this entry was conceived (#1180), because `reviewDecision` is exactly the field a conflict push spends silently. The supervisor's `git merge origin/main` conflicted and the dispatch asks for a deliberate resolution keeping **both** intents on a branch whose history is permanent (both squash and rebase merge are off here, so a merge commit cannot be taken back). `git merge` counted ONE conflicted path, `factory/DECISIONS.md`, with **27 hunks**, and only ONE of the 27 is a disagreement: the tail junction at EOF where this branch's `H-0288` met trunk's `H-0287`. The other **26 are one defect seen twenty-six times** — a row both parents carry byte-identically *except* in the digits of its `path:line` citations, each parent having re-aimed those pointers against its own tree, so after the union neither parent's number is true of the merged tree. `NEXT.md`, `docs/factory.md`, `factory/common.sh` and `factory/selftest.sh` arrived from `ort`; `factory/factory.sh` needed no merge because trunk never touched it. The merged tree then refused **72 anchored pointers** at rc 1, `2adea1ba:scripts/check-decisions.py:2074` "anchored citations whose text has moved or gone (%d):" naming 61 with a single landing line and **11 with a SET of landing lines**, which is a different question: the gate could tell the reader the anchor had moved but not where it went.
 - Options: take this branch's side wholesale (`git checkout --ours`) | take trunk's side wholesale (`--theirs`) | re-play this branch onto trunk and force-push | hunk-by-hunk: union the one real junction by ascending id so both entries ship whole, seat trunk's prose for the 26 digit-only rows on the precedent this log calls the ground, then re-aim every pointer the shipped gate refuses at the line that gate itself names, adjudicating the 11 set-valued ones by opening every candidate and the citing sentence | escalated: 72 pointers living in six other units' entries is a hand list a reviewer should weigh
 - Chose: hunk-by-hunk: union the one real junction by ascending id so both entries ship whole, seat trunk's prose for the 26 digit-only rows on the precedent this log calls the ground, then re-aim every pointer the shipped gate refuses at the line that gate itself names, adjudicating the 11 set-valued ones by opening every candidate and the citing sentence
-- Why: the two wholesale orders are not cheap versions of this one, they are deletions wearing a merge — `--ours` retires trunk's `H-0287` with its four-option record and its disclosed false lead, `--theirs` retires this branch's `H-0288` with the journalling fix the ticket was filed for, and both squash a paid-for gate (trunk's four selftest legs, this branch's five polarities over a real held lock) into whichever entry survives. Re-play-and-force-push is refused outright here, by the rule AGENTS.md states as "never a rewrite: force-pushing an in-flight branch is forbidden here", and rollback for a merge resolution is `git revert -m 1` for that same reason. Escalation is refused with tie-break 3 inverted rather than satisfied by it: the merged tree **answers** every one of the 72 by open-and-compare, so nothing here is a guess a human must weigh — and the 11 the gate handed back as sets were each settled by reading both candidates against the citing sentence (a call site over a comment that merely names it, `factory_journal_age`'s own `tail -n 1` over an unrelated one, the busy-guard `awk` over the census's `git` calls, the precondition paragraph over the later row that quotes it, the enumerating comment block over the shipped `printf`), after which **every one** independently agreed with its parent's offset cluster (+1 in `factory/factory.sh`, +18 and +28 in `docs/factory.md`, +56 in `factory/common.sh`) — that agreement between a semantic read and an arithmetic one is the reason this is a result rather than a coin flip. Tie-breaks: 1 silent, no `go.mod` line; 2 (`*bool`) does not apply to harness prose; 4 (fewest files) is this choice — one conflicted path adjudicated plus the one convention file this branch never wrote; 5 reversible by one `git revert -m 1`; 6 (convention) is the cut the carried base syncs used, and its precedent is opened rather than paraphrased: `factory/DECISIONS.md:14351` "trunk's body is the ground". What lost, stated whole: **no parent's digits ship** — the 72 numbers on this tree are true of the tree this pull request delivers and false of both parents, the standing two-tree price `H-0168` and `H-0271` each paid and this is the seventh time that sentence has had to be written; this branch's own spelling of the 26 shared rows is gone in favour of trunk's, which is a claim about which tick measured what and is recorded here rather than silently dropped; 14 pointers into the hand-off had to be re-aimed by exactly +100 because this tick wrote the head the branch never had, which is precisely the bill `factory/DECISIONS.md:14575` "the twelve pointers re-aimed here will drift again at the next re-head" forecast — and it is why this entry adds **no new pointer into `NEXT.md` at all**, naming the two hazard rows by their quoted text alone as that row's cure asks; and the push spends the approval, which no verb of mine can re-earn.
+- Why: the two wholesale orders are not cheap versions of this one, they are deletions wearing a merge — `--ours` retires trunk's `H-0287` with its four-option record and its disclosed false lead, `--theirs` retires this branch's `H-0288` with the journalling fix the ticket was filed for, and both squash a paid-for gate (trunk's four selftest legs, this branch's five polarities over a real held lock) into whichever entry survives. Re-play-and-force-push is refused outright here, by the rule AGENTS.md states as "never a rewrite: force-pushing an in-flight branch is forbidden here", and rollback for a merge resolution is `git revert -m 1` for that same reason. Escalation is refused with tie-break 3 inverted rather than satisfied by it: the merged tree **answers** every one of the 72 by open-and-compare, so nothing here is a guess a human must weigh — and the 11 the gate handed back as sets were each settled by reading both candidates against the citing sentence (a call site over a comment that merely names it, `factory_journal_age`'s own `tail -n 1` over an unrelated one, the busy-guard `awk` over the census's `git` calls, the precondition paragraph over the later row that quotes it, the enumerating comment block over the shipped `printf`), after which **every one** independently agreed with its parent's offset cluster (+1 in `factory/factory.sh`, +18 and +28 in `docs/factory.md`, +56 in `factory/common.sh`) — that agreement between a semantic read and an arithmetic one is the reason this is a result rather than a coin flip. Tie-breaks: 1 silent, no `go.mod` line; 2 (`*bool`) does not apply to harness prose; 4 (fewest files) is this choice — one conflicted path adjudicated plus the one convention file this branch never wrote; 5 reversible by one `git revert -m 1`; 6 (convention) is the cut the carried base syncs used, and its precedent is opened rather than paraphrased: `factory/DECISIONS.md:13467` "trunk's body is the ground". What lost, stated whole: **no parent's digits ship** — the 72 numbers on this tree are true of the tree this pull request delivers and false of both parents, the standing two-tree price `H-0168` and `H-0271` each paid and this is the seventh time that sentence has had to be written; this branch's own spelling of the 26 shared rows is gone in favour of trunk's, which is a claim about which tick measured what and is recorded here rather than silently dropped; 14 pointers into the hand-off had to be re-aimed by exactly +100 because this tick wrote the head the branch never had, which is precisely the bill `factory/DECISIONS.md:13691` "the twelve pointers re-aimed here will drift again at the next re-head" forecast — and it is why this entry adds **no new pointer into `NEXT.md` at all**, naming the two hazard rows by their quoted text alone as that row's cure asks; and the push spends the approval, which no verb of mine can re-earn.
 - Checkpoint: 24c4dd3
 - Effect: the merge commit carrying this entry, measured on these bytes before the commit. One junction resolved by ascending id — trunk's `H-0287` seated first, this entry's `H-0288` after it, neither entry's body edited — and with this entry in the log ships 282 `## H-` headings, unique and strictly ascending to `H-0289`; the union this tick resolved, counted before this entry existed, ships 281 ascending to `H-0288`, and neither count has a duplicate heading or a conflict marker anywhere in the file. The 72 re-aims moved **digits and nothing else**: 48 rows touched out of 14666, and 14666 rows both before and after **that step** so the re-aim added and removed no row, and folding every digit run to `N` shows zero rows differing by more than digits; the offsets land at +1 ×18, +18 ×19, +28 ×1, +56 ×34, which is the shape of four blocks having grown above their readers rather than 72 separate accidents. Independently of the gate that produced them, a second sweep written against none of that file's code re-read 483 anchored citations across both logs and opened each target: 480 land, and the 3 it names are artifacts of its own cruder matcher (a possessive `'s` following the coordinate, and two bare basenames), one of which was then opened by hand and reads true. The shipped gate rc 0 on these bytes with this entry in the log: 351 entries, 1161 citations, **583 owing an anchor and 0 refused in every must-be-zero bucket**, so `POINTER_DEBT` is unchanged at 583 and **judged again** — the run that refused this merge had suspended the ratchet because of those 72, not because of the `__pycache__` the previous tick's `make verify` left behind (read, not assumed: that comment in the refusal names the mechanism as an untracked directory able to ambiguous-ify a *bare* name, and every pointer here carries a full path). This entry adds three citations, every one anchored on its own physical line, which is why the number repeats rather than moves. Writing the hand-off cost its own 14: the merged `NEXT.md` held **only** trunk's head because `git log --oneline origin/main..HEAD -- NEXT.md` on `2aa6dac` is empty — this branch opened a pull request, an entry and a green gate with no hand-off of its own, which is #337's shape recurring with a green check beside it and is owed at the gate's own leg, named in `NEXT.md` and not opened here — so this tick prepended its head, demoted trunk's verbatim to a Record with all four sections carried whole, and the one-direction line-multiset census of `git show 5188844:NEXT.md` against the new file holds **exactly one** missing line: the demoted level-1 heading itself. That insert moved both hazard rows by +100 and the 14 carried pointers were re-aimed onto them by the gate's named lines, the two rows themselves left **byte-identical** (verified by comparing the relocated lines against the parent blob), for the reason `H-0281`, `H-0283` and `H-0286` each gave: `H-0252`'s `Follow-up:` asserts each parent's copy refuses at those exact bytes, so editing them retires an openable claim this merge did not pay for. `bash scripts/check-next-md.sh` rc 0 (one heading naming the unit, 75 sections, owed section present); `python3 scripts/check-close-verb.py NEXT.md` rc 1 **unchanged** — its verdict read before the head and after differs only in the filename it prints, so this unit added no third violation to the two carried rows, and it edited no line another unit's claim rests on. `make verify`'s verdict, the `check-next-md` verdict and the post-push review read are quoted in the pull-request body (#1180: an `Effect:` written before the gate runs is a prophecy). And one thing this merge could only learn from the journal, because no read of the repository shows it: this same id was handed to a second unit 24 minutes before this tick started — `2026-11-19T00:50:21Z DECISION-ID H-0289 unit=unclaimed:381 branch=issue-381`, a unit that then landed nothing, its branch carrying no remote ref and a local tip that is trunk's own `51c87d3` — so the allocator re-issued `H-0289` for want of anything readable that had taken it. That is the journalled-id-no-union-can-retire class the carried owed rows have named since `H-0286`, here with two timestamps on it, and `git grep '^## H-0289'` over every `refs/heads` and `refs/remotes` answering nothing is the only reason it is not yet a heading collision; `NEXT.md` carries what a successor must do about it, which is the point of the file.
 
@@ -15486,8 +14602,8 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 
 ## H-0307 · `H-0093`'s two `Effect:` tallies were false on the commit that carries them and no later entry says so: is the repair an edit inside that row, a dated annotation beside it, a gate that re-runs each receipt's own diff at verify time, a gate that halts the queue on a mismatch, or a count that says what the file can know and not one word more?
 
-- Question: `factory/DECISIONS.md:2907` "deletes 0 content lines and adds 54 (one heading)" (`H-0093`) and
-  `factory/DECISIONS.md:2908` "deletes 0 content lines and adds 429 (nine headings)" are read from that merge's own
+- Question: `factory/DECISIONS.md:2023` "deletes 0 content lines and adds 54 (one heading)" (`H-0093`) and
+  `factory/DECISIONS.md:2024` "deletes 0 content lines and adds 429 (nine headings)" are read from that merge's own
   two sides, in any checkout holding them: `git diff --numstat 5a1a559 6442e8f -- factory/DECISIONS.md`
   answers `112 0`, `git diff --numstat c149fe9 6442e8f -- factory/DECISIONS.md` answers `504 0`, and
   `git diff -U0 <base> 6442e8f -- factory/DECISIONS.md | grep '^+## '` counts 2 and 10 added headings.
@@ -15707,7 +14823,7 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 
 ## H-0309 · Two rows of this log state a census of the log's own rows as a head-local total, which is the one shape `H-0308` already explains cannot hold: is the repair to re-take the figure on every head, to pin each figure to the commit it was read at, to drop the figures, or to give the logs a gate that re-runs the census?
 
-- Question: `factory/DECISIONS.md:15495` "on one line in either log at" carried, until this commit,
+- Question: `factory/DECISIONS.md:14611` "on one line in either log at" carried, until this commit,
   the parenthetical `(five at this head, this entry's rows among them)`, and the review of #471 filed
   at `2026-11-19T16:00:07Z` counted the census phrase on seven rows at `172d62d` and seven again on
   the head that shipped the sentence, `833cfcd` -- so no commit holding that sentence ever held the
@@ -16097,7 +15213,7 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 ## H-0316 · The one trunk row citing a stranded id named an entry no lineage of `main` holds, and the claim it was made for belongs to the row that created the class
 
 - Question: what is owed to a reader who follows an id out of `H-0151`'s `Why:` and lands in a hole?
-  `factory/DECISIONS.md:7085` "keys on the class alone, so a branch row needs no new arm" closes a
+  `factory/DECISIONS.md:6201` "keys on the class alone, so a branch row needs no new arm" closes a
   sentence resting on one claim -- that `delivered` is already the class whose whole job is to start
   nothing -- and attributes it to an entry no history of `main` contains. Measured 19 Nov at `25d2904`,
   taking the census #393 asked for with a regex wider than the gate's own: 383 heading-shaped lines in
@@ -18311,7 +17427,7 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
 - Question: how does this branch absorb `origin/main` `b195a5e` → `eef3210` (the #493 merge, carrying `H-0347` and three new legs at the suite's tail) when every append tail collided — one hunk each at `NEXT.md`'s head, the `factory/DECISIONS.md` tail junction, and the `factory/selftest.sh` tail before its tally — and the log's hazard-pair citations aim into this hand-off's own body, so a head edit that ships past this point moves forty pointers?
 - Options: **(a)** take this branch's side of every hunk | **(b)** take trunk's side of every hunk | **(c)** union every hunk: the log's tail junction in ascending id order, trunk's legs inline in the suite tail with this branch's leg-file runner seated behind them before the tally, and `NEXT.md`'s head swapped line-for-line with both parents' heads demoted in place to `## Record —` and every body byte-kept | **(d)** the same union, but with this round's head prepended above `NEXT.md` (the rounds-3/4 demote-in-place shape) | **(e)** a `merge=union` driver on the monoliths so these tails never collide again
 - Chose: **(c)** union every hunk: the log's tail junction in ascending id order, trunk's legs inline in the suite tail with this branch's leg-file runner seated behind them before the tally, and `NEXT.md`'s head swapped line-for-line with both parents' heads demoted in place to `## Record —` and every body byte-kept
-- Why: (a) and (b) each retire content the other parent paid for — (a) deletes trunk's three baseline legs, `H-0347` and the `issue-427` hand-off; (b) deletes the leg-file runner, `H-0348` and the round-1 hand-off — and tie-break 3 refuses to proceed on a missing input whose loss the record has already measured once as an unmarked swallow (#337). The junction order is enforced, not chosen: `scripts/check-decisions.py`'s ascending-heading rule seats `H-0347` before `H-0348`, and the merged file answers `factory/DECISIONS.md:18116` "## H-0347 · DECISION-ID-UNEARNED judges only what the tick could have done" directly under `H-0346` with `factory/DECISIONS.md:18181` "## H-0348 · The suite's append tail is the largest measured conflict artifact" directly below it. Trunk's legs stay inline ahead of the runner because the block the runner ships with states its own contract: new legs arrive as files, in-flight branches keep appending to the old body until they merge, and the runner is the last block before the tally. (e) is #381's weighed-and-rejected answer — a silent union of two intentions — and this branch's first leg file pins the same-name collision as a visible `add/add` so no driver can arrive quietly. (d) moves trunk's sixty-seven-line head block above the hazard pair, drifting forty log pointers sixty-seven lines; (c) drifts them four — tie-break 4, fewest lines moved. Tie-break 6: the line-for-line head swap with the demoted head riding on this branch's own round-1 practice, written at this file's foot. Tie-breaks 1 and 2 are silent: no Go file and no config decode is in a merge whose changed paths are markdown and shell. Disclosed allocator slip, measured before this entry was written: the allocator answered `H-0350` on a `REFRESH 153s` read with no `PENDING` line, which means some ref already carries the id this branch held — the interrupted tick checkpointed `pre-H-0349` and `issue-430`'s pushed entry (commit `783666b`) took it — so this unit yields and follows `H-0297`'s precedent that an allocated-but-uncommitted id is invisible to the union; the checkpoint message keeps `H-0349` and this entry names why.
+- Why: (a) and (b) each retire content the other parent paid for — (a) deletes trunk's three baseline legs, `H-0347` and the `issue-427` hand-off; (b) deletes the leg-file runner, `H-0348` and the round-1 hand-off — and tie-break 3 refuses to proceed on a missing input whose loss the record has already measured once as an unmarked swallow (#337). The junction order is enforced, not chosen: `scripts/check-decisions.py`'s ascending-heading rule seats `H-0347` before `H-0348`, and the merged file answers `factory/DECISIONS.md:17232` "## H-0347 · DECISION-ID-UNEARNED judges only what the tick could have done" directly under `H-0346` with `factory/DECISIONS.md:17297` "## H-0348 · The suite's append tail is the largest measured conflict artifact" directly below it. Trunk's legs stay inline ahead of the runner because the block the runner ships with states its own contract: new legs arrive as files, in-flight branches keep appending to the old body until they merge, and the runner is the last block before the tally. (e) is #381's weighed-and-rejected answer — a silent union of two intentions — and this branch's first leg file pins the same-name collision as a visible `add/add` so no driver can arrive quietly. (d) moves trunk's sixty-seven-line head block above the hazard pair, drifting forty log pointers sixty-seven lines; (c) drifts them four — tie-break 4, fewest lines moved. Tie-break 6: the line-for-line head swap with the demoted head riding on this branch's own round-1 practice, written at this file's foot. Tie-breaks 1 and 2 are silent: no Go file and no config decode is in a merge whose changed paths are markdown and shell. Disclosed allocator slip, measured before this entry was written: the allocator answered `H-0350` on a `REFRESH 153s` read with no `PENDING` line, which means some ref already carries the id this branch held — the interrupted tick checkpointed `pre-H-0349` and `issue-430`'s pushed entry (commit `783666b`) took it — so this unit yields and follows `H-0297`'s precedent that an allocated-but-uncommitted id is invisible to the union; the checkpoint message keeps `H-0349` and this entry names why.
 - Checkpoint: 3a91850
 - Effect: measured on the bytes this entry ships. `NEXT.md`'s head region replaced 72 lines with 72, so only the uniform `+4` the gate's own refusals named moved the hazard pair: `2293e98:NEXT.md:771` "quoted from it must name its clock" and `2293e98:NEXT.md:774` "RED on its own shell." now answer inside the `issue-417` Record copy — the newest-Record landing the constraint rows name — and the forty re-aimed citations moved digits only. The runner block slid one hundred seven trunk lines plus one blank behind them and `H-0348`'s runner citation re-aimed by that much: `factory/selftest.sh:30484` "source every leg file, sorted; silent and green". Marker census of all three shapes answers 0 in all three files; `bash -n` is clean on `factory/selftest.sh`; the zero-deletion census (digit-folded multiset against both parent blobs) answers zero absent rows in both directions for `factory/DECISIONS.md` and `factory/selftest.sh`, and exactly one absent row per parent in `NEXT.md` — each the raw `# ` head line the demotion re-wrote, the spent head row this family's rounds disclose. `python3 scripts/check-decisions.py` reads rc 0 on this tree with `POINTER_DEBT` 583 unmoved — no anchor was traded away to buy the green. The suite tally and the `make verify` verdict are quoted in the pull-request body, never here (#1180).
 - What lost: the id this unit was handed — the interrupted tick checkpointed `H-0349`, `issue-430` took it, this entry takes `H-0350` (measured 21 Nov before writing: `factory/next-decision-id.sh factory/DECISIONS.md` answered `H-0350`, `REFRESH 153s`, no `PENDING`). No content was traded: both sides' legs, entries and hand-off bodies ship. And the raw parent head lines are spent by their demotions, disclosed above.
