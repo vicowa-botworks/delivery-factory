@@ -88,7 +88,7 @@ if [ "$MODE" = "remove" ]; then
 	# set from --target -- and the unit name comes off that tree when the tree can name itself,
 	# and is demanded only when it cannot. Demanding it unconditionally was a refusal of the very
 	# shape this block exists to remove, and `make verify` said so: measured 28 Nov at 99530f6,
-	# `a stale tree can still be taken off` (`factory/selftest.sh:14641 install_remove_never_refused`,
+	# `a stale tree can still be taken off` (`factory/selftest.sh:14643 install_remove_never_refused`,
 	# #249's polarity claim) answered rc 1 with `--remove needs --name` -- a stale checkout, which
 	# is a real repository with an origin, could no longer be uninstalled unless the caller already
 	# knew the name this tool derives by itself. The refusal is now reserved for the state that
