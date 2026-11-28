@@ -85,11 +85,25 @@ done
 # (H-0410 review item 1, `factory/selftest.d/005-agent-front-door.sh` legs 8-12).
 if [ "$MODE" = "remove" ]; then
 	# The journal still belongs to a tree -- `$FACTORY_ROOT`, which the front door has already
-	# set from --target -- and the name has to be given, because with no repository there is
-	# nothing to derive `<repo>-factory` from. Refusing for a missing NAME is the only refusal
-	# left here, and it is one a caller fixes by naming the unit.
-	[ -n "$NAME" ] || die "--remove needs --name: with no repository in hand there is nothing to
-  derive the unit name from; pass --name <repo>-factory"
+	# set from --target -- and the unit name comes off that tree when the tree can name itself,
+	# and is demanded only when it cannot. Demanding it unconditionally was a refusal of the very
+	# shape this block exists to remove, and `make verify` said so: measured 28 Nov at 99530f6,
+	# `a stale tree can still be taken off` (`factory/selftest.sh:14641 install_remove_never_refused`,
+	# #249's polarity claim) answered rc 1 with `--remove needs --name` -- a stale checkout, which
+	# is a real repository with an origin, could no longer be uninstalled unless the caller already
+	# knew the name this tool derives by itself. The refusal is now reserved for the state that
+	# genuinely has nothing to read, and its wording names that state.
+	if [ -z "$NAME" ]; then
+		# The slug expression the install path and the front door both use, so a teardown addresses
+		# the units the install armed. `|| true` inside the substitution is not decoration: with
+		# `set -euo pipefail` a git failure here would abort the script in the assignment's status
+		# instead of falling through to the refusal, which is the truncation class H-0410 already
+		# met twice in the front door.
+		NAME=$({ git -C "${FACTORY_ROOT:-/nonexistent}" remote get-url origin 2>/dev/null || true; } |
+			sed -e 's#/*$##' -e 's#^[a-z+]*://[^/]*/##' -e 's#^git@[^:]*:##' -e 's#\.git$##' -e 's#.*/##')
+		[ -n "$NAME" ] && NAME="$NAME-factory"
+	fi
+	[ -n "$NAME" ] || die "--remove needs --name: neither --name nor an origin under ${FACTORY_ROOT:-<unset>} names a unit to take off; pass --name <repo>-factory"
 else
 	factory_preflight
 	[ -n "$NAME" ] || NAME="${FACTORY_NAME}-factory"

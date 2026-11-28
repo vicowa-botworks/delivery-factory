@@ -17772,7 +17772,7 @@ ours one fresh leg, additive like the log. `python3 scripts/check-decisions.py`:
   with no `RuntimeMaxSec` anywhere in the rendered `[Service]` block. The kill a tick
   actually takes is `timeout(1)`'s -- `783666b7:factory/factory.sh:1544` "timeout --signal=TERM --kill-after="
   -- and the cgroup's outer belt is the start deadline derived at
-  `factory/install-timer.sh:139` "STOP=$((FACTORY_BUDGET + 60))", 5460 s on this
+  `factory/install-timer.sh:153` "STOP=$((FACTORY_BUDGET + 60))", 5460 s on this
   machine. Which statement does the claim sweep's licence rest on once the invented
   ceiling is taken away, and what keeps the restated one from drifting?
 - Options: restate the prose on the two ceilings that exist and pin each with a leg

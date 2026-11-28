@@ -593,6 +593,8 @@ h5_renamed_checkout_agrees() {
 	h5_reset
 	local clone=$h5_work/renamed-dir rc=0
 	git clone -q "$h5_target" "$clone" || { h5_say 'clone for the renamed-directory fixture failed'; return 1; }
+	git -C "$clone" config user.email fixture@invalid
+	git -C "$clone" config user.name fixture
 	# `git clone` of a repo with no commits leaves no origin? It does: the remote is set first.
 	git -C "$clone" remote set-url origin https://example.invalid/newcomer/newproject.git
 	[ "$(git -C "$clone" remote get-url origin)" ] || { h5_say 'the fixture clone has no origin'; return 1; }
