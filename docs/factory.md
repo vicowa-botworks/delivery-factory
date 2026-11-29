@@ -3317,3 +3317,20 @@ the pre-existing `decisions_absent_dir_is_no_error` leg and leg (c) of
 `factory/selftest.d/008-retired-monolith.sh` pin from either side. The
 reading order, `completed_log` for preambles that do still exist, and every citation into an entry
 file are untouched; what remains of the follow-up list is the parent-extraction pointer damage.
+
+## The carried product log: the other half of #12 (`H-0415`)
+
+The extraction of this harness left the product decision log in
+`vicowa-botworks/parental-lockout`, and eleven months of harness entries kept citing it.
+`scripts/extract-carried-decisions.py` carried all 79 entries whole into `DECISIONS/` --
+whole because the cited 33 cite their siblings, and a partial carry moves the hole instead of
+closing it. Published bytes are untouched in the two ways that matter: every `Checkpoint:`
+keeps its parent sha and passes existence through `parent_lineage` reading
+`scripts/extraction-commit-map`, and every coordinate pins as `2adea1ba:path:line`, the
+revision-qualified form the gate neither opens against HEAD nor counts in `POINTER_DEBT`.
+Two old harness rows named pre-renumbering `D-` ids that would have silently bound to product
+entries and were corrected with dated notes (`H-0116`, `H-0058`); older rows still read as
+written, so a pre-6-Nov `D-` id inside a harness entry may mean its `H-` twin -- `H-0021`
+records the renumbering. The dangling-id census fell 66 to 33, and the 33 that remain are
+fixture names, dropped-wip ghosts and journalled allocator yields: ids whose citing sentence
+is itself the explanation, which is the class #393 designed report-only and #12 keeps that way.
