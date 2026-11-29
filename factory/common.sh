@@ -4748,7 +4748,7 @@ factory_supervisor_repair() {
 	local file=${1:-}
 	[ -n "$file" ] || file="$(factory_units_dir)/$(factory_service_unit)"
 	local installed='' rc=0 pos='' sha='' branch='' behind='' ahead='' dirty=''
-	local old8='' new8='' moved='' ffwhy=''
+	local old8='' new8='' moved='' ffwhy='' harness_n=0 hbehind=''
 	installed=$(factory_installed_tree "$file") || rc=$?
 	case "$rc" in
 	0) ;;
@@ -4821,6 +4821,10 @@ factory_supervisor_repair() {
 					# forever under the new one, the misarm replaced by a stuck arm.
 					factory_stale_reset
 				else
+					# The number this activation writes, read BEFORE the write: `--dry-run`
+					# writes no ledger (H-0017), so a read after `factory_harness_tally` would
+					# print one number in a rehearsal and another in the pass it rehearses.
+					harness_n=$(( $(factory_ledger_int supervisor harness-streak) + 1 ))
 					factory_harness_tally "harness-behind=$hbehind installed=$installed"
 				fi
 			fi
@@ -4829,6 +4833,22 @@ factory_supervisor_repair() {
 		fi
 		printf 'SUPERVISOR-FF-REFUSED not-this-pass tree=%s root=%s -- %s is not the checkout this pass supervises (%s); the unit file names a tree another process runs, and this pass will not merge into it\n' \
 			"$installed" "${root_canon:-FACTORY_ROOT-unreadable}" "$installed" "${root_canon:-unset}"
+		# H-0418: the refusal is journalled and the escalation is not, so the one thing a person
+		# owes this tree -- a pull by hand -- is written nowhere a pass writes. `factory_verdict`
+		# has said `HARNESS-STALE` since #3/H-0408, but only from `factory.sh --status`, a verb
+		# nothing in the loop or the unit calls: measured 29 Nov on the box that runs the timer,
+		# `factory/ledger/supervisor.harness-streak` read 118 against `harness-behind=40` while
+		# `grep -c HARNESS-STALE factory/log/supervisor.log` read 0 and the same journal carried
+		# 373 refusals. What that silence costs is measured on the same day: parental-lockout
+		# #527 was parked by `8febcf5`, merged 21:52:43Z, and the next `checks_failing` tick at it
+		# started 108 s later off the tree this line refuses -- four finished ticks, 5146 s.
+		# So the escalated streak journals beside the refusal, in the word `--status` already
+		# uses, naming the command and the protocol; reporting it is H-0056's chosen remedy and
+		# reporting to a file nobody reads is not reporting.
+		if [ "$harness_n" -ge "$FACTORY_STALE_ESCALATE" ]; then
+			printf 'HARNESS-STALE streak=%s/%s harness=%s is %s commit(s) behind origin/%s and this pass may not repair it (H-0056: report without repairing) -- a person owes this checkout a pull by hand under the claim protocol: git -C %s pull --ff-only; until then every tick runs the code in that tree, not the trunk\n' \
+				"$harness_n" "$FACTORY_STALE_ESCALATE" "$installed" "$hbehind" "${FACTORY_BASE:-main}" "$installed"
+		fi
 		return 0
 	fi
 
