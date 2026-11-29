@@ -2008,7 +2008,7 @@ happen. `H-0195` carries the option set, including the two refused for measureme
 claim time (a claim cannot know the unit will decide) and a gate-level duplicate refusal (it arrives at
 merge, on the wrong branch's bytes, saying `duplicate` where the question is `whose`).
 
-## The decision log is migrating to one file per entry (#429)
+## The decision log is migrating to one file per entry (#429) -- completed 29 Nov at `6b249fb`; see "The split is done" at the end of this file
 
 `H-0263` lands phase 1: `scripts/check-decisions.py` now reads a union of four sources -- the two
 monoliths, then `DECISIONS/*.md`, then `factory/DECISIONS/*.md` -- and the two directories are optional,
@@ -2021,14 +2021,14 @@ rule that makes the split safe to move in batches. And a `*.md` filed *below* an
 refused by its path, because no id names a path segment and a file the reader skipped is an entry no
 rule ever ran over.
 
-Both forms stay valid until phase 3 completes, so **do not convert an entry by hand**: the allocator
-(`factory/next-decision-id.sh`) and every writer still append to a monolith, which makes a hand-filed
-entry a file nothing will produce again. What phase 1 does not do: emit files (that is phase 2), move
-the 318 entries that exist today, or retire either monolith -- deleting one is a class reserved to a
-human. The reading order is the monoliths first, then filed entries in filename order, and id
-monotonicity stays the allocator's job: the positional sequence rule is left inside a file, because a
-directory read in sorted order has no order a merge honours -- measured on a fixture where a back-filled
-lower id sits in the directory and the union reads clean at `4 entries across 4 log(s)`.
+Both forms stayed valid until phase 3 completed on 29 Nov at `6b249fb`: `scripts/split-decisions.py`
+(#488, `H-0383`) filed every entry out in fourteen batches and `H-0412` taught the gate that a
+preamble-only monolith is a completed log; both monoliths now rest as preambles, 393 entries read as
+393 logs. Of what phase 1 did not do -- emit files, move the 318 entries, retire either monolith --
+only the last remains, because deleting a monolith file is a class reserved to a human. The reading
+order is the monoliths first, then filed entries in filename order, and id monotonicity stays the
+allocator's job: the positional sequence rule is left inside a file, because a directory read in
+sorted order has no order a merge honours.
 
 ## Configuration
 
@@ -3290,3 +3290,21 @@ one before any probe code runs, it refuses a cgroup that is not the named unit's
 had to create, it sweeps records older than a day on its way in, and its `t=` stamp pins the exponent --
 `date +%s%N` prints 19 digits here, and the first handler that ran wrote 1970. Polarities are in
 `factory/selftest.d/477-stop-window.sh`; the decision is `H-0380`.
+
+## The split is done: every decision is one file (#488; `H-0383`, `H-0412`)
+
+Phase 3 ran on 2026-11-29 and merged as `6b249fb` (PR #9). `scripts/split-decisions.py`, ported from
+the parent repository at `7031e19` and committed here so the split is replayable, moved every entry
+out of both monoliths in fourteen batches of up to 40: eight batches over `factory/DECISIONS.md`
+(H-0001 through H-0370, 19,253 lines down to a 45-line preamble), one over the root `DECISIONS.md`
+(D-0001 down to an 8-line preamble), and the allocator's EMITS lines carrying every writer to the
+file layout since #456. Each batch re-aimed every `path:line` citation its own moves broke, in the
+same commit, and the pointer gate read green between all fourteen; `make verify` after the last batch
+was `1097 passed, 12 failed` with the twelve identical to the pristine-`main` baseline this sandbox
+produces before any of this work (systemd generator, h5 installer, cgroup fence legs -- #76). The
+finished shape itself needed one rule: a zero-entry monolith used to fail the gate, which made the
+migration unfinishable, so `completed_log` accepts a monolith holding no heading-shaped id only when
+its whole id range lives as filed files (`H-0412`, legs in `factory/selftest.d/007-completed-log.sh`).
+What remains is the human class: deleting the two preamble files (#429 phase 1 reserves it), and the
+parent-extraction pointer damage named in the PR body -- coordinates and D-ids aimed at rows of the
+parent's root log that the extraction restarted, repairable only against `parental-lockout` history.
