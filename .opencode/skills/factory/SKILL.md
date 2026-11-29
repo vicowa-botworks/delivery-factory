@@ -302,7 +302,7 @@ that call dies **before** it resolves the label name, which means it cannot land
 name at all. `D-0047` measured the split from the other side -- `gh issue edit 240` with two
 `--remove-label` arguments, `blocked` and the marker name of the moment, exited 0 and read back
 `labels: []` where `gh pr edit`
-died on that field (`./DECISIONS.md:2221-2231`) -- and it is the same reason `gh pr edit --add-reviewer`
+died on that field (`2adea1ba:DECISIONS.md:2221-2231`) -- and it is the same reason `gh pr edit --add-reviewer`
 is refused in Step 5. So: `gh issue edit` to write, on an issue or a pull request alike; `gh pr view`
 to read.
 

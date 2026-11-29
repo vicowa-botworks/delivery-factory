@@ -70,9 +70,9 @@ rule that exists because of a measured failure, and the measurement is cited.
   from `factory/next-decision-id.sh` and create the file its `EMITS` line names. A filed file's name is
   a rule, not a convenience (`layout_problems`: the filename id and the heading id are one claim), and
   an id used in both layouts is refused with both locations named (`cross_log_problems`). The sequence
-  rule stays inside a file — a directory read in sorted order has no order a merge honours. A
-  preamble-only monolith reads as a completed log, so it stays green untouched; deleting one of the two
-  files is a class reserved to a human (#429 phase 1), and nothing new is ever written into either.
+  rule stays inside a file — a directory read in sorted order has no order a merge honours. Both
+  preamble-only monoliths were deleted by human instruction (`H-0414`), the act #429 phase 1 reserved;
+  the gate reads a missing monolith path as retired while entries live as files; nothing may return.
 
 ## Worktrees
 

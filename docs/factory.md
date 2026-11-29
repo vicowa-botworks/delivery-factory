@@ -3308,3 +3308,12 @@ its whole id range lives as filed files (`H-0412`, legs in `factory/selftest.d/0
 What remains is the human class: deleting the two preamble files (#429 phase 1 reserves it), and the
 parent-extraction pointer damage named in the PR body -- coordinates and D-ids aimed at rows of the
 parent's root log that the extraction restarted, repairable only against `parental-lockout` history.
+
+Executed: on 29 Nov the human asked for the deletion, and `H-0414` carried it. `DECISIONS.md` and
+`factory/DECISIONS.md` are out of the tree; the gate now reads an absent monolith path as a retired
+log — the skip lives in the default union only and only while entries live as filed files, and an
+uncorroborated absence or an explicit `--log` of a gone name stays unreadable by design, sentences
+the pre-existing `decisions_absent_dir_is_no_error` leg and leg (c) of
+`factory/selftest.d/008-retired-monolith.sh` pin from either side. The
+reading order, `completed_log` for preambles that do still exist, and every citation into an entry
+file are untouched; what remains of the follow-up list is the parent-extraction pointer damage.
