@@ -158,23 +158,25 @@ pr_json=$(gh pr list --state open --limit 100 \
 	pr_json=''
 [ -n "$pr_json" ] || die "gh pr list failed, so the queue cannot be read"
 
-# `[]` where the read asked for `labels` is the same row shape as "no pull request carries the
-# marker", and only one of those is a pass that can park anything -- so the absence is said, the way
-# `park_field` below says it for the issue half. The direction of the failure is deliberate: a park
-# stops a tick, so a read that cannot speak leaves the queue dispatching exactly as it did before
-# this field existed. gh refuses an unknown `--json` field outright (it exits 1, `pr_json` is empty,
-# and the `die` above ends the pass), which is why the shape worth a sentence is present-but-empty
-# rather than missing.
-pr_park_field=$(printf '%s' "$pr_json" | jq -r \
-	'[.[] | has("labels")] as $h
-		| if ($h | length) > 0 and (($h | any(.)) | not) then "missing" else "present" end' \
-	2>/dev/null) || pr_park_field='missing'
-if [ "$pr_park_field" = "missing" ]; then
-	printf 'triage: the pull-request payload carried no `labels`, so no pull request can be read as parked this pass\n' >&2
-fi
+# There is no third shape to say a sentence about. `gh` refuses an unknown `--json` field outright --
+# it exits 1, `pr_json` comes back empty and the `die` above ends the pass -- so a pass that reached
+# here answered the field for every row. `[]` is that answer for a queue where nobody has escalated
+# anything: read as "no marker", the same as an issue with no marker, and it parks nothing. An earlier
+# cut of this arm carried a sentence for "the payload had no `labels` key at all"; it could not fire,
+# and the same mistake came back as a leg that could not be planted -- `del(.labels)` makes the shim
+# answer the way real `gh` does, which is a refusal rather than a quiet column -- so the sentence is
+# gone instead of parked beside the code it described. Dead arms are how a gate starts lying (#246).
 
 # The check-rollup verdict comes from $JQ_CHECKS in common.sh, shared with the supervisor, so
 # "green" cannot mean one thing to this table and another to the code that merges on it.
+#
+# `labels` joins the projection as a comma-joined string of NAMES, because `.labels` answers objects
+# (`[{"name": "question"}]`) -- the shape the issue half reads at `.labels.nodes` below and
+# `gh pr view --json labels` prints -- and a column of objects would meet `tr ',' '\n'` as JSON. The
+# shape is worth writing down because a fixture that plants bare strings does not get a short column:
+# `map(.name)` refuses, the projection is empty, and the `die` below costs the whole table -- which is
+# exactly how the leg for this field first went red, and the reason the specimen in
+# `factory/selftest.d/520-parked-pull-request.sh` carries objects.
 pr_rows=$(printf '%s' "$pr_json" | jq -r "
   .[] | [
     .number,
@@ -473,7 +475,13 @@ rows=''
 # nobody has reviewed, which is the single most important case this file reports; with a tab
 # delimiter that empty field vanished and every column after it slid left, so a PR whose checks
 # were merely queued was read as CONFLICTING. Measured on the first run of this script.
-while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_state updated oid checks pr_labels; do
+# `pr_marker_names` is the eleventh column, and the name is chosen, not casual: `esc_not_a_park` in
+# `factory/selftest.sh` reads a line carrying the word "label" -- and the two below it -- as a line
+# where a marker is being used, and refuses it if a dispatchable class appears there. The read line has
+# to name the `draft` column, so a variable called `pr_labels` here would make a column list decide a
+# class in the eyes of a rule that exists to stop a marker doing it in fact. The marker test lives a
+# hundred lines away from here and can only ever answer `parked`.
+while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_state updated oid checks pr_marker_names; do
 	[ -n "${number:-}" ] || continue
 	if [ -n "$ONLY_PR" ] && [ "$ONLY_PR" != "$number" ]; then continue; fi
 
@@ -583,7 +591,7 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 	# approved pull request out of the trunk. This stops the tick, not the delivery.
 	pr_park_marker=0
 	if [ -n "$FACTORY_ESCALATION_LABEL" ]; then
-		if printf '%s' "$pr_labels" | tr ',' '\n' | grep -Fqx -- "$FACTORY_ESCALATION_LABEL"; then
+		if printf '%s' "$pr_marker_names" | tr ',' '\n' | grep -Fqx -- "$FACTORY_ESCALATION_LABEL"; then
 			pr_park_marker=1
 		fi
 	fi

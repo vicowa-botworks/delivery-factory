@@ -27,8 +27,13 @@
 #       an answered review does not;
 #   (d) marker + approved + clean + green -> `merge_now`: the park stops the tick, never the
 #       delivery, so a forgotten marker must not hold a mergeable pull request out of the trunk;
-#   (e) a payload carrying no `labels` key at all -> said out loud, and still workable;
-#   (f) the control: one token in the park condition, and (a) comes back as work.
+#   (e) the control: one token in the park condition, and (a) comes back as work.
+#
+# A sixth polarity was here and is gone: "a payload that carried no `labels` key". It could not be
+# planted, because `gh` refuses an unknown `--json` field rather than answering a short row -- the
+# `del(.labels)` plant produced `Unknown JSON field: "labels"` and a dead pass, not a quiet column --
+# and the shipped arm it tested was therefore an arm that could not fire. `[]` is the reachable shape
+# beside names, and it reads as no marker: leg (b) is that reading with the marker absent.
 
 park_pr_label=$(bash "$HERE/escalation-label.sh") || park_pr_label=''
 if [ -z "$park_pr_label" ]; then
@@ -39,16 +44,29 @@ if [ -z "$park_pr_label" ]; then
 fi
 
 # The specimen is #527's own shape as GitHub reported it: MERGEABLE, UNSTABLE, one concluded check
-# failure. `claim_open` passes `labels` through, so the marker is a plant a leg makes.
+# failure. `claim_open` passes `labels` through, so the marker is a plant a leg makes -- and it is a
+# plant of OBJECTS, because that is what `.labels` answers (`[{"name": "question"}]`, the shape
+# `gh pr view --json labels` prints). Bare strings there do not buy a short column: `map(.name)`
+# refuses in triage.sh's projection and the pass dies with `could not read the pull-request payload`,
+# so every leg below reports "no row" and the one leg that plants no marker is the only green in the
+# file. Measured 29 Nov on the first cut of these legs.
 park_pr_row() { # park_pr_row <extra-jq-fragments>
-	printf '[{"number":527,"title":"The marker on a pull request was never read","body":"Refs #527.\\n","claims":[],"labels":["%s"],"mergeStateStatus":"UNSTABLE","statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"}]%s}]' \
+	printf '[{"number":527,"title":"The marker on a pull request was never read","body":"Refs #527.\\n","claims":[],"labels":[{"name":"%s"}],"mergeStateStatus":"UNSTABLE","statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"}]%s}]' \
 		"$park_pr_label" "${1:-}"
+}
+# The specimen's own precondition, checked before any classifier reads it. A plant that lost the marker
+# would make leg (a) a pass about nothing, which is the trap #511's control exists for in the other
+# file: the row has to be known to carry the name before "the classifier saw it" can mean anything.
+park_pr_specimen_has_marker() {
+	printf '%s' "$(park_pr_row)" |
+		jq -e --arg l "$park_pr_label" 'length == 1 and ([.[] | .labels[]?.name] | index($l) != null)' \
+			>/dev/null
 }
 
 park_pr_detail_want=$(printf 'labelled `%s` with its checks red: a human owes this one a decision, so nothing is dispatched' \
 	"$park_pr_label")
-park_pr_field_want='triage: the pull-request payload carried no `labels`, so no pull request can be read as parked this pass'
 
+claim_leg 'the specimen carries the marker it claims' park_pr_specimen_has_marker
 claim_reset
 claim_open "$(park_pr_row)"
 claim_rows >/dev/null
@@ -85,21 +103,14 @@ claim_open "$(park_pr_row ',"reviewDecision":"APPROVED","mergeStateStatus":"CLEA
 claim_rows >/dev/null
 claim_leg 'a marker never holds a mergeable pull request' claim_class_is 527 merge_now
 
-# (e) The read that did not happen is not a queue in which nobody has escalated anything.
-claim_reset
-claim_open "$(park_pr_row)"
-if jq -c 'map(del(.labels))' "$claim_fix/pr-open.json" >"$claim_fix/pr-open.unlabelled.json" 2>/dev/null; then
-	cp "$claim_fix/pr-open.unlabelled.json" "$claim_fix/pr-open.json"
-fi
-claim_rows >/dev/null
-claim_leg 'a payload with no labels field says so' claim_err_has "$park_pr_field_want"
-claim_leg '…and stays workable rather than parked' claim_class_is 527 checks_failing
-claim_reset
-
-# (f) The control. Without it, (a) could be the fixture forgetting to classify rather than the arm
-# firing: one token neutralises the marker and the row must come back as the work it was.
+# (e) The control. Without it, (a) could be the fixture forgetting to classify rather than the arm
+# firing: one token neutralises the marker and the row must come back as the work it was. The anchor is
+# a quoted comparison, not the bracketed test: `claim_mutate_triage` hands the anchor to `sed` as a BRE,
+# where `[ "$x" = "1" ]` is a bracket expression matching ONE character, so it "lands" on the first
+# character of the line, leaves the shipped text standing, and the helper's own second guard refuses it
+# -- measured 29 Nov, and the reason this anchor names no brackets.
 claim_leg 'the plant lands on the park condition, once' claim_mutate_triage \
-	"$work/mutant/triage-pr-park.sh" '[ "$pr_park_marker" = "1" ]' '[ "0" = "1" ]'
+	"$work/mutant/triage-pr-park.sh" '"$pr_park_marker" = "1"' '"$pr_park_marker" = "9"'
 claim_script=$work/mutant/triage-pr-park.sh
 claim_open "$(park_pr_row)"
 claim_rows >/dev/null

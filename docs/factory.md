@@ -127,8 +127,9 @@ newer than the head commit keeps its dispatch even under red checks. What the ma
 the merge -- `merge_now` and `awaiting_merge` are reached past it, and merging is the supervisor's own
 guarded read, re-taken in the same breath as the four fields it needs, so a label somebody forgot to
 clear cannot keep reviewed work out of the trunk. The read fails toward the tick as well: `gh` refuses
-an unknown `--json` field outright and ends the pass, and a payload that carried no label names at all
-says so on stderr and stays dispatchable. Releasing a pull request is the same verb that works on
+an unknown `--json` field outright and ends the pass, so the only shapes a pass can carry are names and
+`[]`, and `[]` -- the answer for a queue where nobody has escalated anything -- reads as no marker and
+parks nothing, exactly as an unmarked issue does. Releasing a pull request is the same verb that works on
 #527 -- `gh issue edit <N> --remove-label <the name the row printed>`, because `gh pr edit` exits 1 on
 this account's retired `projectCards` field and writes nothing (H-0010).
 
