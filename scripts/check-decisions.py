@@ -3589,7 +3589,7 @@ def main(argv):
         label = os.path.relpath(p, ROOT)
         entries = parse(text, label)
         total += len(entries)
-        problems += check(entries)
+        problems += [] if completed_log(label, text) else check(entries)
         # One entry whose id is its filename, for the files filed under `DECISIONS/`. A monolith answers
         # nothing here: many headings in one file is the shape being migrated away from, and this is the
         # rule that only exists because of the filename.
@@ -3915,6 +3915,47 @@ def anchor_cut(want, region):
             return None                     # one whole match: the conservative rule, above
         i = region.find(want, i + 1)
     return cuts[0] if cuts else None
+
+
+def completed_log(label, text, filed=None):
+    """True when a zero-entry MONOLITH is a completed log, not an empty one (H-0412).
+
+    Phase 3 of the layout split (#429, H-0263; the batch runs are H-0383) ends with both
+    monoliths holding nothing but their preamble: every entry lives on as `DECISIONS/<id>.md`.
+    The union loop asks this before it hands such a file to `check`, whose no-entry refusal
+    ("a log that has stopped being written") is the rule that would otherwise make phase 3
+    unfinishable -- deleting a monolith is reserved to a human (docs/factory.md, #429 phase 1),
+    so refusing the preamble-only shape would leave the completion state redder than the
+    half-finished one. Three demands tell the two states apart, because the bytes alone cannot:
+
+      * only one of the two monolith paths (`LOG_REL`) can be completed; any other file the
+        caller names, empty, is still the nothing it always was (#268's reader deserves the
+        sentence, not silence);
+      * no row opens `## ` on an id-shaped token -- `^## [DH]-[0-9]{4}`, the `ENTRY_ID` shape with
+        or without a separator the parser accepts. A heading the parser cannot read is #393's
+        invisible record, measured on `main` when 383 heading rows read as 382 entries, and a log
+        hiding one is refused, never crowned complete; a preamble section heading like the harness
+        log's own `## Bootstrap entries` carries no id, is not what #393 measured, and must not
+        un-complete a finished log;
+      * the filed directories hold at least one entry, so the record demonstrably lives as
+        files: a monolith wiped by a bad merge beside EMPTY directories stays red, which is
+        the protection this rule keeps of the one it relaxes.
+
+    The count is over both directories, not one namespace, because no gate rule pairs a
+    directory with a namespace; the demand is exactly "the entries live as files somewhere in
+    this union", which is what a completed move means. `filed` is that count; None says go
+    look, and a listing that fails answers zero -- an unanswerable count is not a corroboration
+    (the same fail-closed doctrine as `dirs_problem` above).
+    """
+    if label not in LOG_REL:
+        return False
+    for line in text.splitlines():
+        if re.match(r"^## [DH]-\d{4}", line):
+            return False
+    if filed is None:
+        listing, problem = entry_dir_files(ROOT)
+        filed = 0 if problem else len(listing)
+    return filed > 0
 
 
 if __name__ == "__main__":
