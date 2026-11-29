@@ -23,8 +23,11 @@
 #   branch_without_pr  assess stranded work    one tick
 #   review_unreadable  say the ask is missing  bash, throttled: no tick, ever (#242)
 #   delivered          report the issue        bash: one journal line, nothing closed (#235)
-#   parked             report the issue        bash: one journal line, nothing dispatched -- the
-#                                              unit that got here parked its own ticket (#313)
+#   parked             report the issue or pull request  bash: one journal line, nothing dispatched --
+#                                              the unit that got here parked its own ticket (#313),
+#                                              and since H-0417 a pull request carrying the same
+#                                              marker with red checks parks its row too, with its
+#                                              merge decision untouched
 #
 # Exit codes, because a timer must be able to tell these apart:
 #   0  the pass is over and nothing failed

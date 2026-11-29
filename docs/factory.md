@@ -58,7 +58,7 @@ deliberately *not* suppressed: a dry run you cannot audit afterwards is a dry ru
 | `checks_failing` | a check concluded failure | a tick |
 | `unclaimed` | open issue nothing claims -- no closing reference from an open pull request, and no claim verb in an open body. A merged body that named it and was refused rides along as a `[merged:PR#…]` marker | a tick |
 | `delivered` | an **issue**: a merged pull request claims it, it landed on `main`, the issue has said nothing since, and no earlier closure was rejected. A **branch** (#291): a merged pull request ran under that name into `main`, and the ref holds no content the trunk lacks. Either way the row names the pull request, **the branch that carried it**, the instant and the words | nothing: the supervisor logs it, and closes nothing |
-| `parked` | an **issue** carrying the escalation label -- the name comes from `FACTORY_ESCALATION_LABEL` (`factory/common.sh`) and is read through `factory/escalation-label.sh`, never spelled here; it **must be a label this repository carries**, because a name it does not have parks nothing (#311, settled 18 Nov as H-0250 after six days of a default that could never fire). It is the marker a unit applies when it reaches one of the four decisions that are not its to make (#313). `delivered` outranks it: a fix verifiably on the trunk is a delivery, not a wait | nothing: the supervisor logs the row and dispatches no tick |
+| `parked` | an **issue or pull request** carrying the escalation label -- the name comes from `FACTORY_ESCALATION_LABEL` (`factory/common.sh`) and is read through `factory/escalation-label.sh`, never spelled here; it **must be a label this repository carries**, because a name it does not have parks nothing (#311, settled 18 Nov as H-0250 after six days of a default that could never fire). It is the marker a unit applies when it reaches one of the four decisions that are not its to make (#313). `delivered` outranks it: a fix verifiably on the trunk is a delivery, not a wait | nothing: the supervisor logs the row and dispatches no tick |
 | `branch_without_pr` | **content** ahead of `main` -- at least one file the trunk lacks, measured from the merge base -- and no open pull request | a tick, to adopt or refuse the stranded work |
 | `mergeability_pending` | `mergeable` answered neither `MERGEABLE` nor `CONFLICTING` -- GitHub's `UNKNOWN` means *not computed yet*, which is a fact about the read and not about the branch, and the detail says so on purpose | nothing, and above all no notice: a notice names who is blocked, and here nobody is |
 | `awaiting_review`, `awaiting_merge`, `checks_pending`, `draft` | a wait, not a failure: a verdict still stands, or somebody already holds the request | nothing, except the throttle and the daily notice — except an `awaiting_merge` whose checks are only *pending* on a repository with auto-merge enabled: the queue enqueues the merge with GitHub once (`AUTO-ENQUEUED`) and collects it when it lands (`AUTO-MERGED`), instead of re-reading forever |
@@ -113,6 +113,24 @@ since the previous day because the terminal write is the first thing a truncated
 class is read exactly the way `delivered` is: `triage.sh` asks for `labels(first:10)` in the issue query
 it was already making, and emits the row in the place `unclaimed` would have taken, which is why a real
 delivery still wins the row.
+
+The same marker on a **pull request** has been read since 29 Nov (H-0417), because that is where a unit
+with an open pull request actually leaves it. `gh pr list` did not fetch the label names at all, so
+parental-lockout #527 was marked, receipted and re-dispatched anyway: the marker went on at 20:24:08Z
+and `factory/log/supervisor.log` carries `NEXT checks_failing 527 age=1200s` at 20:37:31Z -- a second
+tick at the red `verify` whose entire cause the escalation *is* (the step fetches a tz database Ubuntu
+has removed from every mirror, 404 on both halves at both pool hosts), where re-cutting the branch
+could only re-measure what was already on the artifact. Two bounds keep that park from freezing a
+queue nobody meant to stop: only the red-check row is downgraded, because a conflict stays resolvable
+whatever a pending decision says and the review arms are a reviewer speaking, and a change request
+newer than the head commit keeps its dispatch even under red checks. What the marker does not hold is
+the merge -- `merge_now` and `awaiting_merge` are reached past it, and merging is the supervisor's own
+guarded read, re-taken in the same breath as the four fields it needs, so a label somebody forgot to
+clear cannot keep reviewed work out of the trunk. The read fails toward the tick as well: `gh` refuses
+an unknown `--json` field outright and ends the pass, and a payload that carried no label names at all
+says so on stderr and stays dispatchable. Releasing a pull request is the same verb that works on
+#527 -- `gh issue edit <N> --remove-label <the name the row printed>`, because `gh pr edit` exits 1 on
+this account's retired `projectCards` field and writes nothing (H-0010).
 
 Two things about that read are said on stderr rather than left implicit. The configured name has to be a
 label the repository actually carries, so a pass that parks nothing says so in words, naming the name it

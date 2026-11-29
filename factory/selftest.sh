@@ -7490,7 +7490,7 @@ proc_conflict_row() {
 	jq -c -n --arg o "$oid" \
 		'[{number:900, title:"fixture: the pull request that does not merge", headRefName:"issue-900",
 		   isDraft:false, reviewDecision:"APPROVED", mergeable:"CONFLICTING", mergeStateStatus:"DIRTY",
-		   updatedAt:"2026-11-17T00:00:00Z", headRefOid:$o, statusCheckRollup:[]}]' \
+		   updatedAt:"2026-11-17T00:00:00Z", headRefOid:$o, statusCheckRollup:[], labels:[]}]' \
 		>"$proc_fix/pr-open.json"
 }
 
@@ -9458,11 +9458,16 @@ claim_open() { # claim_open <json array of {number,title,body,claims,reviewDecis
 	# and a leg that wants the #430 state says `"mergeable":"UNKNOWN"` the way it says `isDraft`.
 	# `statusCheckRollup` flipped with them for the polarity leg that must show a CONCLUDED failure
 	# outranking a vacuous read -- weld it to `[]` and no leg can plant red checks at all.
+	# `labels` joined them for the same door (H-0417): the shipped read now names eleven fields, and
+	# this shim obeys `--json` rather than merely parsing it (#279), so a row without the key answers
+	# `Unknown JSON field: "labels"` and `gh pr list failed` -- which is exactly what every other
+	# fixture that plants a pull-request row had to learn, and why the four `labels:[]` defaults in
+	# those builders are not decoration. Default `[]` keeps every existing verdict byte-identical.
 	jq -c '[.[] | {number, title, headRefName: (.headRefName // "fix/planted"), isDraft: (.isDraft // false),
 		reviewDecision: (.reviewDecision // ""), mergeable: (.mergeable // "MERGEABLE"),
 		mergeStateStatus: (.mergeStateStatus // "UNKNOWN"),
 		updatedAt: "2026-11-08T05:00:00Z", headRefOid: "0000000",
-		statusCheckRollup: (.statusCheckRollup // [])}]' \
+		statusCheckRollup: (.statusCheckRollup // []), labels: (.labels // [])}]' \
 		"$claim_fix/open-claims.json" >"$claim_fix/pr-open.json"
 	jq -c '[.[] | {number, body}]' "$claim_fix/open-claims.json" >"$claim_fix/pr-bodies.json"
 	claim_graphql
@@ -12987,7 +12992,7 @@ branch_plant_open() { # branch_plant_open <number> <head-ref> [draft]
 	jq -c -n --argjson n "$n" --arg h "$ref" --arg o "$oid" --argjson d "$draft" \
 		'[{number:$n, title:"fixture: the open pull request", headRefName:$h, isDraft:$d,
 		   reviewDecision:"REVIEW_REQUIRED", mergeable:"MERGEABLE", mergeStateStatus:"BEHIND",
-		   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[]}]' \
+		   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[], labels:[]}]' \
 		>"$branch_fix/pr-open.json" || return 1
 	jq -e 'type == "array" and length == 1 and (.[0].headRefOid | length) >= 7' \
 		"$branch_fix/pr-open.json" >/dev/null || {
@@ -13071,7 +13076,7 @@ jq -c -n --slurpfile b "$branch_fix/pr-open.json" --argjson n 901 \
 	--arg h pr-anc --arg o "$(git -C "$branch_repo" rev-parse --verify -q 'pr-anc^{commit}')" \
 	'$b[0] + [{number:$n, title:"fixture: the matching head", headRefName:$h, isDraft:false,
 	   reviewDecision:"REVIEW_REQUIRED", mergeable:"MERGEABLE", mergeStateStatus:"BEHIND",
-	   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[]}]' \
+	   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[], labels:[]}]' \
 	>"$branch_work/pr-open.two.json"
 jq -e 'type == "array" and length == 2' "$branch_work/pr-open.two.json" >/dev/null ||
 	claim_leg 'fixture: two open heads, the non-matching one first' false
@@ -13152,7 +13157,7 @@ git -C "$proc_repo" checkout -q main
 jq -c -n --arg o "$(git -C "$proc_repo" rev-parse --verify -q 'pr-copy^{commit}')" \
 	'[{number:903, title:"fixture: the open pull request", headRefName:"pr-copy", isDraft:false,
 	   reviewDecision:"REVIEW_REQUIRED", mergeable:"MERGEABLE", mergeStateStatus:"BEHIND",
-	   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[]}]' \
+	   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[], labels:[]}]' \
 	>"$proc_fix/pr-open.json"
 proc_run dup-arm
 
