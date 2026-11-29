@@ -1,7 +1,8 @@
-# NEXT
+# NEXT — `checks_failing:527`, shipped as `H-0418` from `agent/harness-stale-journalled`
 
-Hand-off for `agent/harness-stale-journalled`. Rewrite before the final push; an unchanged file is a
-claim that nothing was learned.
+Rewritten before the final push; an unchanged file is a claim that nothing was learned. Written in
+delivery-factory, whose `make verify` has no clause that reads this file — see the last item under
+*What is still owed*, because that is a constraint a stranger would break.
 
 ## Why a new ref
 
@@ -60,3 +61,16 @@ unit: `gh pr edit` is dead wholesale on this account (H-0010, #3348) and the pok
 5. **The 2,700 s ceiling** (#301's `exit=124` class) is untouched here. Measured correction worth
    carrying: the `exit=124` tick on this row ran 496 s, not 2,700 — the journal's `TICK-FAILED` line
    prints a canned ceiling sentence, and TICK-START to TICK-DONE is the number to quote.
+6. **`.opencode/skills/factory/SKILL.md` tells every unit in this repository to run a script that is
+   not in this repository.** Lines 592-602 say to run `bash scripts/check-next-md.sh` before pushing
+   and to quote its verdict in the pull-request body, and assert that two clauses of `make verify`
+   (`==> hand-off contract`, `==> hand-off file`) run it. Measured 29 Nov at `8febcf5`: that command
+   exits 127, `scripts/` holds no such file, `Makefile:9-17` is the whole `verify` target and prints no
+   `==>` clause, and `grep -rn 'NEXT.md' Makefile scripts/*.sh` is empty. The script and both clauses do
+   exist in parental-lockout (`scripts/check-next-md.sh`, `Makefile:123-124`), which is where this skill
+   page was copied from at H-0406. Consequence, stated because the page forbids the wrong reaction: a
+   unit that obeys the line either invents a verdict — the #1180 failure the same page names — or spends
+   ceiling finding rc=127, and nothing in this repository reads `NEXT.md`, so the shape rules above are
+   convention here, not a gate. Filed as delivery-factory #19; porting the checker and its two clauses,
+   or scoping the paragraph to say the harness has no machine reader, is a person's call because it
+   changes what every future unit's gate means.
