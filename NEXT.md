@@ -39,23 +39,30 @@ No code changed here, and no pin: the pin is the escalated decision and the mark
    2026f at America/Havana).
 3. **[#21](https://github.com/vicowa-botworks/delivery-factory/issues/21)** — the post-split harness
    checkout has no repair path. Opened by this unit, labelled `bug`, three options costed.
-4. **[#16](https://github.com/vicowa-botworks/delivery-factory/issues/16)** — `factory_worktree` cuts and
+4. **[#23](https://github.com/vicowa-botworks/delivery-factory/issues/23)** — **every unit hits this one**:
+   Step 5 of this repository's `SKILL.md` cannot be satisfied, because `gh pr review --request` and the
+   `gh api .../requested_reviewers` POST are both refused by the agent's permission configuration and
+   `gh pr edit --add-reviewer` is `H-0010`'s dead verb. So your pull request will open with an empty
+   `requested_reviewers` list no matter what you do: post the ask as a `gh pr comment` naming the reviewer,
+   say so in the hand-off, and do not treat the missing ask as your slip. #22's comment thread carries the
+   receipts.
+5. **[#16](https://github.com/vicowa-botworks/delivery-factory/issues/16)** — `factory_worktree` cuts and
    reuses trees from the harness repository, never the dispatch target. Still open, still the reason a
    `checks_failing:527` tick is writing harness code: the branch this tick was handed is
    `agent/split-tool-provenance`, which is merged PR #17's head here and #527's head ref over in
    parental-lockout, and the tree's upstream is `origin/agent/harness-stale-journalled`, another unit's
    pull request.
-5. **[#18](https://github.com/vicowa-botworks/delivery-factory/issues/18)** — `factory/selftest.sh` lets
+6. **[#18](https://github.com/vicowa-botworks/delivery-factory/issues/18)** — `factory/selftest.sh` lets
    the ambient `FACTORY_HARNESS` through `pos_install`, so a run from a tick reports the host instead of
    the code under test. This unit's gate had to be taken with `FACTORY_*` scrubbed from the environment;
    until #18 is fixed, so does every other unit's.
-6. **[#19](https://github.com/vicowa-botworks/delivery-factory/issues/19)** — `.opencode/skills/factory/SKILL.md`
+7. **[#19](https://github.com/vicowa-botworks/delivery-factory/issues/19)** — `.opencode/skills/factory/SKILL.md`
    tells every unit here to run `bash scripts/check-next-md.sh` and quote its verdict, and asserts two
    `make verify` clauses that read `NEXT.md`. Neither the script nor the clauses exist in this repository
    (`ls scripts/check-next-md.sh` → no such file; the whole `verify` target is `Makefile:9-17`); both live
    in parental-lockout, where the page was copied from. So never quote a verdict from that script in a
    delivery-factory pull request — quote `rc=127` and cite #19.
-7. **The 2,700 s ceiling** (#301's `exit=124` class) is untouched here. Carry the correction: the
+8. **The 2,700 s ceiling** (#301's `exit=124` class) is untouched here. Carry the correction: the
    `exit=124` tick on this row ran **496 s**, not 2,700 — the journal's `TICK-FAILED` line prints a canned
    ceiling sentence, and TICK-START to TICK-DONE is the number to quote.
 
