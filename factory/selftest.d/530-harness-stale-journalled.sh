@@ -40,10 +40,16 @@ it530_say() { printf '%s\n' "$*" | sed 's/^/            /' >&2; }
 it530_plant() {
 	local state=$1 first
 	rm -rf "$it530_harness" "$it530_work/origin.git" "$it530_work/ledger" "$it530_work/log" "$it530_work/dir"
+	# Every repository here carries its own identity, the bare origin included: leg 000's scan
+	# (`pos_unconfigured_repos`) cannot tell a repo that will never commit from one that will, so a
+	# `git init` with no `user.email` inside the three lines after it reddens the suite (H-0059). The
+	# shape is 489-installed-tree-containment's, the nearest sibling in the same fixture family.
 	git init -q --bare "$it530_work/origin.git" || return 1
+	git --git-dir="$it530_work/origin.git" config user.email fixture@invalid || return 1
+	git --git-dir="$it530_work/origin.git" config user.name fixture || return 1
 	git init -q "$it530_harness" || return 1
-	git -C "$it530_harness" config user.email fixture@invalid
-	git -C "$it530_harness" config user.name fixture
+	git -C "$it530_harness" config user.email fixture@invalid || return 1
+	git -C "$it530_harness" config user.name fixture || return 1
 	git -C "$it530_harness" checkout -qb main
 	cp -R "$HERE" "$it530_harness/factory" || return 1
 	printf 'one\n' >"$it530_harness/tracked.txt"
