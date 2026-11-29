@@ -1,76 +1,79 @@
-# NEXT — `checks_failing:527`, shipped as `H-0418` from `agent/harness-stale-journalled`
+# NEXT — `checks_failing:527`, third wave, shipped as `H-0419` from `agent/checks-failing-527-repark`
 
-Rewritten before the final push; an unchanged file is a claim that nothing was learned. Written in
-delivery-factory, whose `make verify` has no clause that reads this file — see the last item under
-*What is still owed*, because that is a constraint a stranger would break.
+Rewritten before the push, carrying every line from `H-0418`'s hand-off that is still true and updating
+the numbers this tick re-measured (29 Nov 22:56–23:35Z). Written in delivery-factory, whose `make verify`
+has no clause that reads this file — see *Constraints a stranger would break*, because that is the thing
+a newcomer gets wrong here.
 
-## Why a new ref
+## What this branch ships
 
-This unit was dispatched as `checks_failing:527` and handed the branch `agent/split-tool-provenance`.
-In this repository that ref name is the head of **merged** PR #17 — a delivery, not open work — so
-pushing new content under it would make this work invisible to every queue that reads open pull
-requests, which is the trap `AGENTS.md` names ("the same ref name with a merged pull request behind
-it"). The tree itself is the wrong repository for the row it was dispatched at, and that is
-[#16](https://github.com/vicowa-botworks/delivery-factory/issues/16), not a thing this branch fixes. So
-the work ships on its own ref, off `8febcf5`, and says so here.
+`H-0419`: the third park of parental-lockout #527, with the option set corrected rather than restated.
+Three findings, all measured on this tick: the pinned `2026e-0ubuntu0.26.04.1` pair now answers **404 on
+six of six probes** across `archive.ubuntu.com`, `us.archive.ubuntu.com` and `old-releases.ubuntu.com`,
+so the "keep a `2026e` database" answer is dead and only the `2026f` re-pin is executable — its two
+authorised digests re-fetched and byte-identical, third independent measurement; the escalated question
+on #527 **points at `DECISIONS/D-0103.md`, which exists on no ref this box holds** (the branch's whole
+diff against `main` is nine added lines in `scripts/split-decisions.py`), because the tick that wrote the
+ask died on `TICK-FAILED exit=124` between its comment and its commit; and the repair the harness prints
+for its own stale tree is unreachable for every automated component — the pass by
+`SUPERVISOR-FF-REFUSED not-this-pass`, a unit by the fact that a fast-forward is only safe at the instant
+no tick exists. Filed as delivery-factory **#21** with the cost attached: this row was dispatched **eight
+times** between 20:17Z and 22:56Z, 4,704 s of ceiling before this tick started.
 
-## What this branch carries
-
-`H-0418`: the escalated harness streak is **journalled**, not only verdicted. `factory_verdict` has
-printed `HARNESS-STALE` since #3/H-0408, but only from `factory.sh --status` — a verb the loop, the
-unit and the timer never call, so the escalation number a person owes the harness checkout never
-reached a journal: measured 29 Nov on the box that runs the timer, `supervisor.harness-streak` read
-118 then 119 against reason `harness-behind=40` while `grep -c HARNESS-STALE factory/log/supervisor.log`
-read 0 and the same journal carried 374 `SUPERVISOR-FF-REFUSED` lines, all of them the `not-this-pass`
-arm. `factory_supervisor_repair` now prints the streak in that arm once it reaches
-`FACTORY_STALE_ESCALATE`, naming the command and the protocol, and reads the count *before*
-`factory_harness_tally` so a `--dry-run` prints the number the pass it rehearses would print — the
-delivery is the refusal's own path (`sup_repair=$(factory_supervisor_repair)`, then `log_event`). Three
-legs in `factory/selftest.d/530-harness-stale-journalled.sh`: at the threshold, quiet under it, and
-disarmed on a current tree; measured against both builds of the function (parent commit 1 failed of 3,
-this commit 3 of 3), so the fixture is shown to plant its own precondition. Twenty-three rows citing
-`factory/common.sh` moved +20 with the twenty lines this adds and are re-aimed in the same commit.
-
-## Where it stopped
-
-Open pull request, nothing merged here. The merge is the supervisor's. No reviewer was asked by this
-unit: `gh pr edit` is dead wholesale on this account (H-0010, #3348) and the poke owns the ask.
+No code changed here, and no pin: the pin is the escalated decision and the marker on #527 says so.
 
 ## What is still owed, in the order it blocks
 
 1. **A person owes the box that runs the timer one command**: `git -C
-   /home/rodney/prj/delivery-factory-live pull --ff-only`, under the claim protocol, because the pass
-   refuses to move a tree it does not own (H-0056) and #489's gate is what enforces that. Live read at
-   22:23Z: `HEAD=300f2ff`, `origin/main=8febcf5`, `behind=40`, `streak=119`, `HARNESS-STALE=0`. Every
-   activation since the park merged has run 40 commits behind it, and re-dispatched parental-lockout
-   #527 twice from that tree (21:54Z, 591 s finished; 22:14Z, this unit).
-2. **`H-0417`'s pull-request park is merged but not executed**, so parental-lockout #527 — `OPEN`,
-   `APPROVED`, `MERGEABLE`, labelled `question`, checks red on the dead `tzdata` mirror pair — is still
-   a row the running triage cannot see the marker on: its `gh pr list` request does not even ask for
-   `labels`. One consequence: the escalation this branch adds cannot report from the checkout it is
-   meant to fix. After the pull in (1), `grep -c HARNESS-STALE factory/log/supervisor.log` starts
-   counting; before it, it reads 0 whatever this code says. The `tzdata` re-pin itself is a maintainer
-   call (D-0103, memory #3347 with the measured sha256 pair in #3357).
-3. **[#16](https://github.com/vicowa-botworks/delivery-factory/issues/16)** — `factory_worktree` cuts
-   and reuses trees from the harness repository, never the dispatch target. Still open, still the
-   reason a `checks_failing:527` tick is writing harness code, and it gates any retry of the tz pin.
-4. **[#18](https://github.com/vicowa-botworks/delivery-factory/issues/18)** — `factory/selftest.sh`
-   lets the ambient `FACTORY_HARNESS` through `pos_install`, so a run from a tick reports the host
-   instead of the code under test. This unit's gate had to be taken with `FACTORY_*` scrubbed from the
-   environment to be a statement about the code at all; until #18 is fixed, so does every other unit's.
-5. **The 2,700 s ceiling** (#301's `exit=124` class) is untouched here. Measured correction worth
-   carrying: the `exit=124` tick on this row ran 496 s, not 2,700 — the journal's `TICK-FAILED` line
-   prints a canned ceiling sentence, and TICK-START to TICK-DONE is the number to quote.
-6. **`.opencode/skills/factory/SKILL.md` tells every unit in this repository to run a script that is
-   not in this repository.** Lines 592-602 say to run `bash scripts/check-next-md.sh` before pushing
-   and to quote its verdict in the pull-request body, and assert that two clauses of `make verify`
-   (`==> hand-off contract`, `==> hand-off file`) run it. Measured 29 Nov at `8febcf5`: that command
-   exits 127, `scripts/` holds no such file, `Makefile:9-17` is the whole `verify` target and prints no
-   `==>` clause, and `grep -rn 'NEXT.md' Makefile scripts/*.sh` is empty. The script and both clauses do
-   exist in parental-lockout (`scripts/check-next-md.sh`, `Makefile:123-124`), which is where this skill
-   page was copied from at H-0406. Consequence, stated because the page forbids the wrong reaction: a
-   unit that obeys the line either invents a verdict — the #1180 failure the same page names — or spends
-   ceiling finding rc=127, and nothing in this repository reads `NEXT.md`, so the shape rules above are
-   convention here, not a gate. Filed as delivery-factory #19; porting the checker and its two clauses,
-   or scoping the paragraph to say the harness has no machine reader, is a person's call because it
-   changes what every future unit's gate means.
+   /home/rodney/prj/delivery-factory-live pull --ff-only`, under the claim protocol (`factory_tree_claim_check`
+   first, H-0340). Live read at 23:10Z: `HEAD=300f2ff`, `origin/main=8febcf5`, `behind=40`,
+   `supervisor.harness-streak=121`, `HARNESS-STALE=0`, `SUPERVISOR-FF-REFUSED not-this-pass=376`; the
+   checkout's reflog stops at a hand move on 28 Nov 21:45Z. No automated component can do this — #21
+   states the mechanism and the three costed ways out. Until it happens every tick runs 40 commits of
+   harness fixes behind, `H-0417`'s pull-request park included, so this row keeps being dispatched.
+2. **A maintainer owes the `tzdata` answer on parental-lockout #527**, and the answer has to be written
+   against the comment, not against `D-0103`: that entry was never committed, so the four options live
+   only in the question comment's own text. Option 1 (re-cut the pin to `2026f-0ubuntu0.26.04.1`, digests
+   `4310a039863c3dbc…` / `abdaa133463f25b4…`, re-measured 29 Nov 22:58Z) is the only executable one, and
+   it still moves `internal/schedule`'s candidate-day expectations in the same change (the guard refuses
+   2026f at America/Havana).
+3. **[#21](https://github.com/vicowa-botworks/delivery-factory/issues/21)** — the post-split harness
+   checkout has no repair path. Opened by this unit, labelled `bug`, three options costed.
+4. **[#16](https://github.com/vicowa-botworks/delivery-factory/issues/16)** — `factory_worktree` cuts and
+   reuses trees from the harness repository, never the dispatch target. Still open, still the reason a
+   `checks_failing:527` tick is writing harness code: the branch this tick was handed is
+   `agent/split-tool-provenance`, which is merged PR #17's head here and #527's head ref over in
+   parental-lockout, and the tree's upstream is `origin/agent/harness-stale-journalled`, another unit's
+   pull request.
+5. **[#18](https://github.com/vicowa-botworks/delivery-factory/issues/18)** — `factory/selftest.sh` lets
+   the ambient `FACTORY_HARNESS` through `pos_install`, so a run from a tick reports the host instead of
+   the code under test. This unit's gate had to be taken with `FACTORY_*` scrubbed from the environment;
+   until #18 is fixed, so does every other unit's.
+6. **[#19](https://github.com/vicowa-botworks/delivery-factory/issues/19)** — `.opencode/skills/factory/SKILL.md`
+   tells every unit here to run `bash scripts/check-next-md.sh` and quote its verdict, and asserts two
+   `make verify` clauses that read `NEXT.md`. Neither the script nor the clauses exist in this repository
+   (`ls scripts/check-next-md.sh` → no such file; the whole `verify` target is `Makefile:9-17`); both live
+   in parental-lockout, where the page was copied from. So never quote a verdict from that script in a
+   delivery-factory pull request — quote `rc=127` and cite #19.
+7. **The 2,700 s ceiling** (#301's `exit=124` class) is untouched here. Carry the correction: the
+   `exit=124` tick on this row ran **496 s**, not 2,700 — the journal's `TICK-FAILED` line prints a canned
+   ceiling sentence, and TICK-START to TICK-DONE is the number to quote.
+
+## Constraints a stranger would break
+
+- **Nothing in this repository reads `NEXT.md`.** The shape rules above (a heading naming the unit, at
+  least two `## ` sections, every bullet under one) are convention here, not a gate — #19. A line another
+  unit wrote that is still true belongs in *your* version of this file: deleting it because your branch
+  did not write it is the #337 failure, and nothing catches it.
+- **Ship on a new ref, never under `agent/split-tool-provenance`.** That name is merged PR #17's head in
+  this repository, and pushing new content under a merged ref makes the work invisible to every queue
+  that reads open pull requests (`AGENTS.md`'s "branch delivered" trap).
+- **Do not push onto `agent/harness-stale-journalled`** (PR #20, `APPROVED`, `CLEAN` at 22:46Z) to add a
+  second decision: a push spends the approval it already has. This branch is deliberately stacked on it
+  — its own content is the one commit `H-0419` — and the pull-request body says so.
+- **Do not `git pull` the harness checkout while a tick may be running**, and do not widen the #489
+  `not-this-pass` gate inside the pass to make the pass do it: H-0056 and H-0408 chose report-without-
+  repairing, and H-0418 weighed widening it and withheld it. Claim protocol, `--ff-only` only, never
+  `--force` or a rebase.
+- Run the gate with `FACTORY_*` scrubbed (`env -u FACTORY_HARNESS -u FACTORY_ROOT … make verify`), or its
+  selftest legs report this host rather than the code under test (#18).
