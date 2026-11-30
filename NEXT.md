@@ -129,6 +129,14 @@ TICK-START 00:15:31Z → TICK-DONE 00:36:00Z), plus this twelfth (`TICK-START` 0
 10. **The 2,700 s ceiling** (#301's `exit=124` class) is untouched here, and the correction still stands:
     the `exit=124` tick on this row ran **496 s**, not 2,700 — the journal's `TICK-FAILED` line prints a
     canned ceiling sentence (#28), and TICK-START to TICK-DONE is the number to quote.
+11. **[#32](https://github.com/vicowa-botworks/delivery-factory/issues/32)** — filed by this wave, and it
+    cost this wave ten minutes: the gate can go red on a tree nothing changed. `status_arm`
+    (`factory/selftest.sh:14944`) and `unit_verdict_calls` (`factory/selftest.sh:15202`) run `awk` under
+    `2>/dev/null`, so a dead scanner yields empty stdout and the `grep -qF` callers print "the sentence is
+    missing". Measured on one unchanged tree (`HEAD=e8c69dd`, diff = two markdown files): run 1 `1135 passed,
+    0 failed`, run 2 `1134 passed, 1 failed` on `unit_call_sites` with `MAKE_VERIFY_RC=2`, run 3 `1135
+    passed, 0 failed` with `MAKE_VERIFY_RC=0`; the leg's predicates looped 50× in isolation answered 0
+    failures; the control with `awk` unreachable reproduces the failure text byte for byte.
 
 ## Constraints a stranger would break
 
@@ -146,6 +154,11 @@ TICK-START 00:15:31Z → TICK-DONE 00:36:00Z), plus this twelfth (`TICK-START` 0
   `APPROVED`/`CLEAN` at 00:49Z, so *every* instruction of the form "add to this ref" in an older hand-off
   is now spent; `agent/parked-row-read-before-push` is this wave's, and the next wave must re-read it too
   rather than trust this file.
+- **A lone `make verify` red is a hypothesis, not a verdict** (`H-0423`, #32): if the leg's input file is not
+  in your diff, re-run the gate and read that leg's own `pos_say` lines before touching code — two of three
+  runs on the same tree here were green, and the red leg reads `factory/factory.sh` while the branch carried
+  two markdown files. Run the gate with `FACTORY_*` scrubbed and redirect it to a file with
+  `; echo rc=$? >>` the log, so the receipt is re-runnable instead of terminal-only.
 - **Step 0's branch-mismatch wire now fires on every pass of this row** (finding 5): the dispatched name
   `agent/split-tool-provenance` has no ref on `origin` and the tree arrives on the previous wave's branch.
   Investigate before stopping — `factory_tree_claim_check` + `ps` on the holding pid distinguish "my own
