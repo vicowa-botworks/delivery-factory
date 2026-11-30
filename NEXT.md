@@ -258,3 +258,11 @@ dispatches, 13,864 s** (496 `exit=124`, 2,055, 150, 241, 591, 941, 230, 957, 874
   (#440). In this repository prefer the function name; write the command that opens any `REV:`-qualified
   coordinate (#25), and remember a line number in the *exec'd* checkout is not a pointer this tree can
   verify — the same numbers open different bytes 40 commits later.
+
+## Open work this row now also owns: PR #40
+
+The stdin fix itself (`H-0430`, `</dev/null` on the tick's model run) is a *live pull request* —
+[#40](https://github.com/vicowa-botworks/delivery-factory/pull/40), branch `agent/tick-stdin-null`,
+branched at `8febcf5` and now carrying this merge. It is not parked; it waits on review. A future
+pass that rewrites this file must keep that line true or land the PR first — the row's parks above
+describe the harness-streak work, which merged as `H-0418`; the stdin delta is separate and open.
