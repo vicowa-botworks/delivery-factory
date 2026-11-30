@@ -131,6 +131,18 @@ export FACTORY_ROOT
 # at the operator's directory, just at a derived name. The name-blind arms were already load-bearing
 # here (the journalctl stub above); the installed-tree read is name-aware, and it does not merely read.
 unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR
+# #18 adds the installer pair to the same door, with a different shape of reason: an ambient
+# `FACTORY_HARNESS` survives common.sh's source-time binding (`${FACTORY_HARNESS:-…}`) and
+# `install-timer.sh` treats it as the tree under supervision -- so under a tick the install legs
+# read the host's own checkout: `install_refuses_stale` greps for a behind-count it never planted,
+# and against an up-to-date installed harness it gets no refusal at all. Measured 29 Nov on the
+# tick host: 23 install/005 legs red against trunk, 0 with the pair cleared, same tree. BOTH are
+# RE-BOUND, never unset: the suite certifies the code it ships with, so the harness answer is the
+# tree holding this file, and a `FACTORY_BASE` that is merely gone kills bare reads under `set -u`
+# inside functions this file calls -- `factory_preserve_unpushed`'s range is one (29 Nov: the
+# mirror family died mid-call there, its trap sentence swallowed into a leg's own capture file).
+FACTORY_HARNESS=$(cd -- "$HERE/.." && pwd)
+FACTORY_BASE=main
 
 pass=0
 fail=0
@@ -14382,6 +14394,7 @@ pos_install() {
 	pos_rc=0
 	pos_out=$(PATH="$pos_bin:$PATH" XDG_CONFIG_HOME="$pos_units" FACTORY_NAME=posfix \
 		FACTORY_REPO=example/repo FACTORY_DIR="$harness/factory" FACTORY_ROOT="$root" \
+		FACTORY_HARNESS="$harness" FACTORY_BASE=main \
 		FACTORY_LOG="$pos_log" FACTORY_LEDGER="$pos_log/ledger" FACTORY_RUN="$pos_log/run" \
 		bash "$HERE/install-timer.sh" "$@" 2>&1) || pos_rc=$?
 }
