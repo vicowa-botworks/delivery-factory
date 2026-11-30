@@ -3354,7 +3354,7 @@ records the renumbering. The dangling-id census fell 66 to 33, and the 33 that r
 fixture names, dropped-wip ghosts and journalled allocator yields: ids whose citing sentence
 is itself the explanation, which is the class #393 designed report-only and #12 keeps that way.
 
-## The dispatch cuts trees of its own repository (#16; `H-0418`)
+## The dispatch cuts trees of its own repository (#16; `H-0434`)
 
 A branch name is not an address. The fleet shares `$FACTORY_TREES` and collides names on purpose —
 `agent/split-tool-provenance` existed in three repositories the same week — so `factory_worktree`

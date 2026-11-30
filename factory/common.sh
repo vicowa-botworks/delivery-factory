@@ -1824,7 +1824,7 @@ factory_worktree() {
 		printf '%s\n' "$path"
 		return 0
 	fi
-	# The dispatch's repository, not the harness's (#16, H-0418): resolve the target first -- an
+	# The dispatch's repository, not the harness's (#16, H-0434): resolve the target first -- an
 	# explicit URL argument, else the queue's own repository -- then cut from a checkout of it,
 	# cloning a per-target cache when this host has none. `factory_main_checkout` answered
 	# "whatever repository holds the harness", which H-0407 had already warned is not a target.
@@ -4782,7 +4782,7 @@ factory_supervisor_repair() {
 	local file=${1:-}
 	[ -n "$file" ] || file="$(factory_units_dir)/$(factory_service_unit)"
 	local installed='' rc=0 pos='' sha='' branch='' behind='' ahead='' dirty=''
-	local old8='' new8='' moved='' ffwhy=''
+	local old8='' new8='' moved='' ffwhy='' harness_n=0 hbehind=''
 	installed=$(factory_installed_tree "$file") || rc=$?
 	case "$rc" in
 	0) ;;
@@ -4855,6 +4855,10 @@ factory_supervisor_repair() {
 					# forever under the new one, the misarm replaced by a stuck arm.
 					factory_stale_reset
 				else
+					# The number this activation writes, read BEFORE the write: `--dry-run`
+					# writes no ledger (H-0017), so a read after `factory_harness_tally` would
+					# print one number in a rehearsal and another in the pass it rehearses.
+					harness_n=$(( $(factory_ledger_int supervisor harness-streak) + 1 ))
 					factory_harness_tally "harness-behind=$hbehind installed=$installed"
 				fi
 			fi
@@ -4863,6 +4867,22 @@ factory_supervisor_repair() {
 		fi
 		printf 'SUPERVISOR-FF-REFUSED not-this-pass tree=%s root=%s -- %s is not the checkout this pass supervises (%s); the unit file names a tree another process runs, and this pass will not merge into it\n' \
 			"$installed" "${root_canon:-FACTORY_ROOT-unreadable}" "$installed" "${root_canon:-unset}"
+		# H-0418: the refusal is journalled and the escalation is not, so the one thing a person
+		# owes this tree -- a pull by hand -- is written nowhere a pass writes. `factory_verdict`
+		# has said `HARNESS-STALE` since #3/H-0408, but only from `factory.sh --status`, a verb
+		# nothing in the loop or the unit calls: measured 29 Nov on the box that runs the timer,
+		# `factory/ledger/supervisor.harness-streak` read 118 then 119 -- one per activation --
+		# against `harness-behind=40`, while `grep -c HARNESS-STALE factory/log/supervisor.log`
+		# read 0 both times and the same journal carried 374 refusals, all of them this arm. What
+		# that silence costs, the same evening: parental-lockout #527 was parked by `8febcf5`,
+		# merged 21:52:43Z, and the next `checks_failing` tick at it started 108 s later off the
+		# tree this line refuses; the four dispatches before the park had spent 2942 s of ceiling on
+		# it by the journal's own stamps. So the escalated streak journals beside the refusal, in the
+		# word `--status` uses: reporting is H-0056's remedy, and a file nobody reads is not a report.
+		if [ "$harness_n" -ge "$FACTORY_STALE_ESCALATE" ]; then
+			printf 'HARNESS-STALE streak=%s/%s harness=%s is %s commit(s) behind origin/%s and this pass may not repair it (H-0056: report without repairing) -- a person owes this checkout a pull by hand under the claim protocol: git -C %s pull --ff-only; until then every tick runs the code in that tree, not the trunk\n' \
+				"$harness_n" "$FACTORY_STALE_ESCALATE" "$installed" "$hbehind" "${FACTORY_BASE:-main}" "$installed"
+		fi
 		return 0
 	fi
 
@@ -6430,7 +6450,7 @@ factory_reap_stop_saying() { # <hold_s> <age_s>
 # main that cannot contain the pull request's commits. These four helpers are the three questions
 # that were never asked: which repository is this dispatch about (target), does the tree at the path
 # belong to it (origin check), and does the repository named by the target exist here at all
-# (target checkout). H-0418.
+# (target checkout). H-0434.
 factory_repo_key() { # <git-url> -> host/owner/name, the comparison key between two remote URLs
 	local u=${1:-}
 	u=${u#*://}	# https:// and ssh:// forms
@@ -6439,7 +6459,7 @@ factory_repo_key() { # <git-url> -> host/owner/name, the comparison key between 
 	u=${u%%/}
 	# scp-style `host:owner/repo` meets the colon where https put a slash; fold the first one.
 	u=${u/://}
-	printf '%s' "$u" | tr 'A-Z' 'a-z'
+	printf '%s' "$u" | tr '[:upper:]' '[:lower:]'
 }
 
 factory_worktree_target() { # <explicit-url-or-empty> -> the target repository's URL, fail-closed
@@ -6461,7 +6481,8 @@ factory_worktree_target() { # <explicit-url-or-empty> -> the target repository's
 
 factory_target_checkout() { # <url-or-path> -> a local checkout whose origin is that repository
 	local t=$1 key cache
-	local key_t=$(factory_repo_key "$t")
+	local key_t
+	key_t=$(factory_repo_key "$t")
 	if [ "$(factory_repo_key "$(git -C "$FACTORY_ROOT" remote get-url origin 2>/dev/null || true)")" = "$key_t" ]; then
 		printf '%s\n' "$FACTORY_ROOT"
 		return 0

@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016,SC2034,SC2154
 # 016-worktree-target.sh -- a dispatch cuts and reuses trees of the repository its queue belongs
-# to, not of whatever repository happens to hold the harness (#16, H-0418).
+# to, not of whatever repository happens to hold the harness (#16, H-0434).
 #
 # #16 measured the whole cost of the missing question. `factory_worktree` resolved a branch against
 # `factory_main_checkout` -- the first row of the HARNESS's own worktree list -- and when the branch
@@ -61,9 +61,9 @@ wt_seed() {
 wt_call() {
 	mkdir -p -- "$1/factory"
 	( cd -- "$1" && env \
-		FACTORY_DIR=$1/factory FACTORY_ROOT=$1 FACTORY_HARNESS=$1 \
-		FACTORY_LOG=$wt_fx/log FACTORY_RUN=$wt_fx/run FACTORY_LEDGER=$wt_fx/ledger \
-		FACTORY_TREES=$wt_fx/trees \
+		FACTORY_DIR="$1/factory" FACTORY_ROOT="$1" FACTORY_HARNESS="$1" \
+		FACTORY_LOG="$wt_fx/log" FACTORY_RUN="$wt_fx/run" FACTORY_LEDGER="$wt_fx/ledger" \
+		FACTORY_TREES="$wt_fx/trees" \
 		bash -c '. "'"$HERE"'/common.sh" >/dev/null 2>&1; factory_worktree "$@"' \
 			sh "$4" "$2" "$3" ) >"$wt_out" 2>"$wt_err"
 }
@@ -96,11 +96,11 @@ wt_wrong_origin() {
 		sed 's/^/              /' "$wt_err" >&2
 		return 1
 	}
-	grep -qF "$wt_remoteA" "$wt_err" && grep -qF "$wt_remoteB" "$wt_err" || {
+	if ! grep -qF "$wt_remoteA" "$wt_err" || ! grep -qF "$wt_remoteB" "$wt_err"; then
 		wt_say 'the refusal did not name BOTH origins -- reader cannot tell wrong from missing:'
 		sed 's/^/              /' "$wt_err" >&2
 		return 1
-	}
+	fi
 	return 0
 }
 dpn_leg '016: reuse asks the tree who it is' \
