@@ -147,5 +147,44 @@ if [ "${#files[@]}" -eq 0 ]; then
   exit 1
 fi
 
-printf 'check-shell: %s over %s scripts\n' "$("$SHELLCHECK" --version | sed -n 's/^version: //p')" "${#files[@]}"
-"$SHELLCHECK" "${files[@]}"
+printf 'check-shell: %s over %s scripts (batches of %s, files at or over %s bytes alone)\n' \
+  "$("$SHELLCHECK" --version | sed -n 's/^version: //p')" "${#files[@]}" "${SHELLCHECK_BATCH:-8}" \
+  "${SHELLCHECK_BIG_BYTES:-1000000}"
+# Batches, not one call over every file. Measured 30 Nov on the box that runs the timer, on trunk
+# itself: the single invocation was OOM-killed (`Killed  "$SHELLCHECK" "${files[@]}"`, make Error
+# 137) -- shellcheck accumulates across its file arguments, and `/usr/bin/time -v` puts one file,
+# the 30.5k-line `factory/selftest.sh` (1,677,163 bytes), at 4,848,504 KB of peak RSS by itself.
+# The lint was clean; the gate could not execute, at the same place on every branch, which is how a
+# verify step teaches people to skip it. A file at or over SHELLCHECK_BIG_BYTES gets a call of its
+# own -- the measured 4.85 GB peak is a single file, so count-batching the small files is not what
+# bounds memory; the solo calls are. rc accumulates across every call so one finding anywhere still
+# redden the step: pass and refusal keep their same meaning, only the memory shape changes. The
+# knobs are what the legs pin with.
+batch=${SHELLCHECK_BATCH:-8}
+big=${SHELLCHECK_BIG_BYTES:-1000000}
+case "$batch" in '' | *[!0-9]* | 0)
+  printf 'check-shell: SHELLCHECK_BATCH=%s is not a positive count, so batching cannot run.\n' "$batch" >&2
+  exit 1 ;;
+esac
+case "$big" in '' | *[!0-9]* | 0)
+  printf 'check-shell: SHELLCHECK_BIG_BYTES=%s is not a positive byte count.\n' "$big" >&2
+  exit 1 ;;
+esac
+rc=0
+pending=()
+run_pending() {
+  [ "${#pending[@]}" -gt 0 ] || return 0
+  "$SHELLCHECK" "${pending[@]}" || rc=$?
+  pending=()
+}
+for f in "${files[@]}"; do
+  if [ "$(stat -c %s "$f")" -ge "$big" ]; then
+    run_pending
+    "$SHELLCHECK" "$f" || rc=$?
+  else
+    pending+=("$f")
+    if [ "${#pending[@]}" -ge "$batch" ]; then run_pending; fi
+  fi
+done
+run_pending
+exit "$rc"
