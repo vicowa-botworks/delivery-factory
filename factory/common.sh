@@ -1888,9 +1888,14 @@ factory_worktree() {
 	# A tree cut from the per-target cache must name its TARGET, not the cache: the reuse check
 	# below reads origins, and a tree of the right commits wearing a cache origin would be refused
 	# by the very guard that makes cross-fleet slug collisions safe (#16).
-	tu=$target
-	[ -d "$tu" ] && tu=$(git -C "$tu" remote get-url origin 2>/dev/null) || true
-	[ -n "$tu" ] && git -C "$path" remote set-url origin "$tu" 2>/dev/null || true
+	# Gated to cache cuts (re-review): `remote set-url` inside a LINKED worktree writes the shared
+	# config, so a ROOT/HARNESS-matched cut must never run it -- it would rewrite the host
+	# checkout's own origin. The cache clone already names its target; this only re-spells it.
+	tu=''
+	case $main in
+		"$FACTORY_TREES/.target-cache"/*) tu=$target ;;
+	esac
+	[ -n "$tu" ] && { git -C "$path" remote set-url origin "$tu" 2>/dev/null || true; }
 	printf '%s\n' "$path"
 }
 
