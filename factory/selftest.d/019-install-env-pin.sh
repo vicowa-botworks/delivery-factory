@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016,SC2034,SC2154
 # 019-install-env-pin.sh -- the install legs answer the FIXTURE, never the caller's environment
-# (#18, H-0419).
+# (#18, H-0436).
 #
 # `pos_install` pinned FACTORY_DIR, ROOT, LOG, LEDGER and RUN -- but not `FACTORY_HARNESS` or
 # `FACTORY_BASE`, and `install-timer.sh` asks THOSE for the trunk position it refuses on. A tick
@@ -64,9 +64,9 @@ git clone -q "$pin_up" "$pin_seed" 2>/dev/null || pin_moved=0
 } 2>/dev/null
 pin_moved=0
 pin_stale=$pin_work/stale
-git clone -q "$pin_up" "$pin_stale"
-git -C "$pin_stale" config user.email fixture@invalid
-git -C "$pin_stale" config user.name fixture
+git clone -q "$pin_up" "$pin_stale" || pin_moved=0
+git -C "$pin_stale" config user.email fixture@invalid || pin_moved=0
+git -C "$pin_stale" config user.name fixture || pin_moved=0
 pin_moved=0
 (
 	git clone -q "$pin_up" "$pin_work/mover" 2>/dev/null
@@ -81,8 +81,8 @@ pin_moved=0
 git -C "$pin_stale" fetch -q origin || pin_moved=0
 pin_decoy=$pin_work/decoy
 git clone -q "$pin_up" "$pin_decoy" 2>/dev/null || pin_moved=0
-git -C "$pin_decoy" config user.email fixture@invalid
-git -C "$pin_decoy" config user.name fixture
+git -C "$pin_decoy" config user.email fixture@invalid || pin_moved=0
+git -C "$pin_decoy" config user.name fixture || pin_moved=0
 
 pin_say() { printf '            %s\n' "$1" >&2; }
 
