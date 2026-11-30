@@ -3353,3 +3353,14 @@ written, so a pre-6-Nov `D-` id inside a harness entry may mean its `H-` twin --
 records the renumbering. The dangling-id census fell 66 to 33, and the 33 that remain are
 fixture names, dropped-wip ghosts and journalled allocator yields: ids whose citing sentence
 is itself the explanation, which is the class #393 designed report-only and #12 keeps that way.
+
+## The lint step has a memory shape now (30 Nov; `H-0435`)
+
+`check-shell` ran shellcheck over every tracked script in one process until that process was
+OOM-killed on trunk itself (`Error 137`): one file, `factory/selftest.sh`, peaks at 4.85 GB of RSS
+by itself and the box had 4.79 GB of headroom and no swap. The step now batches (a call per
+`SHELLCHECK_BATCH` small files, a solo call per file at or over `SHELLCHECK_BIG_BYTES`, rc
+accumulated), the box carries a 6 GB swapfile, and `factory/selftest.sh` disables SC2329 file-wide
+because every one of its findings was an indirectly-dispatched stub the check cannot see. What the
+step prints is what it ran: the count line names both bounds. `factory/selftest.d/
+022-check-shell-batches.sh` pins coverage, rc propagation, the clean pass, and the knob refusal.
