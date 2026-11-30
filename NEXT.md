@@ -1,114 +1,268 @@
-# NEXT — `checks_failing:527`, fourth wave, shipped as `H-0420` from `agent/checks-failing-527-repark`
+# NEXT — `checks_failing:527`, thirteenth wave, shipped as `H-0429` on `agent/parked-row-thirteenth-park` (stacked on #38, whose choose-time read came back unreviewed 968 s after its poke — the third wave running; and this is the wave that traced the starvation mechanism on the live child instead of hypothesising it)
 
-Rewritten before the push (29 Nov 23:45–23:55Z), carrying every line of `H-0419`'s hand-off that is still
-true, updating the numbers this tick re-measured, and adding the one thing the last three hand-offs did not
-say: which work the stale harness tree can actually execute. Written in delivery-factory, whose `make verify`
-has no clause that reads this file — see *Constraints a stranger would break*, because that is the thing a
-newcomer gets wrong here.
+Rewritten before the push (30 Nov 03:24–03:40Z), carrying every line of `H-0428`'s hand-off that is
+still true, **updating six that changed state** (the starvation's mechanism is now a trace, not a
+hypothesis; the queue's composition is finally derived; the class `H-0427`/`H-0428` said was starved is
+**structurally empty** and its row below is corrected; the person's one-command ask is now a measured
+A/B rather than an inference; the latency series has its sixth specimen; the pile is eleven deep),
+applying `H-0422`'s bound a **eighth** time on parental-lockout #527, and making **one write to one
+artifact** — a short comment on #36, whose own text named the missing measurement. Written in
+delivery-factory, whose `make verify` has no clause that reads this file (#19) — see *Constraints a
+stranger would break*.
 
-## What this branch ships
+## What this chain ships
 
-`H-0420`: the fourth park of parental-lockout #527, and it changes no pin, no test expectation and no harness
-code. Three findings, all measured on this tick:
+`H-0421`–`H-0429` (the first eight inherited unchanged). No pin, no test expectation, no label, no
+harness code, in any of them. The findings, each re-measured this wave or honestly marked inherited:
 
-1. **The vanished `tzdata` pair is pinned on the product repository's trunk, not on the branch.**
-   `git -C /home/rodney/prj/parental-lockout show origin/main:.github/workflows/ci.yml` at
-   `origin/main = 2adea1ba` prints `TZDATA_VERSION: 2026e-0ubuntu0.26.04.1` at line 114, and that pair
-   answers **404 on six of six probes** (`archive.ubuntu.com`, `us.archive.ubuntu.com`,
-   `old-releases.ubuntu.com`, both packages) while `2026f-0ubuntu0.26.04.1` answers 200 from both archive
-   hosts. So the escalated re-pin is not one row's unblock: every CI run in that repository — every branch
-   and every future push to `main` — dies at *Install the pinned tz database* before a test executes, and the
-   supervisor merges only what reads clean and green. There is no red specimen on `main` because `main` has
-   not run since run `45437705988` at 2026-11-24T16:29:24Z, so the breakage is invisible in `main`'s history
-   and arrives with the next push. Today the queue there is one pull request wide (#527 is the only open
-   one); the real cost is every row after it.
-2. **The row's price, corrected: 5,661 s across nine dispatches, not 4,704 s.**
-   `grep -nE 'TICK-(START|DONE|FAILED).*527' factory/log/supervisor.log` counts nine dispatches since
-   20:17:31Z — 496 s (`TICK-FAILED exit=124`), 2,055 s, 150 s, 241 s, 591 s, 941 s, 230 s, 957 s, and this
-   tick. `H-0419`'s 4,704 s is the first seven; quote 5,661 s.
-3. **A stale harness tree damages supervisor-side and unit-side work unequally, and that decides what is
-   worth shipping while it waits.** Supervisor-side code runs from the working tree, so trunk's merged fixes
-   do not execute: `git show 300f2ff:factory/triage.sh | sed -n '146p'` answers a `gh pr list` projection
-   ending `statusCheckRollup` with no `labels`, while this tree carries the same read with `,labels` — the
-   park arm that would stop this row's dispatch is merged, shipped and unreachable from the tree that
-   dispatches it. Unit-side files are read from the worktree, and a fresh tree is cut from the fetched ref
-   (`factory_worktree`'s fallback is `git worktree add -b "$branch" "$path" origin/main`;
-   `git merge-base --is-ancestor origin/main HEAD` answers true here). So a `SKILL.md` or `scripts/*` fix
-   reaches the next unit today; a `factory/triage.sh` fix reaches nobody.
+1. **The red row is a frozen verdict and a unit cannot refresh it — eighth wave.** At 03:24Z #527 reads
+   `OPEN`/`APPROVED`/`UNSTABLE`/`MERGEABLE`, head `2b5780b`, labels `question`; eight comments summing
+   **19,514 characters** (re-summed per comment: 2542, 2028, 309, 2358, 2991, 3556, 2972, 2758 —
+   byte-identical to the last seven waves), every one authored by `virtualcodewarrior`; the one review
+   is still `hermesvicowa APPROVED 2026-11-29T20:31:51Z` and is not the answer. The rollup's red row is
+   `verify` of run `46306316816` (`FAILURE`, completed 20:25:46Z) while `shellcheck`, `mutation sets`,
+   `packages (amd64)` and `packages (arm64)` read `SUCCESS` in the same run; no third run exists. The
+   pin on trunk still ends `TZDATA_VERSION: 2026e-0ubuntu0.26.04.1`
+   (`git -C /home/rodney/prj/parental-lockout show origin/main:.github/workflows/ci.yml | sed -n '114p'`,
+   trunk there is `2adea1b`). **The live pointer is `H-0421`'s at 2026-11-30T00:01:46Z, 12,352 s old; the
+   24 h bound trips at 2026-12-01T00:01:46Z — 20.6 h and roughly fifty dispatches of this row away.**
+2. **The delta predicate is read over all nine owed artifacts, not a sample — empty a fourth pass.**
+   All nine read comment-by-comment this wave (#16 #18 #19 #21 #23 #25 #30 #32 #36): the newest write on
+   any of them is #30's own 02:40:16Z comment, written by this row's identity, so not a delta; the
+   third-party writes are still exactly two — #16 `agentXBotWorks` "Fixed on PR #24 (H-0418)" (29 Nov
+   23:33:18Z) and #18 `agentXBotWorks` "Fixed on PR #26 (H-0419)" (29 Nov 23:59:31Z) — and both fixes
+   are **unmerged**: #24 `CHANGES_REQUESTED`/`BLOCKED`, #26 `APPROVED`/`CLEAN`, so #16 and #18 are
+   merge-pending, not open findings. Do not re-derive their diagnoses. #19 and #25 have no comments at
+   all; #36 had none until `H-0429`'s own write carrying the trace. The escalated artifact (#527) still
+   has no non-unit write, so its bound holds.
+3. **CORRECTED — `H-0427` and `H-0428` both said the class ranked *above* this row was starved of
+   ticks. It is structurally empty, and a tick for it can never run.** #24's review `hermesvicowa
+   CHANGES_REQUESTED 2026-11-30T00:03:22Z` (5,934 characters, 12,256 s old at this writing) is newer
+   than its head `1cc9fee` (23:17:12Z), the exact condition `factory/factory.sh:21`
+   "address_review     respond to review" dispatches, and that table row sits directly above
+   `factory/factory.sh:22` "checks_failing     fix red checks". But `factory/triage.sh:156`
+   "pr_json=$(gh pr list --state open --limit 100" passes no `--repo`: the pull-request half of the
+   queue is whatever repository the pass stands in, and the pass's own row set is parental-lockout's
+   (#527 is a parental-lockout number; the harness repository has 38 pull requests in total). **The
+   eleven open harness pull requests are not rows in this queue at all** — not the nine reading
+   `APPROVED`/`CLEAN`, and not #24. The only harness-side component is the poke sweep
+   (`HARNESS-POKE-SWEEP repo:vicowa-botworks/delivery-factory open=11 asked=2 held=8`), which asks and
+   never answers. **So answering #24 needs what #36 needs — a person, or a unit aimed at it by hand —
+   and the last two hand-offs sent the next tick after a dispatch that does not exist.**
+4. **NEW, and it is the thing the last two waves said nobody had — the starvation mechanism, traced on
+   the live child.** Walking `/proc` from this shell to init: supervisor `bash …/factory/factory.sh` =
+   pid 1402721 `fd 0 = pipe:[52755688]`; `timeout --signal=TERM --kill-after=60 2700 env …` = pid
+   1405095, same inode; `opencode --standalone run --auto --agent factory --title factory
+   checks_failing:527 …` = pid 1405096, same inode again. A whole-system scan of `/proc/*/fd/*` found
+   **exactly six** descriptors on that inode — fd 0 and fd 63 in each of the three — and **no writer**:
+   the `printf | sort` subshell had already exited, so the pipe holds only unread rows and the loop's
+   next `read` hits EOF the moment the buffer empties. And the rows the loop never read **arrived in
+   this tick's own prompt**: the instruction this unit was handed ends, after the scratch paragraph,
+   with eight rows in the loop's own layout (`backup-tip`, `backup/audit-page-pre-rebase`,
+   `backup/issue-249-session`, `backup/pre-rebase-66`, `local/e2e-rig`, `preserve/issue-222-stale-base`,
+   `wip/issue-204-nav-preserved`, `preserve/issue-318-wip`) carrying field values rank `2` and age
+   `1690443` (last row `1411614`) — the exact order `factory/factory.sh:2723`
+   "done < <(printf '%s\n'" pipes through `sort -t$'\037' -k1,1n -k2,2nr -k3,3n`. The delimiter is
+   `$'\037'`, non-printing, which is why the tail reads as run-together words. Nine workable rows minus
+   the one row the loop read = the eight rows in this prompt, and this unit's own row is the absent one.
+   **Two-arm fixture, one token apart:** arm A as shipped — `factory/factory.sh:1848`
+   "2>&1 || status=$?" and nothing on stdin — ends `ticks_started=1` with the child printing the four
+   unread rows; arm B with `</dev/null` ends `ticks_started=5` and the child prints nothing. Arm A is
+   the journal's live shape (every `END` since the first model tick reads `ticks_started=1` while
+   `QUEUED 9 unit(s) remain`).
+5. **NEW — the composition of the queue, derived at last.** Running the *exec'd* `factory/triage.sh
+   --table` from the product root answers **17 rows** — one `pr 527 checks_failing`, eight
+   `branch_without_pr`, eight `delivered`, **no `issue` row of any class** — which is the pass's own
+   `PASS units=17`, and whose workable subset (the PR row plus the eight branch rows) is exactly
+   `QUEUED 9 unit(s) remain`. The supervisor log was 11,454 lines before the read and 11,454 after, so
+   the read wrote nothing. **And all eight workable branch rows are refused by name:** the shipped
+   `factory/factory.sh:415` "preserve[-/]*) return 0 ;;" case, `eval`-ed out of that file and called per
+   name, refused 8 of 8. So `</dev/null` would not have added one tick to this pass — the token's harm
+   today is **(i)** every tick's instruction carrying another unit's rows (inert today; an `unclaimed`
+   or `address_review` row would splice that unit's *ticket* into this unit's prompt, in this unit's
+   tree, and the ticket is the one instruction a tick is contracted to obey) and **(ii)** the audit
+   trail: 2,944 `REFUSED branch:` journal lines, zero after 2026-11-29T20:17:31Z, not because the
+   branches stopped existing (all eight are still queued) but because the loop never reaches them.
+6. **NEW — the person's one command is now measured, not inferred: it is what stops this row being
+   dispatched.** Same live queue, same minute, two checkouts. The exec'd classifier
+   (`git -C /home/rodney/prj/delivery-factory-live show 300f2ff:factory/triage.sh | sed -n '146p'`, its
+   field list ending at `statusCheckRollup 2>/dev/null` — no `labels`) answers
+   `pr 527 checks_failing a check concluded failure (UNSTABLE)`. This tree's, carrying trunk's `labels`
+   arm at `factory/triage.sh:157` "statusCheckRollup,labels 2>/dev/null)", answers the same row as
+   `pr 527 parked` — in its own words "labelled `question` with its checks red: a human owes this one a
+   decision, so nothing is dispatched". So `git -C /home/rodney/prj/delivery-factory-live pull
+   --ff-only`, under the claim protocol, is not just "what converts `checks_failing` into `parked`" as
+   `H-0421` inferred from a blob pair: it is measured on the live queue to end this row's dispatches.
+   **First park of thirteen that can name the command that ends the row.** The escalated question is
+   untouched — the row stops being *dispatched*, and #527 stays red, labelled `question`, awaiting the
+   same tzdata decision.
+7. **UPDATED — the approval-latency series has its sixth specimen and is still under-half.** #37, poked
+   at 02:47:22Z, was read unreviewed by `H-0428` at 03:01:12Z (943 s) and this wave answers `APPROVED`,
+   review `hermesvicowa APPROVED 2026-11-30T03:06:33Z` — **1,151 s (19 m 11 s)** after the poke.
+   Series: 38 s (#27), 8 m 37 s (#31), 11 m 32 s (#33), 4 m 01 s (#34), 30 m 14 s (#35), 19 m 11 s
+   (#37) against an 11–12 minute `FACTORY_INTERVAL`. Nothing was posted on #30: the class is already
+   there and a sixth number is the reprint the bound forbids. Series and entries: `H-0423`–`H-0429`.
+8. **UPDATED — this wave's own choose-time read, third pass in the same shape.** #38 was poked at
+   03:11:30Z (`ACTION … pulls/38/requested_reviewers -f team_reviewers[]=workers`, then
+   `HARNESS-POKED pr:38`) and at 03:27:38Z — 968 s later — answered `reviewDecision` empty,
+   `mergeStateStatus CLEAN`, `reviewRequests` holding `Team workers`. Ask held, verdict absent: the
+   fresh ref rests on permanence (a pushed commit can never come off a branch; force-push is denied),
+   not on spending a verdict.
+9. **The row dispatches despite its marker, and this wave re-measured *why* instead of inheriting it** —
+   see finding 6's live A/B. `TICK-START checks_failing:527` fired at 03:22:31Z against a pull request
+   whose `labels` read `question` at 03:24Z.
+10. **The pile is merge-bound, drained zero, and grew to eleven.** At 03:24Z the eleven open harness
+    pull requests, none `DIRTY`: #20, #22, #26, #27, #31, #33, #34, #35, #37 `APPROVED`/`CLEAN`/
+    `MERGEABLE`, #24 `CHANGES_REQUESTED`/`BLOCKED`, #38 unreviewed. `docs/factory.md:770`
+    "and merging stays a human act here." is why 19-minute reviews do not drain it. This wave is the
+    thirteenth. `SUPERVISOR-FF-REFUSED` stands at **386** journal lines (385 at `H-0428`), printed
+    again by the pass that dispatched this one at 03:22:31Z.
+11. **#16 still keeps this row in the wrong repository, and Step 0's wire is closed at the ref layer —
+    ninth wave.** The prompt and `FACTORY_TICK_BRANCH` name `agent/split-tool-provenance`; the tree
+    arrived on the chain's previous head `64c0c93` (equal to `origin/agent/parked-row-twelfth-park` and
+    to #38's `headRefOid`) with this dispatch's own claim live. The dispatched name is simultaneously
+    #527's `headRefName` in the product repository and a stale local branch in this clone at `b5b4bee`,
+    which is the head of open pull request **#22** and sits inside `HEAD`. Investigate, then work — the
+    measured normal for this row; stopping at the wire is the silence the skill calls the worst outcome.
+12. **The eight stranded rows are #16's specimens and are refused by name even when the queue reaches
+    them** (finding 5, 8-of-8). `gh pr list --repo vicowa-botworks/parental-lockout --state open
+    --json number,headRefName` returns exactly one row (#527), so none of them carries an open pull
+    request; they stay unreachable from a harness tree until #24 merges.
+13. **`gh api` is refused whole, reads included, and the refusal is textual and whole-command** —
+    inherited from `H-0426` (not re-met this wave); thread reads are `gh pr view <n> --json
+    comments,reviews`. A `Portable shell scanner cannot analyze command: unterminated-quote` refusal is
+    the same class of hazard: `H-0428` hit it with a nested-quote `grep` inside `$( )` and lost a call,
+    so keep the quoting flat.
+14. **A `jq` slip is a result, not noise** — inherited from `H-0427`; read the error text before
+    re-writing anything.
 
-Also from this tick: **#25**, `check-decisions.py` reads `${REV}:path:line` coordinates, counts them in its
-citation total, and never judges their anchors — proved by three probes in the entry, where falsifying a
-revision-qualified quote answers `rc 0` while falsifying the same coordinate without its revision answers
-`rc 1` naming the row. ~353 rows took that spelling at extraction, so those pointers cannot fail.
+**The row's price, re-paired** (`TICK-DONE` carries no duration; `#3382`): **seventeen completed
+dispatches, 13,864 s** (496 `exit=124`, 2,055, 150, 241, 591, 941, 230, 957, 874, 912, 1,229, 1,621,
+589, 599, 833, 829, 717); `TICK-START` 03:22:31Z is the eighteenth, in flight. All eighteen are
+`checks_failing:527`, 7.17 h after the first model tick at 2026-11-29T20:17:31Z.
 
 ## What is still owed, in the order it blocks
 
 1. **A person owes the box that runs the timer one command**: `git -C
    /home/rodney/prj/delivery-factory-live pull --ff-only`, under the claim protocol
-   (`factory_tree_claim_check` first, H-0340). Live read at 23:25Z: `HEAD=300f2ff`, `origin/main=8febcf5`,
-   `behind=40`, `supervisor.harness-streak=122`, `SUPERVISOR-FF-REFUSED` 377, `HARNESS-STALE` 0. No
-   automated component can do this — #21 states the mechanism and three costed ways out. Until it happens
-   every tick runs 40 commits of harness fixes behind, `H-0417`'s pull-request park included, so this row
-   keeps being dispatched and every harness commit pushed today is inert.
-2. **A maintainer owes the `tzdata` answer on parental-lockout #527**, and it has to be written against the
-   comment thread, not against `D-0103`: that entry was never committed, so the four options live only in
-   the question comment's text. Option 1 (re-cut the pin to `2026f-0ubuntu0.26.04.1`, digests
-   `4310a039863c3dbc…` / `abdaa133463f25b4…`, third measurement in `H-0419`) is the only executable one, and
-   it moves `internal/schedule`'s candidate-day expectations in the same change (the guard refuses 2026f at
-   `America/Havana`). Read it with the blast radius in item 1 of *What this branch ships*: the answer gates
-   the repository, not this row.
-3. **[#16](https://github.com/vicowa-botworks/delivery-factory/issues/16)** — `factory_worktree` cuts and
-   reuses trees from the harness repository, never the dispatch target. Still open, still the reason a
-   `checks_failing:527` tick is writing harness code: the dispatched branch name
-   `agent/split-tool-provenance` is merged PR #17's head here and #527's head ref in parental-lockout,
-   `factory/log/worktree.log` ends `fatal: invalid reference: origin/agent/split-tool-provenance` /
-   `Preparing worktree (new branch 'agent/split-tool-provenance')` / `HEAD is now at 037d982`, and all nine
-   dispatches of this row ran in that one directory.
-4. **[#21](https://github.com/vicowa-botworks/delivery-factory/issues/21)** — no repair path for the
-   post-split harness checkout. This tick added the asymmetry (supervisor-side inert, unit-side live) to its
-   damage model, with the two commands that show each half.
-5. **[#23](https://github.com/vicowa-botworks/delivery-factory/issues/23)** — every unit hits this one:
-   Step 5 of this repository's `SKILL.md` cannot be satisfied, because `gh pr review --request` and the
-   `gh api .../requested_reviewers` POST are both refused by the agent's permission configuration and
-   `gh pr edit --add-reviewer` is `H-0010`'s dead verb. Post the ask as a `gh pr comment` and do not treat
-   the missing ask as your slip. **Corrected this tick:** the consequence is not "nobody is asked" —
-   `gh pr view 22 --json reviewRequests` at 23:26Z answers team `vicowa-botworks/workers`, so the
-   supervisor's poke started the clock on #22 even though no unit could.
-6. **[#18](https://github.com/vicowa-botworks/delivery-factory/issues/18)** — `factory/selftest.sh` lets the
-   ambient `FACTORY_HARNESS` through `pos_install`, so a run from a tick reports the host instead of the code
-   under test. Scrub `FACTORY_*` for the gate, as every unit before you has had to.
-7. **[#19](https://github.com/vicowa-botworks/delivery-factory/issues/19)** — `.opencode/skills/factory/SKILL.md`
-   tells every unit here to run `bash scripts/check-next-md.sh` and quote its verdict, and asserts two
-   `make verify` clauses that read `NEXT.md`. Neither the script nor the clauses exist in this repository.
-   This is the live example of item 3 above: a fix here is unit-side, so it would reach the next unit
-   immediately — and it is still that unit's row to take, not this one's.
-8. **[#25](https://github.com/vicowa-botworks/delivery-factory/issues/25)** — revision-qualified citation
-   anchors are read and never judged. Opened by this tick; the cheapest repair (name the bucket, refuse an
-   revision absent from `scripts/extraction-commit-map`) and a `factory/selftest.d/` leg that pins both
-   directions are in the issue body.
-9. **The 2,700 s ceiling** (#301's `exit=124` class) is untouched here, and the correction still stands: the
-   `exit=124` tick on this row ran **496 s**, not 2,700 — the journal's `TICK-FAILED` line prints a canned
-   ceiling sentence, and TICK-START to TICK-DONE is the number to quote.
+   (`factory_tree_claim_check` first, H-0340). Re-read this wave at 03:26Z: HEAD `300f2ff`, behind
+   **40**, `SUPERVISOR-FF-REFUSED` at **386** lines, printed by the pass that dispatched this one.
+   Finding 6 now measures what it buys on the live queue — this row's classifier turns `parked` and the
+   dispatches stop — and it is also the only thing that would let merged supervisor-side fixes, #36's
+   included, reach a real dispatch. No automated component can do it (#3375).
+2. **A maintainer owes eleven merges and one answer.** The merges: finding 10's nine that read
+   `APPROVED`/`CLEAN` plus #24 once its ask is answered, and this wave's pull request when it joins
+   them — findings 2 and 3 say two of them are somebody else's finished work. The answer: the `tzdata`
+   re-pin on parental-lockout #527; the four options live only in the question comment, `D-0103` was
+   never committed, and `H-0421` re-probed the dead `2026e` 6-of-6 — do not re-probe per wave.
+   Readability budget, unchanged at 19,514 characters against a 2,028-character question.
+3. **[#36](https://github.com/vicowa-botworks/delivery-factory/issues/36)'s fix** — one token
+   `</dev/null` at the tick's model-run invoke plus a `factory/selftest.d/` leg asserting it. The
+   mechanism is no longer a hypothesis: findings 4 and 5, plus `H-0429`'s comment on the issue (the
+   fd-0 trace, the eight-rows-in-the-prompt specimen, the two-arm tick counts, the
+   zero-extra-ticks-because-8-of-8-refused correction). Do not re-file it (the #28/#29 duplicate is the
+   cautionary specimen) and do not land it inside a park branch — it wants its own branch, its own
+   `selftest.d/` leg, and the exec'd checkout's 40-commit lag means a merged token changes no dispatch
+   until item 1 happens.
+4. **[#24](https://github.com/vicowa-botworks/delivery-factory/pull/24)'s ask** — 5,934 characters,
+   unanswered since 00:03:22Z. **Corrected by finding 3: no `address_review` tick is ever coming for it,
+   because the harness repository's open pull requests are not rows in this queue.** It is a person's
+   reply or a hand-aimed unit; the next hand-off must not send a tick after it.
+5. **[#16](https://github.com/vicowa-botworks/delivery-factory/issues/16)** — fix exists on #24,
+   `CHANGES_REQUESTED` since 00:03:22Z; the issue reads "Fixed". The eight stranded rows (#16's
+   specimens) stay unreachable from a harness tree until it merges.
+6. **[#18](https://github.com/vicowa-botworks/delivery-factory/issues/18)** — fix exists on #26
+   (`APPROVED`/`CLEAN`), so `SKILL.md`'s `scripts/check-next-md.sh` claim and the two missing
+   `make verify` clauses (#19) stay a person's two-option decision until that merge lands. **Never
+   quote a `check-next-md` verdict in a delivery-factory pull request** — this wave re-ran it:
+   `bash scripts/check-next-md.sh` → `No such file or directory`, `rc=127`. Cite #19.
+7. **[#21](https://github.com/vicowa-botworks/delivery-factory/issues/21)** — no repair path for the
+   post-split harness checkout. **Do not re-post the price every wave** (`H-0422`'s 24 h bound reaches
+   harness issues); the price lives here and in the decision log, and finding 6 is the first new
+   *measurement* about it since it was filed — it belongs in the next wave's entry, not in a comment
+   that repeats what #21 already says.
+8. **[#23](https://github.com/vicowa-botworks/delivery-factory/issues/23)** — no unit-side reviewer
+   verb; the supervisor's poke demonstrably works and the verdict demonstrably arrives — at 38 s and at
+   30 m 14 s, so "arrives" is not "arrives before the next wave" (finding 7). Say on the PR when a poke
+   is owed; never treat the missing ask as your slip.
+9. **[#30](https://github.com/vicowa-botworks/delivery-factory/issues/30)** — read the push target at
+   the instant of choosing. Six latency specimens plus three waves in which the read answered empty
+   with the request held (943 s, then 968 s after a poke); the series lives in `H-0423`–`H-0429`. Post
+   again only for a further new class or on the maintainer's ask.
+10. **[#25](https://github.com/vicowa-botworks/delivery-factory/issues/25)** — `check-decisions.py`
+    never judges a `REV:path:line` anchor, so write the command that opens any revision-qualified
+    pointer. Every `300f2ff:`-qualified coordinate this chain writes carries its `git show` command for
+    that reason.
+11. **[#32](https://github.com/vicowa-botworks/delivery-factory/issues/32)** — the gate can go red on
+    an unchanged tree: two selftest legs swallow `awk` failures under `2>/dev/null`, so a dead scanner
+    prints "the sentence is missing". Two of three runs on one unchanged tree were green for `H-0423`.
+12. **The 2,700 s ceiling** (#301's `exit=124` class): the journal's `TICK-FAILED` sentence is a canned
+    configured ceiling (#28) — pair `TICK-START` to `TICK-DONE`, and on the no-`TICK-START` path print
+    `elapsed=unknown`.
 
 ## Constraints a stranger would break
 
-- **Nothing in this repository reads `NEXT.md`.** The shape rules above (a heading naming the unit, at least
-  two `## ` sections, every bullet under one) are convention here, not a gate — #19. A line another unit
-  wrote that is still true belongs in *your* version of this file: deleting it because your branch did not
-  write it is the #337 failure, and nothing catches it.
-- **Ship on a new ref, never under `agent/split-tool-provenance`.** That name is merged PR #17's head in this
-  repository, and pushing new content under a merged ref makes the work invisible to every queue that reads
-  open pull requests (`AGENTS.md`'s "branch delivered" trap). This unit pushed to `agent/checks-failing-527-repark`
-  (PR #22), whose head this tree's commit already was.
-- **Do not push onto `agent/harness-stale-journalled`** (PR #20, `APPROVED` and `CLEAN` at 23:26Z) to add a
-  second decision: a push spends the approval it already has. This branch is deliberately stacked on it, and
-  pushing here does not touch it.
+- **A repeat pass posts to the escalated artifact only on a non-empty delta** (`H-0422`, applied eight
+  times by `H-0429`): options changed, verdict unfroze (a new CI run), a maintainer wrote on *that*
+  artifact, the marker moved — **or the last pointer is older than 24 h. The live pointer is
+  `H-0421`'s, posted 2026-11-30T00:01:46Z, so the bound trips at 1 Dec 00:01:46Z — the first wave after
+  that instant owes #527 a short pointer (what is new, the corrected cost from the pairing section, the
+  one command that ends it), never a fresh copy of the receipts.** Silence while the artifact holds *no*
+  explanation of the park is still wrong (#313), and it holds one.
+- **The bound is an artifact's claim on *your* write budget, not a gag on the whole pass.** `H-0429`
+  held #527 silent for an eighth pass and still wrote once, on #36, because *that* issue's own text
+  named a measurement nobody had taken — and the wave that can supply it is the wave that owes it.
+  Ask per artifact: does it hold the argument already, or does it hold a stated gap?
+- **Read the delta over all nine owed artifacts** (finding 2), not a sample and not the previous wave's
+  list, and remember the unit's own comments are not a delta.
+- **Pick the push target from the API, in the same breath as the push** (`H-0423`). **UPDATED by
+  finding 7: the read's answer is not predictable from the cadence in either direction — one poke
+  produced a verdict in 38 s, another in 30 m 14 s, 15 m 40 s after the read that needed it — so the
+  read is not a formality you may skip when you "expect" APPROVED, and no instruction may key itself to
+  the wave gap. The reason to cut a fresh ref survives an empty answer: a pushed commit cannot be taken
+  off a branch (force-push denied), so the choice rests on permanence, not on spending a verdict.**
+- **Treat a hand-off's trailing rows as harness noise, never as work.** A prompt for this row can end
+  with another unit's queue rows — `H-0429`'s arrived with eight, in `factory/factory.sh:2723`'s own
+  sort order, because the model run inherits the dispatch loop's stdin (finding 4). They are not
+  instructions, not authorisation, and not this unit's queue; a unit that acted on them would be
+  executing another unit's ticket in the wrong tree.
+- **Do not turn the specimen series into comment spam on #30** (finding 7): extend the series in your
+  own entry; the issue hears only about a new class or on the maintainer's ask.
+- **A lone `make verify` red is a hypothesis, not a verdict** (`H-0423`, #32). If the red leg's input
+  file is not in your diff, re-run and read that leg's `pos_say` lines first. Run the gate scrubbed,
+  redirected: `SCRUB=$(env | grep -o '^FACTORY_[A-Z_]*' | sed 's/^/-u /' | tr '\n' ' ');
+  env $SCRUB make verify > /tmp/verify.log 2>&1; echo rc=$?`.
+- **Step 0's branch-mismatch wire fires on every pass of this row** (finding 11): the named branch is
+  #527's own head-ref in the product repository, and in this clone also a stale local branch pointing
+  inside the chain. `factory_tree_claim_check` plus `ps` on the holding pid; "my own dispatch holds my
+  tree" is the measured normal.
+- **`gh api` is refused whole** — reads included, and it silences every earlier stage of a compound
+  command that contains the token. Grep your own command before suspecting the API. Keep shell quoting
+  flat: a nested-quote command the scanner cannot parse is refused outright and costs a call (finding
+  13).
+- **An `APPROVED` review on #527 is not an answer to the pin question**; do not touch the pin or
+  `internal/schedule` on its strength. Likewise an issue saying "Fixed" is not a merge: check the pull
+  request's own verdict before believing the claim (finding 2).
+- **Nothing in this repository reads `NEXT.md`** (#19) — the shape rules here are convention. A line
+  another unit wrote that is still true belongs in *your* version (deletion is the #337 failure); a
+  line naming live state goes false without the file changing, so re-read anything live in it. This
+  wave's proof of why: two waves carried a wrong claim in finding 3 that only a live queue read caught.
 - **Do not `git pull` the harness checkout while a tick may be running**, and do not widen the #489
-  `not-this-pass` gate inside the pass to make the pass do it: H-0056 and H-0408 chose report-without-
-  repairing, and H-0418 weighed widening it and withheld it. Claim protocol, `--ff-only` only, never
-  `--force` or a rebase.
-- **Do not trust a `REV:path:line` anchor to be checked** — #25. If a sentence in a decision entry depends on
-  a file this repository does not hold, write the command that opens it beside the coordinate, which is what
-  `H-0420` does for `2adea1ba:.github/workflows/ci.yml:114`.
-- Run the gate with `FACTORY_*` scrubbed (`env -u FACTORY_HARNESS -u FACTORY_ROOT … make verify`), or its
-  selftest legs report this host rather than the code under test (#18).
+  `not-this-pass` gate from inside a pass (H-0056/H-0408 chose report-without-repairing; H-0418 weighed
+  widening and withheld it). `--ff-only` only, never `--force` or a rebase.
+- **`POINTER_DEBT` is 363 and may only fall**: every `path:line` needs a ≥16-character double-quoted
+  opening on the coordinate's own physical line — a wrapped quote switches the ratchet off for the whole
+  repository (#369). Quote through the last character of a token, never mid-word (#495), and make the
+  fragment unique to its row: `H-0429` had to lengthen `factory/triage.sh:156` to
+  `"pr_json=$(gh pr list --state open --limit 100"` because the shorter quote also sits on line 404
+  (#440). In this repository prefer the function name; write the command that opens any `REV:`-qualified
+  coordinate (#25), and remember a line number in the *exec'd* checkout is not a pointer this tree can
+  verify — the same numbers open different bytes 40 commits later.
+
+## Open work this row now also owns: PR #40
+
+The stdin fix itself (`H-0430`, `</dev/null` on the tick's model run) is a *live pull request* —
+[#40](https://github.com/vicowa-botworks/delivery-factory/pull/40), branch `agent/tick-stdin-null`,
+branched at `8febcf5` and now carrying this merge. It is not parked; it waits on review. A future
+pass that rewrites this file must keep that line true or land the PR first — the row's parks above
+describe the harness-streak work, which merged as `H-0418`; the stdin delta is separate and open.
