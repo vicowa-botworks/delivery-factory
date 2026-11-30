@@ -1804,19 +1804,38 @@ factory_slug() { printf '%s' "$1" | tr '/' '-'; }
 # committed here. A branch already checked out somewhere else is the one case that stops here, with
 # the path of that other tree in the message. Prints the path.
 factory_worktree() {
-	local branch=$1 slug path main other
+	local branch=$1 unit=${2:-} target=${3:-} slug path main other tu
 	slug=$(factory_slug "$branch")
 	path="$FACTORY_TREES/$slug"
 	if [ -d "$path" ]; then
+		# #16 measured what reuse without a question costs: branch names collide across the fleet
+		# on purpose, and `checks_failing:527` was handed a tree of the HARNESS repository waiting
+		# at the slug path -- wrong origin, wrong commits, and a unit told to fix a pull request
+		# the tree cannot hold. Reuse now asks the tree who it is before handing it out.
+		if [ -n "$target" ] || [ "$DRY_RUN" != "1" ]; then
+			target=$(factory_worktree_target "$target") || return $?
+			factory_worktree_origin_check "$path" "$target" || return $?
+		fi
 		printf '%s\n' "$path"
 		return 0
 	fi
 	mkdir -p -- "$FACTORY_TREES"
-	main=$(factory_main_checkout)
 	if [ "$DRY_RUN" = "1" ]; then
 		printf '%s\n' "$path"
 		return 0
 	fi
+	# The dispatch's repository, not the harness's (#16, H-0434): resolve the target first -- an
+	# explicit URL argument, else the queue's own repository -- then cut from a checkout of it,
+	# cloning a per-target cache when this host has none. `factory_main_checkout` answered
+	# "whatever repository holds the harness", which H-0407 had already warned is not a target.
+	# `|| return $?` because `die` inside a command substitution dies the subshell only: the
+	# refusal must leave this function, not hand its empty answer to the next line.
+	target=$(factory_worktree_target "$target") || return $?
+	main=$(factory_target_checkout "$target") || return $?
+	# Best-effort freshen, so a branch pushed after this repository last fetched is visible below;
+	# a failed fetch must not stop the arms, which read refs that may already be current.
+	git -C "$main" fetch --quiet origin "refs/heads/$branch:refs/remotes/origin/$branch" \
+		>>"$FACTORY_LOG/worktree.log" 2>&1 || true
 	# Options before the path, in both attempts. `git worktree add "$path" --branch "$branch"
 	# origin/main` -- which is what this line used to be -- is not a command line git accepts: options
 	# after the positional path are rejected, and the `2>/dev/null` on the first attempt threw away the
@@ -1852,11 +1871,31 @@ factory_worktree() {
 		# Both attempts land in the log, because only the second message distinguishes "already checked
 		# out in another worktree" from "the repository is locked" -- and both need reading after the
 		# fact, when the tree is gone.
+		# #16's other half: for a unit whose contract is an EXISTING pull request -- checks_failing,
+		# address_review, conflict -- an absent origin/<branch> is a halt, not a fresh cut: the 29 Nov
+		# dispatch fabricated exactly that, an unborn branch tracking the wrong repository's main, and
+		# handed it to a tick as if it were the pull request. A new issue's unit has no branch yet by
+		# definition, so the cut below stays its normal path.
+		case $unit in
+			checks_failing:* | address_review:* | conflict:* | pr:* | closing:*)
+				die "no origin/$branch on $target for unit $unit: the contract names an existing branch, and cutting a fresh one off main would hide that; see $FACTORY_LOG/worktree.log (#16)" ;;
+		esac
 		if ! git -C "$main" worktree add -b "$branch" "$path" origin/main \
 				>>"$FACTORY_LOG/worktree.log" 2>&1; then
 			die "could not create a worktree for $branch at $path; see $FACTORY_LOG/worktree.log"
 		fi
 	fi
+	# A tree cut from the per-target cache must name its TARGET, not the cache: the reuse check
+	# below reads origins, and a tree of the right commits wearing a cache origin would be refused
+	# by the very guard that makes cross-fleet slug collisions safe (#16).
+	# Gated to cache cuts (re-review): `remote set-url` inside a LINKED worktree writes the shared
+	# config, so a ROOT/HARNESS-matched cut must never run it -- it would rewrite the host
+	# checkout's own origin. The cache clone already names its target; this only re-spells it.
+	tu=''
+	case $main in
+		"$FACTORY_TREES/.target-cache"/*) tu=$target ;;
+	esac
+	[ -n "$tu" ] && { git -C "$path" remote set-url origin "$tu" 2>/dev/null || true; }
 	printf '%s\n' "$path"
 }
 
@@ -6402,4 +6441,95 @@ factory_reap_stop_saying() { # <hold_s> <age_s>
 		printf ' (the stop-window read answered outside its own contract: %s)' "$sw"
 		;;
 	esac
+}
+
+# ----------------------------------------------------------------- the dispatch's repository (#16)
+#
+# #16 measured the whole cost of the missing question: `factory_worktree` cut and reused trees from
+# *whatever repository holds the harness* (`factory_main_checkout` -> the first row of the harness's
+# own `git worktree list`), while the queue it serves belongs to a target repository. Branch names
+# collide across the fleet on purpose — `agent/split-tool-provenance` landed in delivery-factory
+# (#17), parental-lockout (#527) and abox — so a wrong-repo tree waits at exactly the slug path the
+# next dispatch of the same name will ask for. On 29 Nov the `checks_failing:527` tick got such a
+# tree, then an `origin/main` fallback fabricated a second kind of wrong: a fresh branch tracking a
+# main that cannot contain the pull request's commits. These four helpers are the three questions
+# that were never asked: which repository is this dispatch about (target), does the tree at the path
+# belong to it (origin check), and does the repository named by the target exist here at all
+# (target checkout). H-0434.
+factory_repo_key() { # <git-url> -> host/owner/name, the comparison key between two remote URLs
+	local u=${1:-}
+	u=${u#*://}	# https:// and ssh:// forms
+	u=${u#*@}	# user carried in the URL is not identity of the repository
+	u=${u%.git}
+	u=${u%%/}
+	# scp-style `host:owner/repo` meets the colon where https put a slash; fold the first one.
+	u=${u/://}
+	printf '%s' "$u" | tr '[:upper:]' '[:lower:]'
+}
+
+factory_worktree_target() { # <explicit-url-or-empty> -> the target repository's URL, fail-closed
+	local t=$1
+	if [ -z "$t" ]; then
+		# The queue's repository is what its checkout's origin says; the harness is asked only
+		# because a single-repo host has the two as one tree, and that answer is still an origin
+		# read, never the assumption #16 retired.
+		t=$(git -C "$FACTORY_ROOT" remote get-url origin 2>/dev/null) \
+			|| t=$(git -C "$FACTORY_HARNESS" remote get-url origin 2>/dev/null) || true
+	fi
+	[ -n "$t" ] || t=$(factory_main_checkout)
+	# A box that names no repository anywhere -- the selftest's planted fixture shape -- keeps the
+	# legacy answer, because there is no target to be wrong about; the hazard #16 measured lived
+	# where an origin DID name the queue and the harness was cut from anyway.
+	[ -n "$t" ] || die "factory_worktree: no target repository to cut from -- pass the URL or point FACTORY_ROOT at a checkout of the queue's repository (#16)"
+	printf '%s\n' "$t"
+}
+
+factory_target_checkout() { # <url-or-path> -> a local checkout whose origin is that repository
+	local t=$1 key cache
+	local key_t
+	key_t=$(factory_repo_key "$t")
+	if [ "$(factory_repo_key "$(git -C "$FACTORY_ROOT" remote get-url origin 2>/dev/null || true)")" = "$key_t" ]; then
+		printf '%s\n' "$FACTORY_ROOT"
+		return 0
+	fi
+	if [ "$(factory_repo_key "$(git -C "$FACTORY_HARNESS" remote get-url origin 2>/dev/null || true)")" = "$key_t" ]; then
+		printf '%s\n' "$FACTORY_HARNESS"
+		return 0
+	fi
+	# No checkout of the target on this host: a PATH target is a checkout already -- the legacy
+	# nameless-box answer -- and takes it as given; only a URL gets the cache. Both questions sit
+	# AFTER the ROOT/HARNESS origin match, because every fixture remote in this suite is a local
+	# path: short-circuiting on `-d` first handed the bare upstream itself, where `origin/main`
+	# has no business existing (measured the whole supervisor family red, 31 legs).
+	[ -d "$t" ] && { printf '%s\n' "$t"; return 0; }
+	# Clone a per-target cache under the trees root. A
+	# fleet dispatch then cuts real commits of the right repository, or halts naming the URL --
+	# never a fabricated branch in a repository that was never the target.
+	key=$(factory_slug "$key_t" | tr '!' '-')
+	cache="$FACTORY_TREES/.target-cache/$key"
+	if [ ! -d "$cache" ]; then
+		mkdir -p -- "$FACTORY_TREES/.target-cache"
+		git clone --quiet --no-checkout "$t" "$cache" >>"$FACTORY_LOG/worktree.log" 2>&1 \
+			|| die "could not clone $t into the target cache at $cache; see $FACTORY_LOG/worktree.log"
+	else
+		git -C "$cache" fetch --quiet origin >>"$FACTORY_LOG/worktree.log" 2>&1 || true
+	fi
+	printf '%s\n' "$cache"
+}
+
+factory_worktree_origin_check() { # <path> <target-url-or-path> -> refuse a tree that is not the target's
+	local p=$1 t=$2 tree_origin="" target_url=""
+	if [ -d "$t" ]; then
+		target_url=$(git -C "$t" remote get-url origin 2>/dev/null) || true
+	else
+		target_url=$t
+	fi
+	# Nothing to compare against in a box that names no repository (the legacy fixture shape);
+	# the guard exists where a target IS named, and there it fails closed.
+	[ -n "$target_url" ] || return 0
+	if ! tree_origin=$(git -C "$p" remote get-url origin 2>/dev/null); then
+		die "$p exists but names no origin, so no dispatch can prove it belongs to $t; remove it deliberately (a directory at a branch slug is exactly the shape #16 re-handed) -- see $FACTORY_LOG/worktree.log"
+	fi
+	[ "$(factory_repo_key "$tree_origin")" = "$(factory_repo_key "$target_url")" ] \
+		|| die "refusing to reuse $p: its origin is $tree_origin and this dispatch targets $t; branch names collide across the fleet, so the name at the path is not the answer -- #16"
 }
