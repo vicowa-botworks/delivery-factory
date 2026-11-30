@@ -21,9 +21,12 @@ owed artifacts — empty a ninth pass on parental-lockout #527 and a fifth acros
   `agent/parked-row-thirteenth-park` (PR #39). The fix must be mergeable without the doc pile behind
   it; a repair buried at the top of thirteen unmerged parks is a repair nobody can take.
 - **Gate:** `make verify` run with the tick's `FACTORY_*` environment stripped (memory: inherited
-  `FACTORY_*` changes what the gate checks). Its verdict is quoted on the pull request beside the
-  `GATE:` line and nowhere else; if this file is read before that line exists, the gate had not
-  finished, not that it passed.
+  `FACTORY_*` changes what the gate checks). It printed `GATE: verify: OK` —
+  `factory/selftest.sh: 1135 passed, 0 failed  (fixture root /tmp/plock-factoryselftest-3fU2wa on
+  tmpfs, git 2.53.0)`, `make verify` rc=0, run after the commit at `e4d6218`, and the three new legs
+  are inside that count. The same command at an earlier commit read `Error 1` / `rc=2`, and that red
+  was this branch's own doing: a 21-line comment above the invoke slid 46 `path:line` pointers the
+  decision logs aim at `factory/factory.sh`. `H-0430` carries both the rule and the cost.
 
 ## What is still owed, all of it
 
