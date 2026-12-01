@@ -74,10 +74,14 @@ came to write is already trunk, and writing a second one was declined in `H-0444
   first, per `AGENTS.md`'s `rule that exists because of a measured failure`.
 - **Whoever owns the dispatch template, two slips.** This ticket named scratch
   `/tmp/plock-checks_failing-527-scVe6d`, which does not exist, where every prior wave used the
-  `/tmp/plock-next-*` convention; and its "branches with no pull request" list is stale — 10 of 13
-  named refs are merged (`issue-301` → #53 … `issue-249` → #7), two have open pulls (`issue-341` →
-  #56, `issue-490` → #66), two have none (`preserve/issue-222-stale-base`, `local/e2e-rig`). Fixing
-  the list is a triage change, not a park entry.
+  `/tmp/plock-next-*` convention; and its "branches with no pull request" list needs splitting, not
+  clearing — re-derived against `parental-lockout` at 23:45Z, five named refs are *delivered*
+  (`issue-301` → #338, `issue-249` → #293 and #252, `issue-341` → #432 and #405, `issue-362` → #434,
+  `issue-365` → #444, all MERGED: the `branch delivered` shape nobody works) and nine have no pull
+  request at all (`issue-404`, `issue-413`, `issue-436`, `issue-460`, `issue-470`, `issue-473`,
+  `issue-490`, `preserve/issue-222-stale-base`, `local/e2e-rig`: the `branch_without_pr` shape). The
+  first five want closing, the nine want dispatching; one list cannot serve both, which is a triage
+  change and not a park entry.
 - **Nobody: the fleet's branch-name collisions are structural.** `$FACTORY_TREES` defaults to
   `<repo>/../wt`, so every repository under `/home/rodney/prj` shares `/home/rodney/prj/wt`, and
   `factory_slug` keys the tree name on the branch alone. Trunk's origin guard is what makes that
