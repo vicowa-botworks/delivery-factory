@@ -1259,7 +1259,7 @@ factory_resolve_conflict() {
 	# the reason this pass writes down landed under `$TMPDIR` while the sweep that exists for a pass
 	# killed mid-line searches `$FACTORY_RUN`. See `factory_worktree_stream` in common.sh.
 	worktree_err=$(factory_worktree_stream)
-	if ! tree=$(factory_worktree "$branch" 2>"$worktree_err"); then
+	if ! tree=$(factory_worktree "$branch" "conflict:$pr" 2>"$worktree_err"); then
 		# `factory_worktree` refuses with `die`, and a `die` inside a command substitution dies the
 		# subshell: the status reaches here, the sentence does not reach the journal (measured 6 Nov --
 		# no `checked out in` line anywhere in the journal for the 01:05 pass), and the caller printed
@@ -1682,7 +1682,7 @@ Inventing the ask is the failure this repository has written up more often than 
 		log_event "TICK-SKIPPED $unit no branch to work on"
 		return 5
 	fi
-	if ! tree=$(factory_worktree "$branch" 2>"$werr"); then
+	if ! tree=$(factory_worktree "$branch" "$unit" 2>"$werr"); then
 		# The reason belongs in the journal line, not only in common.sh's stderr. `die` writes to
 		# stderr, and stderr here goes to the terminal when a person runs the script and to the unit's
 		# journal when systemd does -- so the two readers see different amounts, and the automated one

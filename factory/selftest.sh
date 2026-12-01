@@ -141,7 +141,9 @@ unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_
 # tree holding this file, and a `FACTORY_BASE` that is merely gone kills bare reads under `set -u`
 # inside functions this file calls -- `factory_preserve_unpushed`'s range is one (29 Nov: the
 # mirror family died mid-call there, its trap sentence swallowed into a leg's own capture file).
+# shellcheck disable=SC2034  # read by install-timer.sh and source-time binders, not this file
 FACTORY_HARNESS=$(cd -- "$HERE/.." && pwd)
+# shellcheck disable=SC2034  # same: consumed by the installer's environment, never read in this file
 FACTORY_BASE=main
 
 pass=0

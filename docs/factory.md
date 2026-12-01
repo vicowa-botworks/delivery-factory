@@ -3354,6 +3354,19 @@ records the renumbering. The dangling-id census fell 66 to 33, and the 33 that r
 fixture names, dropped-wip ghosts and journalled allocator yields: ids whose citing sentence
 is itself the explanation, which is the class #393 designed report-only and #12 keeps that way.
 
+## The dispatch cuts trees of its own repository (#16; `H-0434`)
+
+A branch name is not an address. The fleet shares `$FACTORY_TREES` and collides names on purpose —
+`agent/split-tool-provenance` existed in three repositories the same week — so `factory_worktree`
+now asks the three questions #16 measured unanswered: it resolves the branch against the dispatch's
+TARGET repository (an explicit URL, or the origin of the checkout the queue runs on, or a
+per-target clone under `$FACTORY_TREES/.target-cache`), it refuses the `origin/main` fallback for a
+unit whose contract is an existing pull request (`checks_failing`, `address_review`, `conflict` —
+absent-where-it-must-exist is a halt, and the 29 Nov fabrication is the sentence it replaces), and
+it will not hand out a directory already at the slug path until `git remote get-url origin` names
+the target. A box that names no repository anywhere — the selftest's planted shape — keeps the
+legacy answer; `factory/selftest.d/016-worktree-target.sh` pins all six polarities, controls
+included.
 ## The lint step has a memory shape now (30 Nov; `H-0435`)
 
 `check-shell` ran shellcheck over every tracked script in one process until that process was
