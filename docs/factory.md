@@ -3367,3 +3367,13 @@ it will not hand out a directory already at the slug path until `git remote get-
 the target. A box that names no repository anywhere — the selftest's planted shape — keeps the
 legacy answer; `factory/selftest.d/016-worktree-target.sh` pins all six polarities, controls
 included.
+## The lint step has a memory shape now (30 Nov; `H-0435`)
+
+`check-shell` ran shellcheck over every tracked script in one process until that process was
+OOM-killed on trunk itself (`Error 137`): one file, `factory/selftest.sh`, peaks at 4.85 GB of RSS
+by itself and the box had 4.79 GB of headroom and no swap. The step now batches (a call per
+`SHELLCHECK_BATCH` small files, a solo call per file at or over `SHELLCHECK_BIG_BYTES`, rc
+accumulated), the box carries a 6 GB swapfile, and `factory/selftest.sh` disables SC2329 file-wide
+because every one of its findings was an indirectly-dispatched stub the check cannot see. What the
+step prints is what it ran: the count line names both bounds. `factory/selftest.d/
+022-check-shell-batches.sh` pins coverage, rc propagation, the clean pass, and the knob refusal.

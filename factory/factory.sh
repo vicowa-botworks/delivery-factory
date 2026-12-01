@@ -2294,6 +2294,7 @@ factory_refresh_origin() {
 # an EXIT trap fires once in the shell that set it (a command substitution answers nothing), and
 # a trapped TERM runs the handler and then KEEPS GOING -- so the arms below exit, by hand.
 # shellcheck disable=SC2317  # invoked only from trap strings, which shellcheck cannot follow
+	# shellcheck disable=SC2329
 factory_death() { # <how> <rc> -- the activation's last journal line, written from its own death
 	local how=$1 death_rc=$2
 	# The subshell guard, not paranoia about this bash: if a future shell inherits traps into
