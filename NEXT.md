@@ -1,66 +1,84 @@
-# NEXT — `checks_failing:527`, twentieth wave, shipped as `H-0439` on `agent/parked-row-twentieth-park`
+# NEXT — `checks_failing:527`, the wave after `H-0443`, shipped as `H-0444` on `agent/h0444-worktree-identity-guard`
 
-Rewritten before the push (2026-12-01 ~18:20–18:40Z) per #337 — what is still true in the previous
-wave's text is carried below in this wave's words with its date, what expired is corrected, nothing is
-left silent. Written in delivery-factory, whose `make verify` has no clause that reads this file (#19)
-— the honesty is the only gate.
+Rewritten before the push (2026-12-01, 23:10–23:30Z) per #337 — what is still true in the previous
+wave's text is carried below in this wave's words with its date, what expired is corrected, nothing
+is left silent. Written in delivery-factory, whose `make verify` has no clause that reads this file
+(#19) — the honesty is the only gate. In the row's own counting this is the twenty-fifth artifact;
+the `NEXT.md` this branch replaced still announced the twentieth (`H-0439`), because `H-0443`'s
+wave is unmerged, sitting on #65 with the three other approved pulls this human move would land.
 
 ## What this wave ships
 
-One decision file, `factory/DECISIONS/H-0439.md`, and this hand-off. No pin, no digest, no test
-expectation, no `ci.yml`, no label, no harness code, in either repository.
+One decision file, `factory/DECISIONS/H-0444.md`, and this hand-off. No pin, no digest, no test
+expectation, no `ci.yml`, no label, and — new this wave — **no harness code**: the guard this tick
+came to write is already trunk, and writing a second one was declined in `H-0444`.
 
-- **The ff-sufficiency claim is now read, not inherited.** Trunk's pull arm at `factory/triage.sh:604`
-  ("with its checks red: a human owes this one a decision, so nothing is dispatched") emits `parked` for
-  an open pull request carrying `$FACTORY_ESCALATION_LABEL`, and `factory/selftest.d/520-parked-pull-request.sh`
-  tests it. So the human fast-forward below is the whole repair for the dispatches; only the deployed
-  `300f2ff`, whose arm reads labels on issues only (journal: `PARKED issue/528` at 16:57:12Z while the
-  same pass next dispatched `checks_failing:527`), keeps re-offering the row.
-- **The price, corrected: 152 dispatches over 45.7 h** (`supervisor.log`, first start
-  `2026-11-29T20:17:31Z`), 151 terminal lines; quote the count and span, not a seconds-total — the
-  previous wave's 210,899 s does not reproduce from `supervisor.log` under either pairing (both answer
-  59,691 s; `H-0439` finding 4).
-- **The mirror, fourth run (18:12Z):** both 2026e halves 404 at both pool hosts, 2026f control 200,
-  both pinned halves 200 at Launchpad `+files` (headers); the digest→bytes binding rests on the three
-  byte-exact full fetches at 13:31Z, 15:52Z and 17:29Z, not on this run.
-- **Both artifacts still wait on their first maintainer word:** #527 `OPEN APPROVED MERGEABLE UNSTABLE
-  question` head `2b5780b`; #528 `OPEN question`, six comments, all from the escalating identity, newest
-  the 12,002 B gate-verified diff at 17:14:32Z, zero replies. Product `main`'s newest run is still
-  2026-11-24's `45437705988` — the trunk-pin breakage has no red specimen on `main` itself.
+- **The repair for the mis-dispatch is trunk code, so the human move does two jobs, not one.** The
+  deployed supervisor at `300f2ff` reuses any directory sitting at a branch-slug path: its
+  `factory_worktree` tests `-d "$path"`, prints the path, returns — it asks nothing. The trunk tip
+  `7cf9888` asks the tree who it is before handing it out:
+  the reuse path of `factory_worktree`, `factory_worktree_origin_check "$path" "$target"`, refusing with
+  `factory/common.sh:6534` `refusing to reuse $p: its origin is $tree_origin`. So the fast-forward below installs the parked arm (which stops this row's dispatches,
+  `H-0443` finding 5) *and* the origin guard (which stops units being delivered into another
+  repository's tree, the thing every `checks_failing:527` tick since 29 Nov has been doing).
+- **What this tick's own tree is, measured.** `git -C /home/rodney/prj/delivery-factory-live worktree
+  list --porcelain` names `/home/rodney/prj/wt/agent-split-tool-provenance`, the checkout this entry
+  was written in; `git -C /home/rodney/prj/parental-lockout worktree list --porcelain` does not. Its
+  origin is `github-vicowa:vicowa-botworks/delivery-factory.git`, its branch
+  `agent/parked-row-twenty-fourth-park` (PR #65), and the queue ticket that landed here wanted
+  product branch `agent/split-tool-provenance` for pull request 527 of `parental-lockout`.
+- **The red is the pin, re-derived live rather than inherited.** `tzdata_2026e-0ubuntu1.26.04.1` and
+  its `tzdata-legacy` sibling answer `404 404` at `archive.ubuntu.com` and `404 404` at
+  `old-releases.ubuntu.com` (23:21Z and 23:23Z), while `2026f-0ubuntu0.26.04.1` answers `200 200` at
+  both hosts for both halves (23:21Z; the `tzdata` half again at 23:25:55Z). That is the exact
+  candidate whose digests the product workflow must be re-keyed to.
+- **A correction, held as a disagreement.** `tzdata_2026e-0ubuntu0.24.04.1` answered `200` at
+  `archive.ubuntu.com` at 23:21Z and `404` at the same host at 23:25:55Z. One mirror, four minutes,
+  two answers — the 2026e series is being withdrawn while the row watches, which is also the last
+  argument against the `retry: 3` backoff: the 404 is the file's new permanent state.
+- **The price, this pass's count.** `grep -c 'TICK-START checks_failing:527' factory/log/supervisor.log`
+  → `165` at 23:11Z, first start `2026-11-29T20:17:31Z`, newest `2026-12-01T23:19:31Z` (this tick).
+  The `PARKED issue/528` line in the same journal stands at 4, unchanged since 16:57:12Z.
 
-## What is owed, in the order it blocks — all of it human
+## What the one human move is
 
-- **`D-0103` answer (parental-lockout).** Option 1: re-pin both digests to `2026f` and re-adjudicate
-  `internal/schedule`'s expected candidate zones. Option 2: add the Launchpad front to `ci.yml`'s host
-  list — one two-hunk edit, byte-identical pins, digests verified reachable by three independent fetches;
-  its shape is in the 17:29:42Z receipt on #527. Only `Chose:` authority picks.
-- **The `#21` fast-forward, still unexecuted as of 18:05Z:** `/home/rodney/prj/delivery-factory-live`
-  reads `300f2ff`, **136** behind trunk `b28dddb` (fetched 18:04Z), ahead 0. Run
-  `git -C /home/rodney/prj/delivery-factory-live merge --ff-only origin/main`, then
-  `factory_worktree_busy /home/rodney/prj/wt/agent-split-tool-provenance` until it answers free, then
-  remove that worktree; no `daemon-reload` between the verbs. The loop cannot do this itself and now
-  says so in its journal — `SUPERVISOR-FF-REFUSED not-this-pass … is not the checkout this pass
-  supervises (/home/rodney/prj/parental-lockout)` at 17:41:25Z and 17:58:25Z. Until the ff runs the
-  queue keeps dispatching (~every 17 min) and every later number here perishes.
-- **`#53`** (circuit-breaker on an unrepairable rank-0 row) and **`#59`** (the claim guard ignores a
-  tree's repository and blocks the repair #16 asks for) stay open; #16 and #52 are CLOSED — do not
-  re-file either.
+- **Fast-forward `/home/rodney/prj/delivery-factory-live` from `300f2ff` to `origin/main` `7cf9888`
+  in place** — the trees directory holds no unique work, all twelve local branches have remotes.
+  Nothing in this loop may do it: `run.sh` refuses the fetch because main is 139 behind (#287), and
+  `AGENTS.md`'s `Do not merge a pull request by hand that the supervisor could merge` is the shape
+  of the rule it would break. It lands the four approved pulls, the parked arm and the origin guard at
+  once, and it ends eleven dispatch families including this row's.
+- **Then the product fix, which nobody but a human or a properly dispatched unit may make**: bump
+  `TZDATA_VERSION` in `parental-lockout/.github/workflows/ci.yml` to `2026f-0ubuntu0.26.04.1` with
+  digests read from that release's `sha256sums` file, not copied from #527's body, which is keyed to
+  the `2026e` line. #527 itself is `REVIEW_REQUIRED` with the `question` label — the decision there
+  is a person's, and it has been made once already: the one human artifact on it is a `COMMENTED`
+  review from `rodney1969` carrying the CI diagnosis.
 
-## Constraints a stranger would break
+## What is owed, by whom
 
-- Never push under the name `agent/split-tool-provenance`: in this repository both verbs **create** a
-  branch of that name (re-confirmed by #55's delete-on-merge; `git ls-remote origin` this wave matches
-  no such ref), and a branch wearing the pull request's head-branch name across repositories is the
-  #16/#53/#59 collision all over again. Ship park artifacts as `agent/parked-row-<ordinal>-park` with
-  the plain verb `git push -u origin HEAD:<name>`; re-run the `--dry-run` probes before quoting any
-  verb's behavior.
-- Step 0 refuses this dispatch every wave on two independent grounds (wrong repository, wrong branch);
-  the honest ends so far are park-with-entry or silent refusal — dispatch 151 (17:41:31Z) refused and
-  shipped nothing, another silent pass, counted in `H-0439` finding 4.
-- Every perishable in `H-0437`, `H-0438` and `H-0439` perishes on the next merge wave or mirror re-sync:
-  re-run the mirror probes, the ref probes and the log count before quoting any of them.
-- `NEXT.md` here is ungated (#19): rewriting it is convention, and dropping a still-true line from a
-  previous wave is the #337 failure — carry it or correct it, never silently delete it.
-- `make verify` must run with `FACTORY_HARNESS` and `FACTORY_BASE` scrubbed (`env -u FACTORY_HARNESS
-  -u FACTORY_BASE make verify`), else the timer selftest fails for the exported-environment reason
-  recorded in `H-0436`/`H-0438` finding 6, not because of anything your commit did.
+- **A person, on #527.** It has carried the `question` label since 12 Nov: choose which artifact
+  ships the pin (the pull, or the direct bump after it), and answer the diagnosis a human already
+  posted there. Thirty-eight bot comments, no human reply since that review.
+- **A person, on #434.** `REVIEW_REQUIRED` and `MERGEABLE` since 17 Nov — the test-visibility fix,
+  the oldest harness pull in the repo.
+- **A person, as a follow-up to #492.** `REVIEW_REQUIRED`/`DIRTY` since 24 Nov: its trunk-side
+  selftest is merged and its product-side test is not, so no product commit may remove
+  `factory/push-denylist.txt` until that gap closes.
+- **A person, or the next tick with a real tree, on #528.** `REVIEW_REQUIRED` since 17 Nov, parked
+  correctly by the deployed binary (4 `PARKED issue/528` lines, none after 16:57:12Z).
+- **The next `H-`id, not this one: branch identity on the reuse path.** Trunk's reuse checks the
+  origin only, so a tree of the *right* repository checked out on the *wrong* branch is still handed
+  to a unit whose branch differs — the mismatch Step 0 of the tick's contract halts on. No journal
+  line of that shape exists yet, so no guard is written for it on speculation; the measurement comes
+  first, per `AGENTS.md`'s `rule that exists because of a measured failure`.
+- **Whoever owns the dispatch template, two slips.** This ticket named scratch
+  `/tmp/plock-checks_failing-527-scVe6d`, which does not exist, where every prior wave used the
+  `/tmp/plock-next-*` convention; and its "branches with no pull request" list is stale — 10 of 13
+  named refs are merged (`issue-301` → #53 … `issue-249` → #7), two have open pulls (`issue-341` →
+  #56, `issue-490` → #66), two have none (`preserve/issue-222-stale-base`, `local/e2e-rig`). Fixing
+  the list is a triage change, not a park entry.
+- **Nobody: the fleet's branch-name collisions are structural.** `$FACTORY_TREES` defaults to
+  `<repo>/../wt`, so every repository under `/home/rodney/prj` shares `/home/rodney/prj/wt`, and
+  `factory_slug` keys the tree name on the branch alone. Trunk's origin guard is what makes that
+  survivable; give it a real dispatch to prove itself on after the fast-forward.
