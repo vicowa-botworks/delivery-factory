@@ -91,7 +91,7 @@ product row (`#527` reads `["question"]`), which no agent may set.
 - **`#53`** (circuit-breaker on an unrepairable rank-0 row) and **`#59`** (the claim guard ignores a tree's
   repository and blocks the repair #16 asks for) stay open; #16 and #52 are CLOSED — do not re-file either.
 
-## How to run the gate here — three measured runs, one slip
+## How to run the gate here — five measured runs in prose, one slip
 
 - **Unscrubbed, on a unit branch: `1131 passed, 13 failed`, `make` exits 2.** Eleven are one cause: legs
   that shell out to `install-timer.sh`, which refuses a tree that is not the trunk — the refusal named this
@@ -115,6 +115,11 @@ product row (`#527` reads `["question"]`), which no agent may set.
 - The unit that wrote this ran the gate unscrubbed first and read thirteen failures as its own hazard for
   eleven minutes. Run it scrubbed, and expect green: `1151 passed, 0 failed` on this branch, the two trunk
   residuals included, so the "expect 2" this page carried was the ambient environment talking.
+- **Scrubbed again on the effect commit `7c452df` (21:05:49Z → 21:11:05Z): the identical `1151 passed, 0 failed`,
+  `make` exits 0, one `SKIP`.** So recording the read-back in the entry costs nothing at the gate either. What
+  this page becomes after that commit is deliberately not written here: a gate result in prose is a claim
+  (#1180), and this repository's GitHub checks have never run on a branch push (#54, #57), so the number for
+  the head you are reading lives in the pull request's comments.
 
 ## Constraints a stranger would break
 
