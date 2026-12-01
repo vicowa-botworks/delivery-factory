@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# shellcheck shell=bash disable=SC2016
+# shellcheck shell=bash disable=SC2016,SC2329  # SC2329: every leg helper here runs indirectly -- eval, sourced shadows,
+#   trap and subshell dispatch -- which that check cannot see, so on this file it is a false-positive generator (H-0435).
 # selftest.sh -- prove `factory_tree_dirt` answers a content question, on trees that exist.
 #
 # Why this is in `make verify` (issue #228). The supervisor halts the whole pass when a tree

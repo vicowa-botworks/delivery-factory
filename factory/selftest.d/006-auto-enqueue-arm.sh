@@ -171,10 +171,13 @@ ae_run() {
 		# pass for the wrong reason. SC2317: their bodies are called only from the extracted
 		# arm sourced above, which shellcheck cannot follow.
 		# shellcheck disable=SC2317
+		# shellcheck disable=SC2329
 		factory_verify_closure() { printf 'closure-checked %s\n' "$1" >>"$AE_CALLS"; }
 		# shellcheck disable=SC2317
+		# shellcheck disable=SC2329
 		factory_maybe_notice() { printf 'notice %s %s clock=%s\n' "$1" "$2" "$3" >>"$AE_CALLS"; }
 		# shellcheck disable=SC2317
+		# shellcheck disable=SC2329
 		factory_wait() { printf 'wait %s %s\n' "$2" "$3" >>"$AE_CALLS"; }
 		# Exports for the fixture's OWN state; the caller's overrides reached the subshell as
 		# prefix assignments on the leg's `ae_run` call and are re-exported here because a
