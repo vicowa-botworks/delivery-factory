@@ -105,3 +105,12 @@ either repository.
 - Quote a clock from `date -u` beside any time you assert, and prefer a bound to a stamp: `H-0440`
   finding 2 caught wave 20's prose time-stamps running *after* the commit and the comment that quote
   them, which is the `H-0237`/`#2694` shape (a time in prose is a claim, and prose is never re-run).
+
+## Merge note (2 Dec): #62 merged, this wave stands as written
+
+`agent/parked-row-twenty-first-park` (#62) landed in `main` as `a9b3898` while this wave was open. Its
+hand-off content is not lost by taking this file: wave 22 was written against #62's text on purpose —
+"Wave 21's own hand-off is on the open #62 ... what of it still stands is folded in here rather than
+inherited from a branch that may merge after this one" — and #62's decision file `H-0440` merges with it
+independently of this hand-off. The sentence above naming #62 "open" is now expired truth, corrected here
+rather than in place, per #337's own rule.
