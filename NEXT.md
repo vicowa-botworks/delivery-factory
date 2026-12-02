@@ -220,3 +220,19 @@ wave's page supersedes it the way wave 22's superseded wave 21's — by the newe
 note, never by editing the older one. Only `NEXT.md` conflicted again; gates re-measured at the new head
 and posted on the pull request. This file's own layout is under challenge as #67 (one file per wave, so
 the next wave never rewrites this one); if #67 lands, notes like these stop being merge obligations.
+
+
+## Correction note 3 (2 Dec, at the re-review): one sentence on this page names an event that did not happen
+
+The re-review at `a2dc06c` read `parental-lockout#526` straight off the API: it merged at
+**2026-11-24T16:29:21Z**, closed. So the sentence three lines under the journal quotation — "#526 merged
+at 20:18:37Z while this unit ran" — is false, and false against this page's own evidence: the journal
+line two rows above it says the last `MERGE`-family entry is `2026-11-24T16:29:23Z MERGED pr:526`.
+Corrected here per the rule this file's two merge notes already follow — dated note, never edit. What
+was true at `20:18:37Z` on 2026-12-01 was the landing of a *delivery-factory* merge; no parental-lockout
+merge happened then. Same vocabulary, second small one: the #528 receipt row cites "`H-0442` finding 8"
+for the 12,084 B two-hunk receipt; it is **finding 3** — finding 8 is the CI step table. Both findings
+2–4 of that review that concern this page and `H-0442.md` are carried here or amended at the entry; the
+PR-body quote (`5fbd4be1…`/`77c49e43…` for the workflow's own lines) is corrected to the shipped
+`8859c96f…`/`6fb2a6b7…` by comment, because the broker ships no `pr-edit` verb and an agent may not
+rewrite a pull-request body by hand.
