@@ -236,3 +236,20 @@ for the 12,084 B two-hunk receipt; it is **finding 3** — finding 8 is the CI s
 PR-body quote (`5fbd4be1…`/`77c49e43…` for the workflow's own lines) is corrected to the shipped
 `8859c96f…`/`6fb2a6b7…` by comment, because the broker ships no `pr-edit` verb and an agent may not
 rewrite a pull-request body by hand.
+
+
+## Correction note 4 (2 Dec, at the second re-review): note 3 itself named a second event that did not happen
+
+Note 3's core correction stands — `parental-lockout#526`'s merge remains `2026-11-24T16:29:21Z` — but its
+own replacement sentence ("what was true at `20:18:37Z` ... was the landing of a *delivery-factory*
+merge") is refuted by the record, re-read at fix time: `main` took exactly two commits 19:00Z–21:30Z on
+1 Dec (`912bed35c` `19:24:53Z`, `57cb3f9ff` `19:32:28Z`) and none after; the day's newest merge was **#61
+at `18:31:05Z`**, with #55 `13:55:04Z`, #51 `16:04:36Z`, #60 `16:38:45Z` — every one of them named by the
+very bullet note 3 was correcting. The journals hold no `MERGE`-family line after
+`2026-11-24T16:29:23Z`, and the page itself places the dead unit's ninth mirror run at `20:08Z` and its
+death mid-write at `20:37:32Z`. The honest statement is the empty one: **nothing** landed at
+`2026-12-01T20:18:37Z`, in these repositories or any adjacent one. A correction note that retires
+event-naming by naming an event of its own is the exact failure it exists to prevent — a claim in prose
+needs a witness, inside a correction note as much as anywhere — and that is why this note replaces note
+3's sentence rather than defending it. (The `2 Dec` typo in the correction-of-record comment is likewise
+carried as belonging to 1 Dec.)
