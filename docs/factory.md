@@ -3377,3 +3377,14 @@ accumulated), the box carries a 6 GB swapfile, and `factory/selftest.sh` disable
 because every one of its findings was an indirectly-dispatched stub the check cannot see. What the
 step prints is what it ran: the count line names both bounds. `factory/selftest.d/
 022-check-shell-batches.sh` pins coverage, rc propagation, the clean pass, and the knob refusal.
+
+## The hand-off is one file per wave now (2 Dec; `H-0445`)
+
+`NEXT.md` is an index and nobody rewrites it: the live hand-off is the newest file under `NEXT/`, one
+per wave, named for the wave's branch. The rule #337 wrote — carry what is still true in your own
+words, correct expired truth, never silently drop a hand-off — survives intact; what changed is the
+write surface, so two open waves touch distinct paths and stop colliding, the same arithmetic #428
+applied to this suite's own append tail and #383/#429 applied to the decision log. Expired truth in an
+older page is corrected by the newer page or a dated note, never by editing the frozen one. The layout
+is pinned by `factory/selftest.d/023-next-per-wave.sh`; #67 priced the old shape at three hand-resolved
+merge conflicts in two days, one branch twice.
