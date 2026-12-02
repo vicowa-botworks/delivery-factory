@@ -3388,3 +3388,12 @@ applied to this suite's own append tail and #383/#429 applied to the decision lo
 older page is corrected by the newer page or a dated note, never by editing the frozen one. The layout
 is pinned by `factory/selftest.d/023-next-per-wave.sh`; #67 priced the old shape at three hand-resolved
 merge conflicts in two days, one branch twice.
+
+## 2 Dec 2026 — the merge rule moved from the merger to the moment (H-0447)
+
+An approved, mergeable pull request is merged by whoever holds it, after re-reading through the API
+at that moment that it *still* reads approved, mergeable, clean and green; `AGENTS.md` names the
+retired sentence "Do not merge a pull request by hand" on the very line that used to command it.
+The priced incident is #71: approved 17:52Z, withheld under the old clause, merged 19:43:55Z the
+moment the broker gained its `pr-merge` verb — the re-read, not the holder, was always the guarantee,
+and GitHub remains the final refusal (the verb exposes no `--admin`).
