@@ -7,10 +7,10 @@ rule that exists because of a measured failure, and the measurement is cited.
 
 `factory/factory.sh` owns the issue and pull-request queue once its timer is installed.
 
-- Do not merge a pull request by hand that the supervisor could merge. It merges only what the API
+- "Do not merge a pull request by hand" retires; every merge takes only what the API
   *still* reports as approved, mergeable, clean and green at the moment of the merge; a hand merge
-  skips that and cannot be undone here — `allow_squash_merge=false` and `allow_rebase_merge=false`,
-  so every merge is permanent history.
+  that re-reads first is the same act the supervisor performs — permanence (`allow_squash_merge=false`,
+  `allow_rebase_merge=false`) demands the verification, not a particular holder (ruling 2 Dec 2026, H-0447).
 - Do not run `factory/factory.sh` while a tick may be running in a tree you are about to use. It
   takes `factory/run/lock`, which only keeps *supervisors* out of each other; a session and a tick
   can still share a worktree. Check `git status --short` before `git add`.
