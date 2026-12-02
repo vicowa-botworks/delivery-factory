@@ -7,10 +7,10 @@ rule that exists because of a measured failure, and the measurement is cited.
 
 `factory/factory.sh` owns the issue and pull-request queue once its timer is installed.
 
-- Do not merge a pull request by hand that the supervisor could merge. It merges only what the API
+- "Do not merge a pull request by hand" retires; every merge takes only what the API
   *still* reports as approved, mergeable, clean and green at the moment of the merge; a hand merge
-  skips that and cannot be undone here — `allow_squash_merge=false` and `allow_rebase_merge=false`,
-  so every merge is permanent history.
+  that re-reads first is the same act the supervisor performs — permanence (`allow_squash_merge=false`,
+  `allow_rebase_merge=false`) demands the verification, not a particular holder (ruling 2 Dec 2026, H-0447).
 - Do not run `factory/factory.sh` while a tick may be running in a tree you are about to use. It
   takes `factory/run/lock`, which only keeps *supervisors* out of each other; a session and a tick
   can still share a worktree. Check `git status --short` before `git add`.
@@ -63,16 +63,16 @@ rule that exists because of a measured failure, and the measurement is cited.
   That number is not judged at all while any citation cannot be opened, because a stray untracked
   directory moves pointers out of it, and no number measured against such a tree is a statement about
   the logs.
-- The decision log is migrating to one file per entry (#429, `H-0263`). The gate already reads both forms
-  — the two monoliths and `DECISIONS/<id>.md` beside `factory/DECISIONS/<id>.md` — and both stay valid
-  until phase 3 completes, so **do not convert an entry by hand**: the allocator and every writer still
-  append to the monolith, which makes a hand-filed entry a file nothing will ever produce again. A filed
-  file's name is a rule now, not a convenience (`layout_problems`: the filename id and the heading id are
-  one claim), and an id used in both layouts is refused with both locations named (`cross_log_problems`).
-  The sequence rule stays inside a file — a directory read in sorted order has no order a merge honours.
-  Phase 2 (#456) changed the writer half only: **new** entries are files — the allocator names the one to
-  create on stderr, `EMITS`, and counts filed entries into its union — while existing entries stay put,
-  because hand-filing an old entry is the hazard above, not something phase 2 reverses.
+- The decision log is one file per entry (#429; `H-0263` taught the gate to read both layouts, #456 made
+  writers emit files, `H-0383`'s fourteen batches moved all 393 entries, `H-0412` accepts the finished
+  shape): every entry lives as `DECISIONS/<id>.md` or `factory/DECISIONS/<id>.md`, and the two monoliths
+  are retired preambles. **Never append to a monolith and never hand-file an old entry**: take the id
+  from `factory/next-decision-id.sh` and create the file its `EMITS` line names. A filed file's name is
+  a rule, not a convenience (`layout_problems`: the filename id and the heading id are one claim), and
+  an id used in both layouts is refused with both locations named (`cross_log_problems`). The sequence
+  rule stays inside a file — a directory read in sorted order has no order a merge honours. Both
+  preamble-only monoliths were deleted by human instruction (`H-0414`), the act #429 phase 1 reserved;
+  the gate reads a missing monolith path as retired while entries live as files; nothing may return.
 
 ## Worktrees
 

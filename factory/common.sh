@@ -23,13 +23,20 @@ _factory_main() {
 	git -C "$FACTORY_DIR/.." worktree list --porcelain 2>/dev/null |
 		awk '/^worktree /{print substr($0,10); exit}'
 }
-FACTORY_ROOT=${FACTORY_ROOT:-$(_factory_main)}
-[ -n "$FACTORY_ROOT" ] || FACTORY_ROOT=$(cd -- "$FACTORY_DIR/.." && pwd)
-
+# H-0407: the tree the harness lives in and the tree the work happens in are two things.
+# FACTORY_HARNESS (bound below) is where the code lives; FACTORY_ROOT is the TARGET, and the
+# harness repository is not automatically a target. The old default -- the primary checkout of
+# the repo holding the script -- pointed the factory at its own source the moment the harness
+# became its own repository. The default is now: that same checkout, UNLESS it is the harness
+# itself, in which case the primary checkout of the tree the caller is standing in; and if both
+# answers are the harness, there is no target and the run refuses. An EXPLICIT FACTORY_ROOT is
+# never refused, so a person who wants the harness watched as a repo like any other says so --
+# silence never says it.
 # The tree that holds the harness itself -- `factory/`, `.opencode/opencode.jsonc` (where the
 # `factory` agent and its `deny` rules are defined) and `.opencode/skills/factory/SKILL.md`. It is
 # NOT the same directory as FACTORY_ROOT whenever the harness runs from a linked worktree, which is
-# its entire life until this branch merges (D-0009).
+# its entire life until this branch merges (D-0009). Since H-0407 they differ by design: the harness
+# is its own repository and a target only when somebody says so.
 #
 # The distinction is what a tick starts or dies on. `opencode run` takes its project -- the agent,
 # the agent's permission list, and the skills -- from `$PWD`, and chdir*s *there*: measured 5 Nov, a
@@ -44,6 +51,33 @@ FACTORY_ROOT=${FACTORY_ROOT:-$(_factory_main)}
 # a directory outside the repository, with none of this project's config -- not `question: deny`, not
 # the skill grants -- in force.
 FACTORY_HARNESS=${FACTORY_HARNESS:-$(cd -- "$FACTORY_DIR/.." && pwd)}
+_factory_root_explicit=${FACTORY_ROOT:-}
+FACTORY_ROOT=${FACTORY_ROOT:-$(_factory_main)}
+[ -n "$FACTORY_ROOT" ] || FACTORY_ROOT=$(cd -- "$FACTORY_DIR/.." && pwd)
+# The split applies to a REAL harness checkout only. A bare fixture tree -- a directory the
+# selftest plants that is not a git repository -- has FACTORY_DIR/.. == FACTORY_HARNESS by
+# construction, and there the old default (the fixture itself) is the honest answer: refusing
+# or reaching for $PWD would rewrite the fixtures' premise. git-ness is the discriminator.
+# The `|| true` belongs to the ASSIGNMENT, not to the pipeline inside the substitution:
+# every entry point sets `set -euo pipefail`, so a failing pipeline ends the script at the
+# `=` -- before the refusal below it -- and the operator is handed a bare 128 that prints
+# nothing, from a command that answered on the previous release.
+if [ -z "$_factory_root_explicit" ] && [ "$FACTORY_ROOT" = "$FACTORY_HARNESS" ] &&
+   git -C "$FACTORY_HARNESS" rev-parse --git-dir >/dev/null 2>&1; then
+	_standing=$(git -C "$PWD" worktree list --porcelain 2>/dev/null |
+		awk '/^worktree /{print substr($0,10); exit}') || true
+	if [ -n "$_standing" ] && [ "$_standing" != "$FACTORY_HARNESS" ]; then
+		FACTORY_ROOT=$_standing
+	else
+		printf 'factory: no target: %s is the harness itself.\n' "$FACTORY_HARNESS" >&2
+		printf '  Run from inside the watched checkout, or name it explicitly:\n' >&2
+		printf '    FACTORY_ROOT=<path> %s\n' "${0:-factory.sh}" >&2
+		printf '  (An explicit FACTORY_ROOT naming even this tree is accepted -- watched is a\n' >&2
+		printf '  decision, not a default. Silence is not.)\n' >&2
+		exit 2
+	fi
+fi
+
 
 # The repository, read from gh rather than hardcoded: a hardcoded owner/name is the bug
 # watch-pr.sh refuses to carry -- guessing a repo means reporting somebody else's pull requests.
@@ -86,6 +120,17 @@ FACTORY_NAME=${FACTORY_NAME:-}
 # empty are different answers, which is the same distinction #873 makes for a config key.
 FACTORY_REVIEWER=${FACTORY_REVIEWER-hermesvicowa}
 FACTORY_REVIEWER_TEAM=${FACTORY_REVIEWER_TEAM-workers}
+# The #3 half-2 sweep: does each pass also ask for reviews on the HARNESS repository's open pull
+# requests? Default on; `FACTORY_HARNESS_POKE=0` is a per-deployment refusal and journals itself as
+# `HARNESS-POKE-OFF` every pass, because a queue that quietly stops being swept is the same silence
+# the sweep exists to end.
+FACTORY_HARNESS_POKE=${FACTORY_HARNESS_POKE:-1}
+# The H-0411 arm: may an approved pull whose checks are still pending be ENQUEUED for GitHub's
+# auto-merge, when the repository enables it? The merge itself was always the supervisor's; this
+# knob only decides whether the WAIT may move to the server. Default on; `FACTORY_AUTO_ENQUEUE=0`
+# journals `AUTO-ENQUEUE-OFF` on every pending row it declines, for the H-0409 reason: a capability
+# that quietly stops running is indistinguishable from one that never ran.
+FACTORY_AUTO_ENQUEUE=${FACTORY_AUTO_ENQUEUE:-1}
 
 # The poke's target as one string: `team:<slug>`, `user:<login>`, or empty for neither. Written, read
 # back, logged and --dry-run'd from here, so the four cannot disagree about who was asked. They
@@ -97,6 +142,30 @@ factory_review_target() {
 	elif [ -n "$FACTORY_REVIEWER" ]; then
 		printf 'user:%s' "$FACTORY_REVIEWER"
 	fi
+}
+
+# The harness repository's identity, for the #3 half-2 sweep. The same expression `factory_resolve`
+# uses for the target, and for the reason recorded there the `.git` suffix must go before the greedy
+# match: a name that comes back `name.git` makes every call under it answer 404, which is what a
+# wrong repository looks like when the caller swallows the error. Prints the slug, or nothing when
+# the tree has no readable origin. Sameness with the target is the CALLER's call, because "there is
+# no second queue" and "I cannot tell" are different sentences for the journal.
+factory_harness_repo() { # -> owner/name on stdout, or nothing
+	local repo=""
+	# The target resolver has carried this same expression since H-0446, and did not always: it
+	# read `s#^([^/]+[:/])?([^/]+/[^/]+)$#` after the suffix strip, matching the SSH form only --
+	# in `https://host/owner/name` the scheme can consume at most one slash before `[^/]+`, so
+	# the match answers NOTHING for an https remote. Measured on this leg's first exercise, a
+	# fixture exactly like the live harness (origin IS https, re-read 27 Nov) came back empty and
+	# every run journaled HARNESS-POKE-UNKNOWN; the same shape killed the first activation of an
+	# installed unit on 2 Dec (#69). The resolver survived https only via `gh repo view` -- the
+	# wrong tree for this helper, which names the harness while a pass stands in the target, and
+	# the box's abox gh shim refuses that call outright. Both forms now ride the expression
+	# itself: strip the suffix, strip a `scheme://` prefix, keep the last two path components.
+	repo=$(git -C "$FACTORY_HARNESS" remote get-url origin 2>/dev/null |
+		sed -E -e 's#\.git$##' -e 's#^[^/]+://##' -e 's#.*[:/]([^/]+/[^/]+)$#\1#')
+	[ -n "$repo" ] && factory_valid_repo "$repo" && printf '%s\n' "$repo"
+	return 0
 }
 
 # Who holds a review request, read out of `GET pulls/N/requested_reviewers`, defined once because two
@@ -1111,6 +1180,14 @@ EOF
 #            `SUPERVISOR-*` line every activation is by construction not stalled, so this can only
 #            replace WORKING and IDLE -- the two words behind which 92 `SUPERVISOR-STALE` lines sat
 #            on 13 Nov without a single reader able to call them a defect.
+#   HARNESS-STALE
+#            the HARNESS tree the installed unit execs has been behind `origin/$FACTORY_BASE` for
+#            FACTORY_STALE_ESCALATE consecutive activations, and H-0056 forbids this pass to
+#            repair that tree (#3, H-0408). Its own word because its own repair: STALE means the
+#            loop is not fixing what it could fix; HARNESS-STALE means a person must pull the
+#            harness checkout by hand under the claim protocol. Since the harness/target split
+#            the two trees differ by design, so counting one refusal into both escalations
+#            would saturate STALE on an architectural constant.
 #   WORKING  a tick started inside FACTORY_STALL_SECS.
 #   IDLE     the journal is younger than the window and no tick is running: every unit is waiting on a
 #            review, a check or a conflict. That is a queue with nothing to do, not a broken queue.
@@ -1118,7 +1195,7 @@ EOF
 # It reads local state only -- a marker, a journal, one ledger line, one systemctl query -- because
 # the times it matters most are the times GitHub may not be reachable either.
 factory_verdict() {
-	local tick pass stale reason halt_asking
+	local tick pass stale reason halt_asking harness_stale harness_reason
 	if factory_halted; then
 		# The verdict never probes: like `--status`'s `halt:` line it chooses the asking clause from
 		# the marker itself, and the test is zero-write. A marker carrying a machine target is
@@ -1151,6 +1228,21 @@ factory_verdict() {
 		printf 'STALE the installed tree has been behind origin/%s, unrepaired, for %s consecutive activations (escalates at %s; last refusal: %s) -- the loop is reporting, not repairing; `grep SUPERVISOR-FF-REFUSED %s/supervisor.log` names the condition\n' \
 			"${FACTORY_BASE:-main}" "$stale" "$FACTORY_STALE_ESCALATE" \
 			"${reason:-not recorded}" "$FACTORY_LOG"
+		return 0
+	fi
+	# HARNESS-STALE (#3, H-0408): the tree the installed unit execs is behind and this pass is
+	# forbidden to repair it -- H-0056 chose report-and-refuse for that tree, so this is the
+	# report half, with its own word because the two streaks promise different repairs: STALE
+	# means a repairable thing went unrepaired by the loop; HARNESS-STALE means the harness
+	# checkout is behind and a person should pull it, by hand, under the claim protocol.
+	# Ordered after STALE on purpose: where both are true, the repairable failure is the
+	# actionable one, and a verdict prints one word.
+	harness_stale=$(factory_ledger_int supervisor harness-streak)
+	if [ "$harness_stale" -ge "$FACTORY_STALE_ESCALATE" ]; then
+		harness_reason=$(factory_ledger_get supervisor harness-reason)
+		printf 'HARNESS-STALE the harness tree the installed unit execs has been behind origin/%s for %s consecutive activations and this loop may not repair it (escalates at %s; last refusal: %s) -- H-0056 says report without repairing; pull the harness checkout by hand under the claim protocol; `grep SUPERVISOR-FF-REFUSED %s/supervisor.log` names the condition\n' \
+			"${FACTORY_BASE:-main}" "$harness_stale" "$FACTORY_STALE_ESCALATE" \
+			"${harness_reason:-not recorded}" "$FACTORY_LOG"
 		return 0
 	fi
 	if [ "$tick" -le "$FACTORY_STALL_SECS" ]; then
@@ -1661,7 +1753,7 @@ $out"
 	# wrong repository looks like when the caller swallows the error.
 	if [ -z "$FACTORY_REPO" ]; then
 		FACTORY_REPO=$(git -C "$FACTORY_ROOT" remote get-url origin 2>/dev/null |
-			sed -En -e 's#\.git$##' -e 's#^([^/]+[:/])?([^/]+/[^/]+)$#\2#p')
+			sed -E -e 's#\.git$##' -e 's#^[^/]+://##' -e 's#.*[:/]([^/]+/[^/]+)$#\1#')
 		if [ -n "$FACTORY_REPO" ] && ! factory_valid_repo "$FACTORY_REPO"; then
 			FACTORY_REPO=''
 		fi
@@ -1712,19 +1804,38 @@ factory_slug() { printf '%s' "$1" | tr '/' '-'; }
 # committed here. A branch already checked out somewhere else is the one case that stops here, with
 # the path of that other tree in the message. Prints the path.
 factory_worktree() {
-	local branch=$1 slug path main other
+	local branch=$1 unit=${2:-} target=${3:-} slug path main other tu
 	slug=$(factory_slug "$branch")
 	path="$FACTORY_TREES/$slug"
 	if [ -d "$path" ]; then
+		# #16 measured what reuse without a question costs: branch names collide across the fleet
+		# on purpose, and `checks_failing:527` was handed a tree of the HARNESS repository waiting
+		# at the slug path -- wrong origin, wrong commits, and a unit told to fix a pull request
+		# the tree cannot hold. Reuse now asks the tree who it is before handing it out.
+		if [ -n "$target" ] || [ "$DRY_RUN" != "1" ]; then
+			target=$(factory_worktree_target "$target") || return $?
+			factory_worktree_origin_check "$path" "$target" || return $?
+		fi
 		printf '%s\n' "$path"
 		return 0
 	fi
 	mkdir -p -- "$FACTORY_TREES"
-	main=$(factory_main_checkout)
 	if [ "$DRY_RUN" = "1" ]; then
 		printf '%s\n' "$path"
 		return 0
 	fi
+	# The dispatch's repository, not the harness's (#16, H-0434): resolve the target first -- an
+	# explicit URL argument, else the queue's own repository -- then cut from a checkout of it,
+	# cloning a per-target cache when this host has none. `factory_main_checkout` answered
+	# "whatever repository holds the harness", which H-0407 had already warned is not a target.
+	# `|| return $?` because `die` inside a command substitution dies the subshell only: the
+	# refusal must leave this function, not hand its empty answer to the next line.
+	target=$(factory_worktree_target "$target") || return $?
+	main=$(factory_target_checkout "$target") || return $?
+	# Best-effort freshen, so a branch pushed after this repository last fetched is visible below;
+	# a failed fetch must not stop the arms, which read refs that may already be current.
+	git -C "$main" fetch --quiet origin "refs/heads/$branch:refs/remotes/origin/$branch" \
+		>>"$FACTORY_LOG/worktree.log" 2>&1 || true
 	# Options before the path, in both attempts. `git worktree add "$path" --branch "$branch"
 	# origin/main` -- which is what this line used to be -- is not a command line git accepts: options
 	# after the positional path are rejected, and the `2>/dev/null` on the first attempt threw away the
@@ -1760,11 +1871,31 @@ factory_worktree() {
 		# Both attempts land in the log, because only the second message distinguishes "already checked
 		# out in another worktree" from "the repository is locked" -- and both need reading after the
 		# fact, when the tree is gone.
+		# #16's other half: for a unit whose contract is an EXISTING pull request -- checks_failing,
+		# address_review, conflict -- an absent origin/<branch> is a halt, not a fresh cut: the 29 Nov
+		# dispatch fabricated exactly that, an unborn branch tracking the wrong repository's main, and
+		# handed it to a tick as if it were the pull request. A new issue's unit has no branch yet by
+		# definition, so the cut below stays its normal path.
+		case $unit in
+			checks_failing:* | address_review:* | conflict:* | pr:* | closing:*)
+				die "no origin/$branch on $target for unit $unit: the contract names an existing branch, and cutting a fresh one off main would hide that; see $FACTORY_LOG/worktree.log (#16)" ;;
+		esac
 		if ! git -C "$main" worktree add -b "$branch" "$path" origin/main \
 				>>"$FACTORY_LOG/worktree.log" 2>&1; then
 			die "could not create a worktree for $branch at $path; see $FACTORY_LOG/worktree.log"
 		fi
 	fi
+	# A tree cut from the per-target cache must name its TARGET, not the cache: the reuse check
+	# below reads origins, and a tree of the right commits wearing a cache origin would be refused
+	# by the very guard that makes cross-fleet slug collisions safe (#16).
+	# Gated to cache cuts (re-review): `remote set-url` inside a LINKED worktree writes the shared
+	# config, so a ROOT/HARNESS-matched cut must never run it -- it would rewrite the host
+	# checkout's own origin. The cache clone already names its target; this only re-spells it.
+	tu=''
+	case $main in
+		"$FACTORY_TREES/.target-cache"/*) tu=$target ;;
+	esac
+	[ -n "$tu" ] && { git -C "$path" remote set-url origin "$tu" 2>/dev/null || true; }
 	printf '%s\n' "$path"
 }
 
@@ -4625,6 +4756,26 @@ factory_stale_reset() {
 	factory_ledger_clear supervisor stale-reason
 }
 
+# The harness streak (#3, H-0408). The same shape as the stale pair, a different world: these
+# facts count activations that saw the HARNESS tree the installed unit execs behind and were
+# forbidden to repair it (H-0056 chose report-don't-repair for that tree). `stale-streak` counts
+# activations that failed to fix what they could have fixed -- which is why its escalation
+# sentence says "the loop is reporting, not repairing"; `harness-streak` counts activations that
+# reported a thing they may not repair, by design. One number for both saturated `STALE` the day
+# the harness/target split landed (measured live on the box that runs the timer: a streak of 27
+# arming the unrepaired sentence against a checkout at `behind=0`), which is what #3 filed.
+factory_harness_tally() { # factory_harness_tally <refusal token>
+	local n
+	n=$(( $(factory_ledger_int supervisor harness-streak) + 1 ))
+	factory_ledger_set supervisor harness-streak "$n"
+	factory_ledger_set supervisor harness-reason "$1"
+}
+
+factory_harness_reset() {
+	factory_ledger_set supervisor harness-streak 0
+	factory_ledger_clear supervisor harness-reason
+}
+
 # factory_supervisor_repair [UNIT_FILE]
 #   Prints the pass's sentences about the repair (the caller logs them; same shape as
 #   `factory_unit_lines`). Returns:
@@ -4636,7 +4787,7 @@ factory_supervisor_repair() {
 	local file=${1:-}
 	[ -n "$file" ] || file="$(factory_units_dir)/$(factory_service_unit)"
 	local installed='' rc=0 pos='' sha='' branch='' behind='' ahead='' dirty=''
-	local old8='' new8='' moved='' ffwhy=''
+	local old8='' new8='' moved='' ffwhy='' harness_n=0 hbehind=''
 	installed=$(factory_installed_tree "$file") || rc=$?
 	case "$rc" in
 	0) ;;
@@ -4666,19 +4817,77 @@ factory_supervisor_repair() {
 	# unstreaked, because #342's blind-activation contract says an unknown count is not a
 	# refusal, and the position read is the one that knows which trees those are.
 	# A pass knows its own checkout only as `$FACTORY_ROOT`; an installed tree that is not it
-	# belongs to another process, and no position it holds licenses a merge into it. Counted
-	# into the streak deliberately: passes aimed at a foreign tree are the outage #489 filed,
-	# and `--status` should say STALE about one after the same threshold it says it about any
-	# unrepaired staleness. A tree the gate refuses is only ever a tree it can prove foreign:
+	# is a tree this pass may not merge into however current it reads -- the merge it would
+	# reach is a write into code another arm of the loop, or a person, stands on. WHICH
+	# streak the refusal feeds is decided just below, two ways: a tree that is neither the
+	# target nor this harness is #489's outage and counts into `stale-streak`, so `--status`
+	# says STALE about it after the same threshold it says it about any unrepaired staleness;
+	# the harness tree the unit execs counts into its own `harness-streak` only while it is
+	# actually behind (H-0407 made this relation permanent, H-0408 gave it its own word).
+	# A tree the gate refuses is only ever a tree it can prove is not its target:
 	# unresolvable or uncountable trees are the arms above, unstreaked. An unreadable
 	# `$FACTORY_ROOT` still refuses a positionable tree -- this pass cannot prove ownership of
 	# what it cannot see, and the merge it would reach is a write.
 	root_canon=$(cd -- "${FACTORY_ROOT:-}" 2>/dev/null && pwd -P) || root_canon=''
 	inst_canon=$(cd -- "$installed" 2>/dev/null && pwd -P) || inst_canon=''
 	if [ -n "$inst_canon" ] && { [ -z "$root_canon" ] || [ "$inst_canon" != "$root_canon" ]; }; then
-		factory_stale_tally "not-this-pass installed=$installed"
+		# Which streak this refusal belongs to became a two-answer question with H-0407 (#3).
+		# Pre-split, `installed != root` could only mean a foreign tree -- the outage #489
+		# filed -- and counting it into `stale-streak` was right. Post-split, the unit execs
+		# the HARNESS and supervises another repository: `installed == FACTORY_HARNESS` and
+		# `installed != root` is the architecture, true on every activation forever. A
+		# constant may not saturate an escalation built to fire on an outage (#3 measured
+		# STALE armed against `behind=0`), and the same tree's behind-ness may not go silent
+		# either -- #342 filed exactly silence-then-STALE, and H-0056's chosen option is
+		# "report it". So the harness tree's own position decides, with the same blind arm as
+		# every other streak: current-at-trunk clears `harness-streak`, behind counts into it
+		# (and `--status` escalates it as `HARNESS-STALE`, a word that promises a pull by
+		# hand, not a repair), and a position git would not count touches nothing. A tree
+		# that is neither the target nor this harness keeps #489's contract byte-for-byte:
+		# it counts into `stale-streak`, and `--status` says STALE about it after the same
+		# threshold -- an unresolvable `$FACTORY_HARNESS` is that arm too, because a pass
+		# that cannot name its own tree cannot license clearing the streak of one it can.
+		if [ -n "${FACTORY_HARNESS:-}" ] && [ "$inst_canon" = "$(cd -- "$FACTORY_HARNESS" 2>/dev/null && pwd -P)" ]; then
+			hbehind=$(printf '%s\n' "$pos" | cut -f3)
+			if [ -n "$hbehind" ] && [ -z "${hbehind//[0-9]/}" ]; then
+				if [ "$hbehind" = "0" ]; then
+					factory_harness_reset
+					# #342's documented clearing rule is "a current tree ... clears it", and on
+					# this branch the installed tree IS the current tree -- the unit's own
+					# ExecStart target sits at the trunk. Pre-split code reached its clear;
+					# post-split the gate returns before it, so without this line the live box
+					# that armed streak 28 under the old counting (issue #3) would read STALE
+					# forever under the new one, the misarm replaced by a stuck arm.
+					factory_stale_reset
+				else
+					# The number this activation writes, read BEFORE the write: `--dry-run`
+					# writes no ledger (H-0017), so a read after `factory_harness_tally` would
+					# print one number in a rehearsal and another in the pass it rehearses.
+					harness_n=$(( $(factory_ledger_int supervisor harness-streak) + 1 ))
+					factory_harness_tally "harness-behind=$hbehind installed=$installed"
+				fi
+			fi
+		else
+			factory_stale_tally "not-this-pass installed=$installed"
+		fi
 		printf 'SUPERVISOR-FF-REFUSED not-this-pass tree=%s root=%s -- %s is not the checkout this pass supervises (%s); the unit file names a tree another process runs, and this pass will not merge into it\n' \
 			"$installed" "${root_canon:-FACTORY_ROOT-unreadable}" "$installed" "${root_canon:-unset}"
+		# H-0418: the refusal is journalled and the escalation is not, so the one thing a person
+		# owes this tree -- a pull by hand -- is written nowhere a pass writes. `factory_verdict`
+		# has said `HARNESS-STALE` since #3/H-0408, but only from `factory.sh --status`, a verb
+		# nothing in the loop or the unit calls: measured 29 Nov on the box that runs the timer,
+		# `factory/ledger/supervisor.harness-streak` read 118 then 119 -- one per activation --
+		# against `harness-behind=40`, while `grep -c HARNESS-STALE factory/log/supervisor.log`
+		# read 0 both times and the same journal carried 374 refusals, all of them this arm. What
+		# that silence costs, the same evening: parental-lockout #527 was parked by `8febcf5`,
+		# merged 21:52:43Z, and the next `checks_failing` tick at it started 108 s later off the
+		# tree this line refuses; the four dispatches before the park had spent 2942 s of ceiling on
+		# it by the journal's own stamps. So the escalated streak journals beside the refusal, in the
+		# word `--status` uses: reporting is H-0056's remedy, and a file nobody reads is not a report.
+		if [ "$harness_n" -ge "$FACTORY_STALE_ESCALATE" ]; then
+			printf 'HARNESS-STALE streak=%s/%s harness=%s is %s commit(s) behind origin/%s and this pass may not repair it (H-0056: report without repairing) -- a person owes this checkout a pull by hand under the claim protocol: git -C %s pull --ff-only; until then every tick runs the code in that tree, not the trunk\n' \
+				"$harness_n" "$FACTORY_STALE_ESCALATE" "$installed" "$hbehind" "${FACTORY_BASE:-main}" "$installed"
+		fi
 		return 0
 	fi
 
@@ -4799,14 +5008,14 @@ factory_log_journal_tail() {
 #   rc 0  the newest record in the window, three TAB-separated fields: the directory, the stamp of the
 #         line that named it (so a dead tail has a last word an operator can point at), and how the
 #         directory was obtained --
-#           how=recorded  the line named the directory itself: `LOG-AT <dir>`, or a `log=` field on a
-#                         PASS line if one is ever added to it.
-#           how=derived   an older `PASS … root=<tree>`. The generated unit writes `Environment=` lines
-#                         for PATH, the reviewer, the unit name and PWD and none for FACTORY_LOG, so for
-#                         anything the timer starts the journal is at `<root>/factory/log` -- which is
-#                         the path an operator is standing in. A hand-run shell with FACTORY_LOG
-#                         overridden is the one case the derivation can be wrong, and `how=derived` is
-#                         the line admitting it.
+#           how=recorded  the line named the directory itself: `LOG-AT <dir>`, or the `log=` field every
+#                         PASS line has carried since H-0407.
+#           how=derived   an older `PASS … root=<tree>`. Before H-0407 that WAS the code tree, and the
+#                         generated unit writes no `FACTORY_LOG` `Environment=` line, so the journal of
+#                         anything the timer started was at `<root>/factory/log` -- the path an operator
+#                         is standing in. Since the split `root=` is the TARGET, which is why the PASS
+#                         line names its own directory now: a derived answer can only come from a line
+#                         older than the pass that would have contradicted it.
 #   rc 1  the window holds no record of a directory at all.
 #   rc 2  it holds one whose directory cannot be read (`LOG-AT` with nothing after it). A record that is
 #         damaged is a different sentence from no record, and neither one is "it has not moved" (#228).
@@ -4956,7 +5165,7 @@ EOF
 	fi
 	body=$(printf 'old=%s new=%s prev-pass=%s how=%s' "$prev" "$new" "$at" "$how")
 	if [ "$how" = derived ]; then
-		extra=' The old path is derived from that pass'"'"'s own root= field, because it ran before a pass could name its journal directory; where it names the tree rather than the directory, FACTORY_LOG was overridden by hand. A path built that way is where the generated unit would have written, not where the old pass said it wrote: when the tree has no factory/log -- a fresh worktree, or one deleted since -- this same answer arrives with tail=skipped refuse=no-such-directory, and that pair is not evidence the old pass wrote nothing.'
+		extra=' The old path is derived from that pass'"'"'s own root= field, because it ran before a pass could name its journal directory; where it names the tree rather than the directory, FACTORY_LOG was overridden by hand. A PASS line has named its own directory as log= since H-0407, so a line carrying only root= predates the split, when root= was still the code tree: after it root= names the TARGET, and a path built from it is a journal that pass never wrote. A path built that way is where the generated unit would have written, not where the old pass said it wrote: when the tree has no factory/log -- a fresh worktree, or one deleted since -- this same answer arrives with tail=skipped refuse=no-such-directory, and that pair is not evidence the old pass wrote nothing.'
 	fi
 	old_file="$prev/supervisor.log"
 	# Each clause refuses a different way of being tricked into writing where nobody asked, and the order
@@ -6232,4 +6441,95 @@ factory_reap_stop_saying() { # <hold_s> <age_s>
 		printf ' (the stop-window read answered outside its own contract: %s)' "$sw"
 		;;
 	esac
+}
+
+# ----------------------------------------------------------------- the dispatch's repository (#16)
+#
+# #16 measured the whole cost of the missing question: `factory_worktree` cut and reused trees from
+# *whatever repository holds the harness* (`factory_main_checkout` -> the first row of the harness's
+# own `git worktree list`), while the queue it serves belongs to a target repository. Branch names
+# collide across the fleet on purpose — `agent/split-tool-provenance` landed in delivery-factory
+# (#17), parental-lockout (#527) and abox — so a wrong-repo tree waits at exactly the slug path the
+# next dispatch of the same name will ask for. On 29 Nov the `checks_failing:527` tick got such a
+# tree, then an `origin/main` fallback fabricated a second kind of wrong: a fresh branch tracking a
+# main that cannot contain the pull request's commits. These four helpers are the three questions
+# that were never asked: which repository is this dispatch about (target), does the tree at the path
+# belong to it (origin check), and does the repository named by the target exist here at all
+# (target checkout). H-0434.
+factory_repo_key() { # <git-url> -> host/owner/name, the comparison key between two remote URLs
+	local u=${1:-}
+	u=${u#*://}	# https:// and ssh:// forms
+	u=${u#*@}	# user carried in the URL is not identity of the repository
+	u=${u%.git}
+	u=${u%%/}
+	# scp-style `host:owner/repo` meets the colon where https put a slash; fold the first one.
+	u=${u/://}
+	printf '%s' "$u" | tr '[:upper:]' '[:lower:]'
+}
+
+factory_worktree_target() { # <explicit-url-or-empty> -> the target repository's URL, fail-closed
+	local t=$1
+	if [ -z "$t" ]; then
+		# The queue's repository is what its checkout's origin says; the harness is asked only
+		# because a single-repo host has the two as one tree, and that answer is still an origin
+		# read, never the assumption #16 retired.
+		t=$(git -C "$FACTORY_ROOT" remote get-url origin 2>/dev/null) \
+			|| t=$(git -C "$FACTORY_HARNESS" remote get-url origin 2>/dev/null) || true
+	fi
+	[ -n "$t" ] || t=$(factory_main_checkout)
+	# A box that names no repository anywhere -- the selftest's planted fixture shape -- keeps the
+	# legacy answer, because there is no target to be wrong about; the hazard #16 measured lived
+	# where an origin DID name the queue and the harness was cut from anyway.
+	[ -n "$t" ] || die "factory_worktree: no target repository to cut from -- pass the URL or point FACTORY_ROOT at a checkout of the queue's repository (#16)"
+	printf '%s\n' "$t"
+}
+
+factory_target_checkout() { # <url-or-path> -> a local checkout whose origin is that repository
+	local t=$1 key cache
+	local key_t
+	key_t=$(factory_repo_key "$t")
+	if [ "$(factory_repo_key "$(git -C "$FACTORY_ROOT" remote get-url origin 2>/dev/null || true)")" = "$key_t" ]; then
+		printf '%s\n' "$FACTORY_ROOT"
+		return 0
+	fi
+	if [ "$(factory_repo_key "$(git -C "$FACTORY_HARNESS" remote get-url origin 2>/dev/null || true)")" = "$key_t" ]; then
+		printf '%s\n' "$FACTORY_HARNESS"
+		return 0
+	fi
+	# No checkout of the target on this host: a PATH target is a checkout already -- the legacy
+	# nameless-box answer -- and takes it as given; only a URL gets the cache. Both questions sit
+	# AFTER the ROOT/HARNESS origin match, because every fixture remote in this suite is a local
+	# path: short-circuiting on `-d` first handed the bare upstream itself, where `origin/main`
+	# has no business existing (measured the whole supervisor family red, 31 legs).
+	[ -d "$t" ] && { printf '%s\n' "$t"; return 0; }
+	# Clone a per-target cache under the trees root. A
+	# fleet dispatch then cuts real commits of the right repository, or halts naming the URL --
+	# never a fabricated branch in a repository that was never the target.
+	key=$(factory_slug "$key_t" | tr '!' '-')
+	cache="$FACTORY_TREES/.target-cache/$key"
+	if [ ! -d "$cache" ]; then
+		mkdir -p -- "$FACTORY_TREES/.target-cache"
+		git clone --quiet --no-checkout "$t" "$cache" >>"$FACTORY_LOG/worktree.log" 2>&1 \
+			|| die "could not clone $t into the target cache at $cache; see $FACTORY_LOG/worktree.log"
+	else
+		git -C "$cache" fetch --quiet origin >>"$FACTORY_LOG/worktree.log" 2>&1 || true
+	fi
+	printf '%s\n' "$cache"
+}
+
+factory_worktree_origin_check() { # <path> <target-url-or-path> -> refuse a tree that is not the target's
+	local p=$1 t=$2 tree_origin="" target_url=""
+	if [ -d "$t" ]; then
+		target_url=$(git -C "$t" remote get-url origin 2>/dev/null) || true
+	else
+		target_url=$t
+	fi
+	# Nothing to compare against in a box that names no repository (the legacy fixture shape);
+	# the guard exists where a target IS named, and there it fails closed.
+	[ -n "$target_url" ] || return 0
+	if ! tree_origin=$(git -C "$p" remote get-url origin 2>/dev/null); then
+		die "$p exists but names no origin, so no dispatch can prove it belongs to $t; remove it deliberately (a directory at a branch slug is exactly the shape #16 re-handed) -- see $FACTORY_LOG/worktree.log"
+	fi
+	[ "$(factory_repo_key "$tree_origin")" = "$(factory_repo_key "$target_url")" ] \
+		|| die "refusing to reuse $p: its origin is $tree_origin and this dispatch targets $t; branch names collide across the fleet, so the name at the path is not the answer -- #16"
 }

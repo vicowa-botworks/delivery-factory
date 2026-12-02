@@ -58,10 +58,10 @@ deliberately *not* suppressed: a dry run you cannot audit afterwards is a dry ru
 | `checks_failing` | a check concluded failure | a tick |
 | `unclaimed` | open issue nothing claims -- no closing reference from an open pull request, and no claim verb in an open body. A merged body that named it and was refused rides along as a `[merged:PR#…]` marker | a tick |
 | `delivered` | an **issue**: a merged pull request claims it, it landed on `main`, the issue has said nothing since, and no earlier closure was rejected. A **branch** (#291): a merged pull request ran under that name into `main`, and the ref holds no content the trunk lacks. Either way the row names the pull request, **the branch that carried it**, the instant and the words | nothing: the supervisor logs it, and closes nothing |
-| `parked` | an **issue** carrying the escalation label -- the name comes from `FACTORY_ESCALATION_LABEL` (`factory/common.sh`) and is read through `factory/escalation-label.sh`, never spelled here; it **must be a label this repository carries**, because a name it does not have parks nothing (#311, settled 18 Nov as H-0250 after six days of a default that could never fire). It is the marker a unit applies when it reaches one of the four decisions that are not its to make (#313). `delivered` outranks it: a fix verifiably on the trunk is a delivery, not a wait | nothing: the supervisor logs the row and dispatches no tick |
+| `parked` | an **issue or pull request** carrying the escalation label -- the name comes from `FACTORY_ESCALATION_LABEL` (`factory/common.sh`) and is read through `factory/escalation-label.sh`, never spelled here; it **must be a label this repository carries**, because a name it does not have parks nothing (#311, settled 18 Nov as H-0250 after six days of a default that could never fire). It is the marker a unit applies when it reaches one of the four decisions that are not its to make (#313). `delivered` outranks it: a fix verifiably on the trunk is a delivery, not a wait | nothing: the supervisor logs the row and dispatches no tick |
 | `branch_without_pr` | **content** ahead of `main` -- at least one file the trunk lacks, measured from the merge base -- and no open pull request | a tick, to adopt or refuse the stranded work |
 | `mergeability_pending` | `mergeable` answered neither `MERGEABLE` nor `CONFLICTING` -- GitHub's `UNKNOWN` means *not computed yet*, which is a fact about the read and not about the branch, and the detail says so on purpose | nothing, and above all no notice: a notice names who is blocked, and here nobody is |
-| `awaiting_review`, `awaiting_merge`, `checks_pending`, `draft` | a wait, not a failure: a verdict still stands, or somebody already holds the request | nothing, except the throttle and the daily notice |
+| `awaiting_review`, `awaiting_merge`, `checks_pending`, `draft` | a wait, not a failure: a verdict still stands, or somebody already holds the request | nothing, except the throttle and the daily notice — except an `awaiting_merge` whose checks are only *pending* on a repository with auto-merge enabled: the queue enqueues the merge with GitHub once (`AUTO-ENQUEUED`) and collects it when it lands (`AUTO-MERGED`), instead of re-reading forever |
 
 `mergeability_pending` is the quiet wait (#430), and it exists because the harness's one human-facing
 sentence once lied about a person over it. GitHub computes mergeability asynchronously: after a head
@@ -113,6 +113,25 @@ since the previous day because the terminal write is the first thing a truncated
 class is read exactly the way `delivered` is: `triage.sh` asks for `labels(first:10)` in the issue query
 it was already making, and emits the row in the place `unclaimed` would have taken, which is why a real
 delivery still wins the row.
+
+The same marker on a **pull request** has been read since 29 Nov (H-0417), because that is where a unit
+with an open pull request actually leaves it. `gh pr list` did not fetch the label names at all, so
+parental-lockout #527 was marked, receipted and re-dispatched anyway: the marker went on at 20:24:08Z
+and `factory/log/supervisor.log` carries `NEXT checks_failing 527 age=1200s` at 20:37:31Z -- a second
+tick at the red `verify` whose entire cause the escalation *is* (the step fetches a tz database Ubuntu
+has removed from every mirror, 404 on both halves at both pool hosts), where re-cutting the branch
+could only re-measure what was already on the artifact. Two bounds keep that park from freezing a
+queue nobody meant to stop: only the red-check row is downgraded, because a conflict stays resolvable
+whatever a pending decision says and the review arms are a reviewer speaking, and a change request
+newer than the head commit keeps its dispatch even under red checks. What the marker does not hold is
+the merge -- `merge_now` and `awaiting_merge` are reached past it, and merging is the supervisor's own
+guarded read, re-taken in the same breath as the four fields it needs, so a label somebody forgot to
+clear cannot keep reviewed work out of the trunk. The read fails toward the tick as well: `gh` refuses
+an unknown `--json` field outright and ends the pass, so the only shapes a pass can carry are names and
+`[]`, and `[]` -- the answer for a queue where nobody has escalated anything -- reads as no marker and
+parks nothing, exactly as an unmarked issue does. Releasing a pull request is the same verb that works on
+#527 -- `gh issue edit <N> --remove-label <the name the row printed>`, because `gh pr edit` exits 1 on
+this account's retired `projectCards` field and writes nothing (H-0010).
 
 Two things about that read are said on stderr rather than left implicit. The configured name has to be a
 label the repository actually carries, so a pass that parks nothing says so in words, naming the name it
@@ -724,6 +743,32 @@ unserved, and that is the tick's own half of this: `SKILL.md` Step 5 makes a tic
 back *after* its push and write the dismissal into the pull-request body, so whoever is reading the
 pull request learns in one line what the queue will not say for another ten minutes.
 
+### The same ask over the harness repository
+
+Since H-0407 the unit can exec the harness while supervising another repository, and that split left
+the poke blind in exactly one direction: `factory_request_review` posts to
+`repos/$FACTORY_OWNER/$FACTORY_NAME`, which is the **target's** repository, while the harness's own
+pull requests — the only place the harness's code is delivered — sat in a queue nobody swept. #1
+merged only because a person read it by hand. The rule in `AGENTS.md` says the supervisor's poke owns
+the ask; on the harness repository that sentence was false, and a false promise in the prose is worse
+than an absent one (#3 half 2).
+
+Each pass therefore ends with `factory_harness_review_sweep`: it reads the harness repository's open
+pull requests, and for every one whose `/requested_reviewers` has neither `users` nor `teams` it asks
+the same `factory_review_target` the target queue asks, through the same REST endpoint, with the same
+throttle. Its state lives in its own ledger namespace (`harness-pr:<n>`) because two repositories may
+share a pull number. Every path journals — `HARNESS-POKED`, `HARNESS-POKE-ALREADY`,
+`HARNESS-POKE-FAILED`, and a `HARNESS-POKE-SWEEP` summary line naming the repository and the counts,
+`open=0` included, because a sweep that quietly stopped running is the silence this sweep exists to
+end. `FACTORY_HARNESS_POKE=0` turns it off and journals `HARNESS-POKE-OFF` every pass; with no
+split the sweep is silent — first when harness and root are the SAME directory (the pre-H-0407
+shape, which every fixture pass runs), then when both trees are clones of one repository —
+because the pass already worked that queue arm by arm.
+
+What the sweep deliberately is **not**: it never ticks, dispatches, or merges against the harness.
+Full queue integration would let the supervisor ship the code that ships it, unattended — that is a
+governance decision, recorded as the losing option in H-0409, and merging stays a human act here.
+
 ### The ask, and what happens when there is not one
 
 `address_review` used to be decided from three fields -- reviewer, state, timestamp -- and the body was
@@ -819,6 +864,31 @@ reads `parked`, the class that starts no tick -- and a leg in `factory/selftest.
 classifier label line that can name any other class (H-0140): stop, and nothing else.
 
 ## Installing it
+
+Agents and automation start from `factory/install.sh`, the front door over `install-timer.sh`:
+`--target` and the reviewer knobs as flags, every machine check run **before** any write, a
+one-line `--json` verdict on stdout (prose goes to stderr), exit codes an automation can branch
+on (`0` done, `1` a named check failed and the envelope names it, `2` bad arguments, `3` this
+machine cannot host the harness), a `--dry-run` that answers the same questions writing nothing,
+and a `--verify` that reads an existing install back from systemd and the files rather than
+believing an installer's last line. It adds checks and a verdict and **no policy**:
+`install-timer.sh` remains the only writer of unit files, and every front-door run journals
+`INSTALL-true` / `INSTALL-false` with its refusals. A person following this page by hand may run
+either door -- the front door's checks are the same refusals `install-timer.sh` will make, read
+out before the sequence instead of at its end.
+
+The envelope is a contract because an agent branches on it instead of reading it, so each key answers
+exactly one question. `.ok` is this action's verdict, `.reason` the sentence explaining it, and
+`.checks` holds only the probes this tool ran itself, keyed by probe name, each `pass`, `fail` or
+`warn`. Nothing in that column is the machine's own state. `--verify` asks the supervisor, and its
+first line arrives as a top-level `.status` string -- a field, not a check, because it is not ours to
+grade -- while the probe `status-reads` answers only whether that line parsed. Before this commit the
+probe was named `verdict`, and that is how an empty machine read healthy: on a name no unit and no
+file holds, the shipped envelope carried `verdict:pass` inside `unit-files:fail`,
+`timer-enabled:fail`, `exec-path:fail` and `target-pinned:fail` (`install.sh --verify --name
+ghost-factory-unit --json` measures it, `ok:false`, rc 1). Both halves of #4's fix are structural: the
+key no longer claims to be a verdict, and `--verify` reads `--status` in the same call, so two answers
+about one machine can no longer be produced by two calls that disagree.
 
 Generate the units; do not copy them out of a README. `factory/install-timer.sh` asks the machine
 where `gh` and `opencode` actually live, derives the unit's `TimeoutStartSec` from `FACTORY_BUDGET`,
@@ -1172,9 +1242,17 @@ and `ahead = 0`. Every refusal is a named condition, printed and never acted on:
   position arms read it honestly while the merge wrote a tree no reader of this log was
   watching). The refusal sits after the position read -- a tree git cannot count stays the
   unstreaked `SUPERVISOR-UNKNOWN` it was, because #342's contract says an unknown count is not
-  a refusal -- and an uncountable tree reaches no merge either way. It counts into the streak
-  like any unrepaired staleness, because passes aimed at a
-  foreign tree are an outage in the same shape.
+  a refusal -- and an uncountable tree reaches no merge either way. Which streak the refusal
+  feeds is a two-answer question since the harness/target split (H-0407, #3): a tree that is
+  neither the target nor this harness is the foreign-tree outage #489 filed and counts into
+  `supervisor.stale-streak` like any unrepaired staleness; the harness tree the unit execs is
+  the split's permanent non-target, H-0056 forbids this pass to repair it, so its behind-ness
+  counts into `supervisor.harness-streak` instead -- and at `behind=0` it clears that streak
+  and arms nothing, because an architectural constant may not saturate an escalation built to
+  fire on an outage. At `behind=0` it also clears `supervisor.stale-streak`: that is #342's own
+  clearing rule, "a current tree ... clears it", applied to the tree the unit actually execs --
+  without it the streak the old counting armed on the live box (28 at the time of the fix)
+  would sit armed under the new code forever, a stuck arm replacing the misarm.
 - The streak and the escalation: an activation that reported staleness and did not repair it appends
   its condition to a ledger line (`supervisor.stale-streak`); a current tree or a completed repair
   clears it. `factory.sh --status` then prints a fifth verdict word, `STALE`, once the streak reaches
@@ -1182,6 +1260,14 @@ and `ahead = 0`. Every refusal is a named condition, printed and never acted on:
   is still asked first -- every repair sentence is written into `supervisor.log`, so a loop printing
   them is never stalled, and a loop gone silent has a newer fault than staleness. `STALE` replaces
   `WORKING`/`IDLE`, the two words behind which this outage sat for 92 activations.
+- The harness streak and its own word (#3, H-0408): the parallel ledger line
+  `supervisor.harness-streak` counts activations that found the harness tree the unit execs behind
+  `origin/<trunk>` when H-0056 forbids the pass to repair it, and a harness tree at the trunk clears
+  it. At the same `FACTORY_STALE_ESCALATE` threshold `--status` prints the sixth verdict word,
+  `HARNESS-STALE`, whose sentence names the repair it cannot do: pull the harness checkout by hand
+  under the claim protocol. Two words because two promises -- `STALE` says the loop is not fixing
+  what it could fix; `HARNESS-STALE` says a person must pull a tree the loop may not touch. Where
+  both streaks are armed, `STALE` is printed: the repairable failure is the actionable one.
 
 `--dry-run` prints `DRY-RUN  git -C <tree> merge --ff-only origin/<trunk>` and touches nothing --
 including the streak, because a dry run writes no ledger (H-0017). The exit `9` joins `8` in the
@@ -1193,13 +1279,17 @@ The count is every commit reachable from `origin/main` that the tree lacks, whic
 is parked three merge commits back on a history of merges and says 33, because 33 merged commits are
 what it is missing. `git log --oneline HEAD..origin/main` is the list it counts.
 
-Two trees can be "the code under test" and they are different directories, which is why the branch is
-never asked of a global: `$FACTORY_HARNESS` is where the running script was read from -- what `--status`
-and the pass report, because it is what is actually executing -- and `$FACTORY_ROOT` is what `@REPO@`
-becomes, so `--install` judges that one, because it is the tree this install would arm. They are equal
-only while the harness lives in the primary checkout, which is the arrangement `H-0009` rejects. What the
-loop runs *today* is neither of those globals: it is the `ExecStart=` of the unit already installed, and
-since #260 that is read (`factory_installed_tree`, `factory/common.sh`) instead of inferred.
+Two trees can be "the code under test" and they are different directories, which is why the branch
+is never asked of a global: `$FACTORY_HARNESS` is where the running script was read from -- what
+`--status` and the pass report read, because it is what is actually executing -- and `$FACTORY_ROOT`
+is what `@REPO@` becomes, the TARGET the work is delivered against. Since H-0407 `--install` judges
+the HARNESS instead, because `@HARNESS@` is what `ExecStart=` runs: a stale harness refuses however
+current its target, and a stale target does not. They are equal only where somebody said so -- the
+default resolves the target outside the harness and a silent self-target exits 2 -- and the state
+box (`FACTORY_LOG`, `FACTORY_LEDGER`, `FACTORY_RUN`, `FACTORY_HALT`) sits beside the harness, while
+`FACTORY_TREES` follows the target. What the loop runs *today* is neither of those globals: it is
+the `ExecStart=` of the unit already installed, and since #260 that is read
+(`factory_installed_tree`, `factory/common.sh`) instead of inferred.
 
 This is what a reinstall of that tree now prints, verbatim:
 
@@ -1396,10 +1486,12 @@ filed this requirement pastes a `PASS` block into its own body, and a substring 
 a quote.
 
 `how=` says whether the old directory was recorded or inferred: `recorded` from a previous `LOG-AT`,
-`derived` from an older `PASS … root=<tree>` plus the `/factory/log` suffix, which is the path the
-generated unit implies because it sets no `FACTORY_LOG`. Recorded wins regardless of line order, and that
-is not a preference: a pass writes `LOG-AT` and then its own `PASS` a few hundred milliseconds later, so a
-newest-line-wins rule answers `derived` on every pass and the fact never reaches the log.
+or from the `log=` field every `PASS` line has carried since H-0407; `derived` from an older `PASS …
+root=<tree>` plus the `/factory/log` suffix, the path the generated unit implied while `root=` was
+still the code tree, since it sets no `FACTORY_LOG`. Recorded wins regardless of line order, and
+that is not a preference: a pass writes `LOG-AT` and then its own `PASS` a few hundred milliseconds
+later, so a newest-line-wins rule answers `derived` on every pass and the fact never reaches the
+log.
 
 `tail=` is about the copy, the only write here outside stdout. It is refused unless the old directory is a
 real directory, writable, and not a link, and the file in it is absent or a real regular file -- with each
@@ -1430,13 +1522,17 @@ The clauses, in the order they are judged: `old-directory-is-a-symlink`, `no-suc
 path and this pass will not write through or into it. `tail=failed` is the sixth state and carries no
 `refuse=`, because there the append *was* attempted and the file itself refused it.
 
-One `refuse=` arrives with advice attached, because on a live machine it is the common case rather than an
-edge. `how=derived` means no old pass ever named its directory, so the path was built from that pass's
-`root=` plus `/factory/log` -- the path the generated unit implies, since it sets no `FACTORY_LOG`. Whether
-that path holds a journal depends on the tree, and both answers were measured here on 12 Nov: a record whose
-`root=` is the main checkout resolves to a real journal and copies into it (`tail=ok`), while a record whose
-`root=` is a worktree with no `factory/log` -- a fresh one, or one of the trees deleted inside the hour on
-10 Nov -- answers `tail=skipped refuse=no-such-directory`:
+One `refuse=` arrives with advice attached, because on a live machine it is the common case rather
+than an edge. `how=derived` means no old pass ever named its directory, so the path was built from
+that pass's `root=` plus `/factory/log` -- the path the generated unit implied while `root=` was
+still the code tree, since it sets no `FACTORY_LOG`. Since H-0407 a `PASS` line names its own
+directory as `log=`, so `how=derived` can only be reached from a pass older than the split, when
+`root=` was still the code tree; after it `root=` is the TARGET, and `<target>/factory/log` is a
+directory the old pass never wrote. Whether that path holds a journal depends on the tree, and both
+answers were measured here on 12 Nov: a record whose `root=` is the main checkout resolves to a real
+journal and copies into it (`tail=ok`), while a record whose `root=` is a worktree with no
+`factory/log` -- a fresh one, or one of the trees deleted inside the hour on 10 Nov -- answers
+`tail=skipped refuse=no-such-directory`:
 
 ```
 2026-11-12T20:04:11Z LOG-MOVED old=/home/rodney/prj/wt/issue-260/factory/log new=/tmp/opencode/linectl2/newlog prev-pass=2026-11-10T10:17:19Z how=derived tail=skipped refuse=no-such-directory -- the journal lives inside the tree the loop runs from, so this pass writes where the pass before it did not; whichever of the two files this line is in, the OTHER one is the tail an operator may still be reading, and its last line is the last thing this loop ever said there. The old path is derived from that pass's own root= field, because it ran before a pass could name its journal directory; where it names the tree rather than the directory, FACTORY_LOG was overridden by hand. That is also why this answer often arrives with tail=skipped refuse=no-such-directory: a path built from root= points at no journal at all unless the old pass overrode FACTORY_LOG, and it says nothing about where that pass really wrote. The journal that went quiet is /home/rodney/prj/wt/issue-260/factory/log/supervisor.log. The tail= field is about the copy of this line written into it: ok wrote it, failed the append itself was refused, skipped nothing was opened -- and skipped carries refuse= naming the clause that refused, because five clauses answer skipped and they are not one fact: old-directory-is-a-symlink, old-directory-not-writable, old-journal-is-a-symlink and old-journal-not-a-regular-file each name something sitting at the old path this pass will not write through or into, and only no-such-directory says there is nothing there to tail. The clauses in the order they are judged: old-directory-is-a-symlink, no-such-directory, old-directory-not-writable, old-journal-is-a-symlink, old-journal-not-a-regular-file (#260)
@@ -1444,8 +1540,8 @@ that path holds a journal depends on the tree, and both answers were measured he
 
 Neither answer says where the old pass actually wrote, and that is what the sentence on the line now says
 out loud: the derived path is where the unit would have put it, not where the pass said it put it. The only
-record of the latter is a `LOG-AT` written by a pass of this build or newer, which the next pass reads and
-reports as `how=recorded`.
+record of the latter is a `LOG-AT`, or the `log=` on a `PASS` line since H-0407, written by a pass of this
+build or newer, which the next pass reads and reports as `how=recorded`.
 
 A refusal to answer is said rather than left as silence, so that the absence of `LOG-MOVED` is never
 evidence nothing moved:
@@ -1931,7 +2027,7 @@ happen. `H-0195` carries the option set, including the two refused for measureme
 claim time (a claim cannot know the unit will decide) and a gate-level duplicate refusal (it arrives at
 merge, on the wrong branch's bytes, saying `duplicate` where the question is `whose`).
 
-## The decision log is migrating to one file per entry (#429)
+## The decision log is migrating to one file per entry (#429) -- completed 29 Nov at `6b249fb`; see "The split is done" at the end of this file
 
 `H-0263` lands phase 1: `scripts/check-decisions.py` now reads a union of four sources -- the two
 monoliths, then `DECISIONS/*.md`, then `factory/DECISIONS/*.md` -- and the two directories are optional,
@@ -1944,14 +2040,14 @@ rule that makes the split safe to move in batches. And a `*.md` filed *below* an
 refused by its path, because no id names a path segment and a file the reader skipped is an entry no
 rule ever ran over.
 
-Both forms stay valid until phase 3 completes, so **do not convert an entry by hand**: the allocator
-(`factory/next-decision-id.sh`) and every writer still append to a monolith, which makes a hand-filed
-entry a file nothing will produce again. What phase 1 does not do: emit files (that is phase 2), move
-the 318 entries that exist today, or retire either monolith -- deleting one is a class reserved to a
-human. The reading order is the monoliths first, then filed entries in filename order, and id
-monotonicity stays the allocator's job: the positional sequence rule is left inside a file, because a
-directory read in sorted order has no order a merge honours -- measured on a fixture where a back-filled
-lower id sits in the directory and the union reads clean at `4 entries across 4 log(s)`.
+Both forms stayed valid until phase 3 completed on 29 Nov at `6b249fb`: `scripts/split-decisions.py`
+(#488, `H-0383`) filed every entry out in fourteen batches and `H-0412` taught the gate that a
+preamble-only monolith is a completed log; both monoliths now rest as preambles, 393 entries read as
+393 logs. Of what phase 1 did not do -- emit files, move the 318 entries, retire either monolith --
+only the last remains, because deleting a monolith file is a class reserved to a human. The reading
+order is the monoliths first, then filed entries in filename order, and id monotonicity stays the
+allocator's job: the positional sequence rule is left inside a file, because a directory read in
+sorted order has no order a merge honours.
 
 ## Configuration
 
@@ -1975,8 +2071,10 @@ answering in a shell that has never sourced the harness.
 | `FACTORY_HALT_RELEASES` | `2` | how many times one unit's machine-written halt may remove itself when the tree it names is provably past its cause (#341); see the section under "Stopping it" |
 | `FACTORY_STREAK_HALT` | `0` | whether one unit's second preserved accident halts the whole repository as well as costing that unit its turn (#341 demand 3). `0` is the shipped scope: the unit loses its pass and every other unit is ticked. `1` is the pre-#341 escalation, kept reachable because it is the shape the halt re-probe is written against and because an operator may decide one unit's repeats are worth stopping the queue for |
 | `FACTORY_REVIEW_POKES` | `1800` | the review-poke floor, seconds |
+| `FACTORY_HARNESS_POKE` | `1` | `1` sweeps the harness repository's open pulls for the reviewer ask each pass (`HARNESS-POKE-SWEEP`); `0` refuses and journals `HARNESS-POKE-OFF` |
+| `FACTORY_AUTO_ENQUEUE` | `1` | `1` may hand an approved pull whose checks are pending to GitHub's auto-merge, when the repository enables it (`AUTO-ENQUEUED`, collected as `AUTO-MERGED`); `0` journals `AUTO-ENQUEUE-OFF` on every row it declines and the plain wait stands (H-0411) |
 | `FACTORY_ESCALATE_AFTER` | `86400` | how long in a non-progress state before one comment |
-| `FACTORY_STALE_ESCALATE` | `3` | how many consecutive activations may report the installed tree behind and not repair it before `--status`'s verdict reads `STALE` (#342). Three: enough to ride out one pass whose refusal cause clears, short enough that nobody reads 92 journal lines to call the outage a defect |
+| `FACTORY_STALE_ESCALATE` | `3` | how many consecutive activations may report the installed tree behind and not repair it before `--status`'s verdict reads `STALE`, or report the harness tree behind where H-0056 forbids the repair before it reads `HARNESS-STALE` (#342, #3). Three: enough to ride out one pass whose refusal cause clears, short enough that nobody reads 92 journal lines to call the outage a defect |
 | `FACTORY_REAP_NOTICE_SECS` | `5` | the teardown that counts as held: past this, `REAP-CLEAN` becomes `REAP-HELD how=unexplained` unless systemd named a cause. The `stop=` subject on that row is a separate read with its own two knobs, both in `factory/common.sh`: `FACTORY_STOP_WINDOW_GRACE` (`5`) how far outside the hold a sample may fall and still be this stop's, and `FACTORY_STOP_WINDOW_MAX` (`8`) how many processes one row names before `,+K` (#477) |
 | `FACTORY_REAP_TAIL` | `400` | how many of the unit's journal lines the reaping read is allowed to look at -- a bound on the read, never the measurement |
 | `FACTORY_LOG_TAIL` | `400` | how many of the unit's journal lines the read of the journal's own location looks back for the last line that named a directory (#260); a line-count window, so a pass that outwrites it is told `LOG-MOVED-UNKNOWN rc=2`, never "it has not moved" |
@@ -3211,3 +3309,91 @@ one before any probe code runs, it refuses a cgroup that is not the named unit's
 had to create, it sweeps records older than a day on its way in, and its `t=` stamp pins the exponent --
 `date +%s%N` prints 19 digits here, and the first handler that ran wrote 1970. Polarities are in
 `factory/selftest.d/477-stop-window.sh`; the decision is `H-0380`.
+
+## The split is done: every decision is one file (#488; `H-0383`, `H-0412`)
+
+Phase 3 ran on 2026-11-29 and merged as `6b249fb` (PR #9). `scripts/split-decisions.py`, ported from
+the parent repository at `7031e19` and committed here so the split is replayable, moved every entry
+out of both monoliths in fourteen batches of up to 40: eight batches over `factory/DECISIONS.md`
+(H-0001 through H-0370, 19,253 lines down to a 45-line preamble), one over the root `DECISIONS.md`
+(D-0001 down to an 8-line preamble), and the allocator's EMITS lines carrying every writer to the
+file layout since #456. Each batch re-aimed every `path:line` citation its own moves broke, in the
+same commit, and the pointer gate read green between all fourteen; `make verify` after the last batch
+was `1097 passed, 12 failed` with the twelve identical to the pristine-`main` baseline this sandbox
+produces before any of this work (systemd generator, h5 installer, cgroup fence legs -- #76). The
+finished shape itself needed one rule: a zero-entry monolith used to fail the gate, which made the
+migration unfinishable, so `completed_log` accepts a monolith holding no heading-shaped id only when
+its whole id range lives as filed files (`H-0412`, legs in `factory/selftest.d/007-completed-log.sh`).
+What remains is the human class: deleting the two preamble files (#429 phase 1 reserves it), and the
+parent-extraction pointer damage named in the PR body -- coordinates and D-ids aimed at rows of the
+parent's root log that the extraction restarted, repairable only against `parental-lockout` history.
+
+Executed: on 29 Nov the human asked for the deletion, and `H-0414` carried it. `DECISIONS.md` and
+`factory/DECISIONS.md` are out of the tree; the gate now reads an absent monolith path as a retired
+log — the skip lives in the default union only and only while entries live as filed files, and an
+uncorroborated absence or an explicit `--log` of a gone name stays unreadable by design, sentences
+the pre-existing `decisions_absent_dir_is_no_error` leg and leg (c) of
+`factory/selftest.d/008-retired-monolith.sh` pin from either side. The
+reading order, `completed_log` for preambles that do still exist, and every citation into an entry
+file are untouched; what remains of the follow-up list is the parent-extraction pointer damage.
+
+## The carried product log: the other half of #12 (`H-0415`)
+
+The extraction of this harness left the product decision log in
+`vicowa-botworks/parental-lockout`, and eleven months of harness entries kept citing it.
+`scripts/extract-carried-decisions.py` carried all 79 entries whole into `DECISIONS/` --
+whole because the cited 33 cite their siblings, and a partial carry moves the hole instead of
+closing it. Published bytes are untouched in the two ways that matter: every `Checkpoint:`
+keeps its parent sha and passes existence through `parent_lineage` reading
+`scripts/extraction-commit-map`, and every coordinate pins as `2adea1ba:path:line`, the
+revision-qualified form the gate neither opens against HEAD nor counts in `POINTER_DEBT`.
+Two old harness rows named pre-renumbering `D-` ids that would have silently bound to product
+entries and were corrected with dated notes (`H-0116`, `H-0058`); older rows still read as
+written, so a pre-6-Nov `D-` id inside a harness entry may mean its `H-` twin -- `H-0021`
+records the renumbering. The dangling-id census fell 66 to 33, and the 33 that remain are
+fixture names, dropped-wip ghosts and journalled allocator yields: ids whose citing sentence
+is itself the explanation, which is the class #393 designed report-only and #12 keeps that way.
+
+## The dispatch cuts trees of its own repository (#16; `H-0434`)
+
+A branch name is not an address. The fleet shares `$FACTORY_TREES` and collides names on purpose —
+`agent/split-tool-provenance` existed in three repositories the same week — so `factory_worktree`
+now asks the three questions #16 measured unanswered: it resolves the branch against the dispatch's
+TARGET repository (an explicit URL, or the origin of the checkout the queue runs on, or a
+per-target clone under `$FACTORY_TREES/.target-cache`), it refuses the `origin/main` fallback for a
+unit whose contract is an existing pull request (`checks_failing`, `address_review`, `conflict` —
+absent-where-it-must-exist is a halt, and the 29 Nov fabrication is the sentence it replaces), and
+it will not hand out a directory already at the slug path until `git remote get-url origin` names
+the target. A box that names no repository anywhere — the selftest's planted shape — keeps the
+legacy answer; `factory/selftest.d/016-worktree-target.sh` pins all six polarities, controls
+included.
+## The lint step has a memory shape now (30 Nov; `H-0435`)
+
+`check-shell` ran shellcheck over every tracked script in one process until that process was
+OOM-killed on trunk itself (`Error 137`): one file, `factory/selftest.sh`, peaks at 4.85 GB of RSS
+by itself and the box had 4.79 GB of headroom and no swap. The step now batches (a call per
+`SHELLCHECK_BATCH` small files, a solo call per file at or over `SHELLCHECK_BIG_BYTES`, rc
+accumulated), the box carries a 6 GB swapfile, and `factory/selftest.sh` disables SC2329 file-wide
+because every one of its findings was an indirectly-dispatched stub the check cannot see. What the
+step prints is what it ran: the count line names both bounds. `factory/selftest.d/
+022-check-shell-batches.sh` pins coverage, rc propagation, the clean pass, and the knob refusal.
+
+## The hand-off is one file per wave now (2 Dec; `H-0445`)
+
+`NEXT.md` is an index and nobody rewrites it: the live hand-off is the newest file under `NEXT/`, one
+per wave, named for the wave's branch. The rule #337 wrote — carry what is still true in your own
+words, correct expired truth, never silently drop a hand-off — survives intact; what changed is the
+write surface, so two open waves touch distinct paths and stop colliding, the same arithmetic #428
+applied to this suite's own append tail and #383/#429 applied to the decision log. Expired truth in an
+older page is corrected by the newer page or a dated note, never by editing the frozen one. The layout
+is pinned by `factory/selftest.d/023-next-per-wave.sh`; #67 priced the old shape at three hand-resolved
+merge conflicts in two days, one branch twice.
+
+## 2 Dec 2026 — the merge rule moved from the merger to the moment (H-0447)
+
+An approved, mergeable pull request is merged by whoever holds it, after re-reading through the API
+at that moment that it *still* reads approved, mergeable, clean and green; `AGENTS.md` names the
+retired sentence "Do not merge a pull request by hand" on the very line that used to command it.
+The priced incident is #71: approved 17:52Z, withheld under the old clause, merged 19:43:55Z the
+moment the broker gained its `pr-merge` verb — the re-read, not the holder, was always the guarantee,
+and GitHub remains the final refusal (the verb exposes no `--admin`).

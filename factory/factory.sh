@@ -23,8 +23,11 @@
 #   branch_without_pr  assess stranded work    one tick
 #   review_unreadable  say the ask is missing  bash, throttled: no tick, ever (#242)
 #   delivered          report the issue        bash: one journal line, nothing closed (#235)
-#   parked             report the issue        bash: one journal line, nothing dispatched -- the
-#                                              unit that got here parked its own ticket (#313)
+#   parked             report the issue or pull request  bash: one journal line, nothing dispatched --
+#                                              the unit that got here parked its own ticket (#313),
+#                                              and since H-0417 a pull request carrying the same
+#                                              marker with red checks parks its row too, with its
+#                                              merge decision untouched
 #
 # Exit codes, because a timer must be able to tell these apart:
 #   0  the pass is over and nothing failed
@@ -54,7 +57,7 @@ usage: factory.sh [--dry-run] [--max-ticks N] [--budget SECS] [--once] [--status
 --max-ticks N model ticks this pass may start (default FACTORY_MAX_TICKS=3).
 --budget S    stop opening new ticks after S seconds (default FACTORY_BUDGET=5400).
 --once        at most one tick; the same as --max-ticks 1.
---status      print one verdict -- WORKING, IDLE, HALTED, STALE or STALLED -- then the halt state and
+--status      print one verdict -- WORKING, IDLE, HALTED, STALE, HARNESS-STALE or STALLED -- then the halt state and
               the ledger, and exit without reading GitHub. The verdict is local state only: the halt of
               9 Nov was exactly the moment a read of GitHub was not the useful one.
 
@@ -131,7 +134,10 @@ EOF
 			printf '\n'
 			;;
 		esac
-		printf 'repo:    %s\n' "$(git -C "$FACTORY_ROOT" remote get-url origin 2>/dev/null)"
+		# `target:`, not `repo:`: since H-0407 the journal's `repo=` names the HARNESS checkout, and
+		# this line reads the origin of the watched tree. One word for two trees is exactly the
+		# confusion `--status` is the command you reach for during.
+		printf 'target:  %s\n' "$(git -C "$FACTORY_ROOT" remote get-url origin 2>/dev/null)"
 		# Which checkout the timer is armed to exec (#260). `code:` above answers for the tree you are
 		# standing in, and that is a different question: the incident this line is the answer to was a
 		# unit installed from one checkout while the guard reported on another, and the person holding
@@ -494,6 +500,116 @@ factory_request_review() {
 	return 1
 }
 
+# The same ask for the HARNESS repository, which is where the harness's own code ships.
+#
+# Why this exists (#3 half 2): `AGENTS.md` makes the reviewer request the supervisor's component --
+# "the component that does it is the supervisor's poke, not whoever opened the pull request" -- and
+# `factory_request_review` can only ever address `$FACTORY_OWNER/$FACTORY_NAME`, which since H-0407
+# is the TARGET's repository. A pull request opened against the harness was therefore invisible to
+# the one component the rule says owns the ask: #1 merged only because a person read it by hand.
+# The rule reading true on one repository and false on the other is what the issue named the worse
+# combination: the prose tells every opener that someone else asks.
+#
+# Scope, chosen in H-0409 over full queue integration: this sweeps ASKS only. It never ticks, never
+# dispatches, never merges against the harness. An unattended loop shipping the code that ships it
+# is a governance decision, not a queue convenience, and it stays open for whoever owns that call.
+#
+# Silence is the failure mode this function exists to end, so every path journals: a sweep of an
+# empty queue says `open=0`, a disabled sweep says which knob turned it off, and an unreadable
+# origin says which tree. The one exception is `hrepo == FACTORY_REPO` -- no split, the harness
+# queue IS the queue the pass just worked -- where a line every pass would be the journal noise
+# that hides the lines that matter.
+#
+# The per-pull throttle lives in its own ledger namespace (`harness-pr:`): `pr:5` is already a unit
+# of the target queue, two repositories may share a number, and a stamp from one queue must not
+# throttle the other's ask.
+factory_harness_review_sweep() { # -> 0 every ask landed (or there was nothing to ask) | 1 an ask failed
+	local hrepo target who arg label n held last age opens=""
+	local asked=0 held_n=0 throttled=0 failed=0
+	if [ "$FACTORY_HARNESS_POKE" != "1" ]; then
+		log_event "HARNESS-POKE-OFF the harness queue was not swept: FACTORY_HARNESS_POKE=$FACTORY_HARNESS_POKE"
+		return 0
+	fi
+	target=$(factory_review_target)
+	if [ -z "$target" ]; then
+		log_event "HARNESS-POKE-NONE nobody is configured to be asked -- set FACTORY_REVIEWER_TEAM=<team slug> or FACTORY_REVIEWER=<login>"
+		return 1
+	fi
+	who=${target#*:}
+	case "$target" in
+	team:*) arg="team_reviewers[]=$who" label="team $who" ;;
+	user:*) arg="reviewers[]=$who" label="$who" ;;
+	esac
+	# No split, first arm: the pass supervises the SAME CHECKOUT it execs. This is the pre-H-0407
+	# shape, and it is what every fixture pass in `selftest.sh` runs -- their harness origin is a
+	# temp path whose slug matches nothing, so without this arm the sweep reads their strict `gh`
+	# shim, takes the refusal it is designed to give (exit 9, measured: 18 proc legs reddened on
+	# the first run of this function), and raises `rc=4` over a queue that is not a second queue.
+	# Directory identity is the split's own signal; the slug comparison below is its afterimage on
+	# the remote, which still earns its place for two clones of one repository.
+	if [ -n "$FACTORY_HARNESS" ] && [ -n "$FACTORY_ROOT" ] &&
+		[ "$(readlink -f -- "$FACTORY_HARNESS" 2>/dev/null)" = "$(readlink -f -- "$FACTORY_ROOT" 2>/dev/null)" ]; then
+		return 0
+	fi
+	hrepo=$(factory_harness_repo)
+	if [ -z "$hrepo" ]; then
+		log_event "HARNESS-POKE-UNKNOWN the harness tree $FACTORY_HARNESS has no readable origin, so its queue cannot be swept"
+		return 1
+	fi
+	if [ "$hrepo" = "$FACTORY_REPO" ]; then
+		return 0
+	fi
+	opens=$(gh api "repos/$hrepo/pulls?state=open&per_page=100" --jq '[.[] | .number] | .[]' 2>/dev/null) || {
+		log_event "HARNESS-POKE-FAILED repo:$hrepo the open-pull list could not be read; the harness queue went unswept"
+		return 1
+	}
+	for n in $opens; do
+		# A request held by ANYBODY answers the pull: the sweep asks only where both lists are
+		# empty, which is the state the #209/#212/#214/#215 incident left. The read is cheap and
+		# it is the same endpoint the poke's own read-back uses; treating a failed read as
+		# "unasked" is deliberate, because the POST below cannot over-ask -- GitHub answers 422
+		# for a held request and the read-back after a failed POST tells that state apart from a
+		# 404, exactly as `factory_request_review` does.
+		held=$(gh api "repos/$hrepo/pulls/$n/requested_reviewers" \
+			--jq '(((.users // []) | length) + ((.teams // []) | length))' 2>/dev/null) || held=''
+		if [ -n "$held" ] && [ "$held" != "0" ]; then
+			held_n=$((held_n + 1))
+			continue
+		fi
+		last=$(factory_ledger_get "harness-pr:$n" last-poke)
+		age=$(factory_age "harness-pr:$n" last-poke)
+		if [ -n "$last" ] && [ "$age" -lt "$FACTORY_REVIEW_POKES" ]; then
+			throttled=$((throttled + 1))
+			continue
+		fi
+		if [ "$DRY_RUN" = "1" ]; then
+			printf 'DRY-RUN  gh api -X POST repos/%s/pulls/%s/requested_reviewers -f %s\n' \
+				"$hrepo" "$n" "$arg"
+			log_event "WOULD-HARNESS-POKE pr:$n repo:$hrepo request review from $label"
+			asked=$((asked + 1))
+			continue
+		fi
+		if run_action gh api -X POST "repos/$hrepo/pulls/$n/requested_reviewers" -f "$arg" --silent; then
+			factory_ledger_now "harness-pr:$n" last-poke
+			log_event "HARNESS-POKED pr:$n repo:$hrepo asked $label"
+			asked=$((asked + 1))
+			continue
+		fi
+		if gh api "repos/$hrepo/pulls/$n/requested_reviewers" \
+			--jq "$JQ_REQUESTED_HOLDS" --raw-field who="$who" 2>/dev/null | grep -q true; then
+			factory_ledger_now "harness-pr:$n" last-poke
+			log_event "HARNESS-POKE-ALREADY pr:$n repo:$hrepo $label already holds a request"
+			held_n=$((held_n + 1))
+			continue
+		fi
+		factory_ledger_now "harness-pr:$n" last-poke
+		log_event "HARNESS-POKE-FAILED pr:$n repo:$hrepo $label could not be requested (a team must exist in this organisation and an individual must be a member of the repository; FACTORY_REVIEWER_TEAM=<team slug> and FACTORY_REVIEWER=<login> are the overrides, and a team wants its SLUG)"
+		failed=$((failed + 1))
+	done
+	log_event "HARNESS-POKE-SWEEP repo:$hrepo open=$(printf '%s\n' "$opens" | grep -c . || true) asked=$asked held=$held_n throttled=$throttled failed=$failed dry=$DRY_RUN"
+	[ "$failed" -eq 0 ]
+}
+
 # The newest change request on a pull request, asked of the API and reported.
 #
 # This is #242's third ask: "the newest change request on this pull request carries N bytes of
@@ -569,6 +685,165 @@ factory_poke_ask_note() { # factory_poke_ask_note <pr>
 	return 0
 }
 
+# Auto-merge: hand a finished wait to GitHub (H-0411).
+#
+# `awaiting_merge` with checks pending is a pull request that has passed every test of judgement:
+# the review is APPROVED, the branch is MERGEABLE, nothing conflicts. What it lacks is a clock
+# reading -- `pending` is GitHub still working -- and the queue's only verb for that used to be
+# re-reading the same four facts every activation forever. `allow_auto_merge` on the repository
+# means GitHub can do that wait itself: `gh pr merge --auto` enqueues a merge the server performs
+# the moment the last condition clears, and the queue's job becomes checking the queueing landed
+# and collecting the result.
+#
+# The offer is narrow on purpose. Only the pending-checks shape of `awaiting_merge` is offered
+# (`checks=pending` in the row's own detail, written by triage.sh, not re-guessed here); a
+# repository that has not enabled auto-merge is refused quietly-into-the-plain-wait, never
+# failed-open into a direct merge; and an enqueue that does not read back is journalled as the
+# refusal it is, with the wait continuing underneath it. `FACTORY_AUTO_ENQUEUE=0` turns the arm
+# off per deployment and says so on the journal, the `FACTORY_HARNESS_POKE=0` pattern (H-0409):
+# a capability that quietly stops running is the silence this harness exists to end.
+factory_auto_merge_allowed() { # -> 0 the repository enables auto-merge | 1 it does not, or cannot be read
+	local v
+	v=$(gh api "repos/$FACTORY_OWNER/$FACTORY_NAME" --jq '.allow_auto_merge | tostring' 2>/dev/null) || return 1
+	[ "$v" = "true" ]
+}
+
+# The row-level decision. Returns 0 when the row is the queue's no more -- enqueued, enqueued
+# already, or dry-run-rehearsed -- and 1 when the plain wait stands, which is what the caller does
+# with it. The branch is carried in the ledger because a completion can land on any later pass,
+# and the closeout needs to know which tree and ref to retire.
+factory_auto_enqueue_offer() { # <pr> <branch> <row-detail> -> 0 the queue owns this row now | 1 keep waiting
+	local pr=$1 branch=$2 detail=$3
+	# The row's own shape is the gate, and it is read before the knob: a row that is not the
+	# pending-checks shape makes no call and writes no line whichever way FACTORY_AUTO_ENQUEUE
+	# stands. Said once. The OFF arm used to carry its own copy of this test -- and a second copy of
+	# a gate is a second chance to move it out of step with the first (the casing defect below is
+	# the same shape, one function on).
+	printf '%s' "$detail" | grep -q 'checks=pending' || return 1
+	if [ "$FACTORY_AUTO_ENQUEUE" != "1" ]; then
+		log_event "AUTO-ENQUEUE-OFF pr:$pr FACTORY_AUTO_ENQUEUE=$FACTORY_AUTO_ENQUEUE, the wait stands"
+		return 1
+	fi
+	if [ -n "$(factory_ledger_get "pr:$pr" auto-enqueue)" ]; then
+		# Already queued: the sweep carries the line from here, and the wait's escalation clock
+		# must not double-count a wait GitHub is already finishing.
+		return 0
+	fi
+	if ! factory_auto_merge_allowed; then
+		# A silent repo-level refusal is indistinguishable from never reaching the offer --
+		# the H-0409 principle, applied to this arm: say it, once per row per pass, like
+		# AUTO-ENQUEUE-OFF does for the knob.
+		log_event "AUTO-ENQUEUE-REPO-NO pr:$pr the repository does not allow auto-merge (or it could not be read), the wait stands"
+		return 1
+	fi
+	factory_auto_enqueue "$pr" "$branch"
+}
+
+factory_auto_enqueue() { # <pr> <branch> -> 0 queued (read back) | 1 refused or unconfirmed
+	local pr=$1 branch=$2
+	local auto merge_rc=0 gh_err gh_reason
+	if [ "$DRY_RUN" = "1" ]; then
+		printf 'DRY-RUN  gh pr merge %s --auto --merge --delete-branch\n' "$pr"
+		log_event "WOULD-AUTO-ENQUEUE pr:$pr branch:$branch GitHub would merge when the checks clear"
+		return 0
+	fi
+	# `--delete-branch` beside `--auto` is not the #221 hazard: with an enqueue nothing merges
+	# now, so gh only records the intent and GitHub deletes the head ref at completion. The
+	# LOCAL branch outlives the enqueue and is retired by the closeout, like any external merge.
+	# The scratch lives under $FACTORY_RUN, which the pass normally creates; a missing one must
+	# not EAT the merge call. A redirect into an absent directory fails the command before gh
+	# runs, and mkdir inside the same command line cannot help -- bash opens the redirect
+	# before executing anything. So: create the dir on its own line, unlink a stale error file
+	# (bash `>` would truncate it, but `|| rc=` must not read a dead redirect as silence), and
+	# read the reason guarded. Measured in a clean fixture: the first leg run died exactly here.
+	[ -d "$FACTORY_RUN" ] || mkdir -p -- "$FACTORY_RUN"
+	gh_err="$FACTORY_RUN/auto-enqueue-error.$$"
+	rm -f -- "$gh_err"
+	run_action gh pr merge "$pr" --auto --merge --delete-branch 2>"$gh_err" || merge_rc=$?
+	if [ ! -f "$gh_err" ]; then
+		# The redirect itself failed, or the pass cannot write scratch: say so instead of
+		# reporting an empty gh_reason as the repository's answer.
+		log_event "AUTO-ENQUEUE-ERROR pr:$pr could not open $gh_err for the refusal reason"
+		return 1
+	fi
+	gh_reason=$(tr -d '\r' <"$gh_err" 2>/dev/null | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-180)
+	rm -f -- "$gh_err"
+	# Judge the queueing by what the API says the pull request became, not by gh's exit status
+	# (#1180's rule at one remove from the merge itself): autoMergeRequest is the server's own
+	# record that a queueing exists.
+	auto=$(gh pr view "$pr" --json autoMergeRequest \
+		--jq 'if .autoMergeRequest == null then "null" else (.autoMergeRequest.mergeMethod // "enabled") end' 2>/dev/null)
+	case "$auto" in
+	'' | null | unknown)
+		log_event "AUTO-ENQUEUE-REFUSED pr:$pr gh_exit=$merge_rc read-back said ${auto:-nothing} :: ${gh_reason:-gh printed nothing on stderr}"
+		return 1
+		;;
+	esac
+	factory_ledger_now "pr:$pr" auto-enqueue
+	factory_ledger_set "pr:$pr" auto-enqueue-branch "$branch"
+	log_event "AUTO-ENQUEUED pr:$pr method=$auto branch:$branch GitHub will merge when the last check clears"
+	return 0
+}
+
+# Collect what the enqueued merges became. The server does not write our journal: without this
+# sweep a completed auto-merge leaves no MERGED line, no `merged-at`, no closure verification
+# (#353), no worktree and no branch retirement -- the ledger silence of a thing that really
+# happened, which is #1180's phantom wearing GitHub's clothes. The closeout is the same
+# `factory_merge_finalize` the direct arm runs, so a merge by GitHub and a merge by the queue
+# leave identical records.
+factory_auto_enqueue_sweep() { # -> 0 every closeout landed | 1 a read or cleanup failed
+	local f p branch merged state enq enq_now rc=0
+	for f in "$FACTORY_LEDGER"/pr:*.auto-enqueue; do
+		[ -e "$f" ] || continue
+		p=${f##*/}
+		p=${p#pr:}
+		p=${p%%.*}
+		branch=$(factory_ledger_get "pr:$p" auto-enqueue-branch)
+		merged=$(api_get "pulls/$p" '.merged | tostring' 'unknown')
+		state=$(api_get "pulls/$p" '(.state // "") | ascii_upcase' 'UNKNOWN')
+		if [ "$DRY_RUN" = "1" ]; then
+			log_event "WOULD-AUTO-CLOSEOUT pr:$p state=$state merged=$merged the ledger was not touched"
+			continue
+		fi
+		if [ "$merged" = "true" ]; then
+			log_event "AUTO-MERGED pr:$p GitHub completed the merge the queue started"
+			factory_merge_finalize "$p" "$branch" || rc=1
+		elif [ "$merged" = "unknown" ]; then
+			# No verdict, no action: the stamp survives and next pass asks again. Dropping the
+			# stamp on an unreadable read is how a completed merge becomes an orphan tree.
+			log_event "AUTO-ENQUEUE-SKIPPED pr:$p the pull request could not be read back"
+			rc=1
+		elif [ "$state" = "CLOSED" ]; then
+			# Closed unmerged: somebody rejected it or merged it sideways and GitHub says no
+			# merge record exists. The queue's answer is to forget the queueing, not to
+			# resurrect it. The wire answers lowercase (#424, measured again under review:
+			# gh api pulls/6 --jq .state is `closed`), so the upcasing happens once at the
+			# boundary above, and leg 006's fixture answers the way the wire does.
+			log_event "AUTO-ENQUEUE-CLOSED pr:$p closed without a merge, the queueing is dropped"
+			factory_ledger_clear "pr:$p" auto-enqueue
+			factory_ledger_clear "pr:$p" auto-enqueue-branch
+		else
+			enq=$(factory_ledger_get "pr:$p" auto-enqueue)
+			# A queue cancelled behind our back -- auto-merge switched off on the repo, or
+			# GitHub dropping the queueing -- leaves the pull open, unmerged and green:
+			# indistinguishable from pending unless the queueing itself is re-read. Only a
+			# SUCCESSFUL read answering null clears the stamp; an unreadable read keeps the
+			# stamp and the escalation, because guessing here orphans a real queueing.
+			enq_now=$(api_get "pulls/$p" '.autoMergeRequest | tostring' 'unknown')
+			if [ "$enq_now" = "null" ]; then
+				log_event "AUTO-ENQUEUE-CANCELLED pr:$p the queueing is gone from the server; the offer re-presents next pass"
+				factory_ledger_clear "pr:$p" auto-enqueue
+				factory_ledger_clear "pr:$p" auto-enqueue-branch
+			else
+				log_event "AUTO-ENQUEUE-PENDING pr:$p enqueued $enq still waiting on its checks"
+				factory_maybe_notice "pr:$p" awaiting_merge "$enq" \
+					"queued for auto-merge at $enq and the checks have still not cleared"
+			fi
+		fi
+	done
+	return "$rc"
+}
+
 # Merge, with every fact read back from the API in the same breath as the merge.
 #
 # The read-back is not a courtesy. #1180 records writing "All three are APPROVED and CLEAN.
@@ -634,9 +909,21 @@ factory_merge() {
 	else
 		log_event "MERGED pr:$pr merged_field=$merged"
 	fi
+	factory_merge_finalize "$pr" "$branch"
+}
+
+# Everything that follows a merge that happened, whoever made it happen (H-0411): the ledger's
+# record, the closure verification (#353), the tree, the branch. Split out of `factory_merge` so
+# the auto-merge closeout runs the identical closeout -- a merge by GitHub that left a worktree
+# and a `stuck-since` behind would be the second way this harness grows orphan trees while
+# telling nobody.
+factory_merge_finalize() { # <pr> <branch> -> 0 closed out | 1 something was left behind
+	local pr=$1 branch=$2
 	factory_ledger_clear "pr:$pr" stuck-since
 	factory_ledger_clear "pr:$pr" last-notice
 	factory_ledger_now "pr:$pr" merged-at
+	factory_ledger_clear "pr:$pr" auto-enqueue
+	factory_ledger_clear "pr:$pr" auto-enqueue-branch
 	# And then the question the merge arm never asked: did the issues this body named with a verb
 	# actually close? It goes here, after the ledger is stamped, because a failure to notice must not
 	# cost a merge its own record (#353).
@@ -972,7 +1259,7 @@ factory_resolve_conflict() {
 	# the reason this pass writes down landed under `$TMPDIR` while the sweep that exists for a pass
 	# killed mid-line searches `$FACTORY_RUN`. See `factory_worktree_stream` in common.sh.
 	worktree_err=$(factory_worktree_stream)
-	if ! tree=$(factory_worktree "$branch" 2>"$worktree_err"); then
+	if ! tree=$(factory_worktree "$branch" "conflict:$pr" 2>"$worktree_err"); then
 		# `factory_worktree` refuses with `die`, and a `die` inside a command substitution dies the
 		# subshell: the status reaches here, the sentence does not reach the journal (measured 6 Nov --
 		# no `checked out in` line anywhere in the journal for the 01:05 pass), and the caller printed
@@ -1395,7 +1682,7 @@ Inventing the ask is the failure this repository has written up more often than 
 		log_event "TICK-SKIPPED $unit no branch to work on"
 		return 5
 	fi
-	if ! tree=$(factory_worktree "$branch" 2>"$werr"); then
+	if ! tree=$(factory_worktree "$branch" "$unit" 2>"$werr"); then
 		# The reason belongs in the journal line, not only in common.sh's stderr. `die` writes to
 		# stderr, and stderr here goes to the terminal when a person runs the script and to the unit's
 		# journal when systemd does -- so the two readers see different amounts, and the automated one
@@ -1558,7 +1845,7 @@ Work only in this directory: $tree (branch \`$branch\`). Follow .opencode/skills
 exactly: checkpoint before a judgement call, one decision per commit carrying its own \`Decision:\`
 trailer, DECISIONS.md updated in the same commit as what it decides, and stop once the pull request
 is open or updated. Merging belongs to the supervisor and is denied to you.$scratch_note" \
-		>"$log" 2>&1 || status=$?
+		</dev/null >"$log" 2>&1 || status=$?
 
 	# Teardown (#415): the scratch dies with the tick, on every path out of the session -- delivered,
 	# ceiling-killed, or wedged -- because a killed tick's fixtures are precisely the dirt that halts
@@ -2007,6 +2294,7 @@ factory_refresh_origin() {
 # an EXIT trap fires once in the shell that set it (a command substitution answers nothing), and
 # a trapped TERM runs the handler and then KEEPS GOING -- so the arms below exit, by hand.
 # shellcheck disable=SC2317  # invoked only from trap strings, which shellcheck cannot follow
+	# shellcheck disable=SC2329
 factory_death() { # <how> <rc> -- the activation's last journal line, written from its own death
 	local how=$1 death_rc=$2
 	# The subshell guard, not paranoia about this bash: if a future shell inherits traps into
@@ -2125,7 +2413,13 @@ factory_body() {
 	# recorded in triage.sh -- a tab is IFS whitespace and `read` would collapse an empty field and
 	# slide every column after it one place left.
 	rows=$(printf '%s\n' "$rows" | tail -n +2)
-	log_event "PASS units=$(printf '%s\n' "$rows" | grep -c . || true) dry=$DRY_RUN budget=${FACTORY_BUDGET}s root=$FACTORY_ROOT trees=$FACTORY_TREES"
+	# Three trees on one line, because since H-0407 they are three things: `root=` is the TARGET the
+	# work is delivered against, `repo=` the harness whose code this pass actually ran, and `log=` the
+	# directory this line was written into. The last is not decoration: `factory_log_prev_record`
+	# derives a previous pass's journal as `<root=>/factory/log` when a PASS line names no directory,
+	# and under the split that is a path the pass never wrote -- the wrong old= on a LOG-MOVED line,
+	# and a journal that really moved read as one that did not.
+	log_event "PASS units=$(printf '%s\n' "$rows" | grep -c . || true) dry=$DRY_RUN budget=${FACTORY_BUDGET}s root=$FACTORY_ROOT repo=$FACTORY_HARNESS log=$FACTORY_LOG trees=$FACTORY_TREES"
 	# And now the step that was missing (#342): 92 activations journaled `SUPERVISOR-STALE` -- the
 	# guard #260 had fixed read the right tree at last -- and nothing downstream of the line did
 	# anything, so the loop triaged, allocated ids and ran ticks on code 38 commits behind the
@@ -2220,7 +2514,17 @@ factory_body() {
 		# a row the queue cannot yet locate -- and worse, the wait's ONE human-facing notice would
 		# age into a sentence blaming a maintainer for a state GitHub had not produced (#430's
 		# live comment). Quiet here is the whole fix: no session, no comment, one re-read later.
-		awaiting_merge | awaiting_review | checks_pending | draft | mergeability_pending)
+		awaiting_merge)
+			# A fully approved pull request whose checks are still running is work finished and
+			# waiting, and when the repository offers auto-merge the waiting is GitHub's job, not
+			# the queue's (H-0411). The offer journals its own verdict either way; every other
+			# shape of `awaiting_merge` -- approved but behind, approved with an unstable state --
+			# keeps the plain wait, because auto-merge is not owed a merge on those states.
+			if ! factory_auto_enqueue_offer "$key" "$branch" "$detail"; then
+				factory_wait "$unit" "$key" "$class" "$detail"
+			fi
+			;;
+		awaiting_review | checks_pending | draft | mergeability_pending)
 			factory_wait "$unit" "$key" "$class" "$detail"
 			;;
 		# A merged pull request already claims this issue, so the work is on the trunk and the ticket
@@ -2428,6 +2732,18 @@ factory_body() {
 		left=$(printf '%s\n' "$workable" | grep -c . || true)
 		log_event "QUEUED $left unit(s) remain after $started tick(s); nothing was idle"
 	fi
+
+	# #3 half 2: the ask the rule promises, over the queue the rule's own code ships in. It runs
+	# BEFORE the disarm because its journal lines belong to the pass -- and an ask that failed is
+	# rc=4 for the same reason the `needs_reviewer` arm raises it: a reported problem, journaled,
+	# retried under the throttle, never a silent zero.
+	factory_harness_review_sweep || rc=4
+
+	# The other collection the queue owes: merges the server finished on its own (H-0411). It
+	# runs beside the poke sweep for the same reason -- after the rows, before the disarm -- so
+	# its journal lines belong to the pass and a failed closeout reddens the END instead of
+	# vanishing.
+	factory_auto_enqueue_sweep || rc=4
 
 	# The pass reached its own verdict; stand the death trap down BEFORE the planned END, because
 	# the return and the script's final `exit $?` still walk through the EXIT trap, and a guard

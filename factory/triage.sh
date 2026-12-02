@@ -142,13 +142,41 @@ mheader=$'kind\037key\037class\037detail\037branch\037issue\037ask'
 # wrong test: "is this row merged" is answered by WHICH LIST the row came from, and a null-check
 # written for the closed list reads a healthy open pull request as a missing input.
 
+# `labels` is the eleventh field, and it is the marker a unit leaves on its own artifact finally
+# being read there. #313 gave an escalating unit one ending -- comment, apply
+# `$FACTORY_ESCALATION_LABEL`, stop -- and the classifier has read that marker on ISSUES since, while
+# a pull request parked the same way stayed classifiable and kept being handed out. Measured 29 Nov on
+# parental-lockout #527: the unit posted its receipts and its question at 20:24:08Z, wrote the marker
+# with `gh issue edit` and read it back with `gh pr view --json labels`, and the supervisor dispatched
+# `checks_failing:527` again at 20:37:31Z -- thirteen minutes later, from its own journal, at a red
+# check whose entire cause the escalation IS (the `verify` job fetches a tzdata pair Ubuntu no longer
+# serves: 404 on both halves at both pool hosts, re-measured the same evening). Re-cutting a pinned
+# digest is not a tick's call, so that dispatch could only re-measure what was already on the
+# artifact, in a tree the dispatch had cut from the wrong repository (delivery-factory #16).
 pr_json=$(gh pr list --state open --limit 100 \
-	--json number,title,headRefName,isDraft,reviewDecision,mergeable,mergeStateStatus,updatedAt,headRefOid,statusCheckRollup 2>/dev/null) ||
+	--json number,title,headRefName,isDraft,reviewDecision,mergeable,mergeStateStatus,updatedAt,headRefOid,statusCheckRollup,labels 2>/dev/null) ||
 	pr_json=''
 [ -n "$pr_json" ] || die "gh pr list failed, so the queue cannot be read"
 
+# There is no third shape to say a sentence about. `gh` refuses an unknown `--json` field outright --
+# it exits 1, `pr_json` comes back empty and the `die` above ends the pass -- so a pass that reached
+# here answered the field for every row. `[]` is that answer for a queue where nobody has escalated
+# anything: read as "no marker", the same as an issue with no marker, and it parks nothing. An earlier
+# cut of this arm carried a sentence for "the payload had no `labels` key at all"; it could not fire,
+# and the same mistake came back as a leg that could not be planted -- `del(.labels)` makes the shim
+# answer the way real `gh` does, which is a refusal rather than a quiet column -- so the sentence is
+# gone instead of parked beside the code it described. Dead arms are how a gate starts lying (#246).
+
 # The check-rollup verdict comes from $JQ_CHECKS in common.sh, shared with the supervisor, so
 # "green" cannot mean one thing to this table and another to the code that merges on it.
+#
+# `labels` joins the projection as a comma-joined string of NAMES, because `.labels` answers objects
+# (`[{"name": "question"}]`) -- the shape the issue half reads at `.labels.nodes` below and
+# `gh pr view --json labels` prints -- and a column of objects would meet `tr ',' '\n'` as JSON. The
+# shape is worth writing down because a fixture that plants bare strings does not get a short column:
+# `map(.name)` refuses, the projection is empty, and the `die` below costs the whole table -- which is
+# exactly how the leg for this field first went red, and the reason the specimen in
+# `factory/selftest.d/520-parked-pull-request.sh` carries objects.
 pr_rows=$(printf '%s' "$pr_json" | jq -r "
   .[] | [
     .number,
@@ -160,7 +188,8 @@ pr_rows=$(printf '%s' "$pr_json" | jq -r "
     (.mergeStateStatus // \"\"),
     (.updatedAt // \"\"),
     .headRefOid,
-    ((.statusCheckRollup) | $JQ_CHECKS)
+    ((.statusCheckRollup) | $JQ_CHECKS),
+    ((.labels // []) | map(.name) | join(\",\"))
   ] | join(\"\\u001f\")") || die "could not read the pull-request payload"
 
 # Which issue each PR claims, from GitHub's own parser rather than a regex over the body.
@@ -446,7 +475,13 @@ rows=''
 # nobody has reviewed, which is the single most important case this file reports; with a tab
 # delimiter that empty field vanished and every column after it slid left, so a PR whose checks
 # were merely queued was read as CONFLICTING. Measured on the first run of this script.
-while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_state updated oid checks; do
+# `pr_marker_names` is the eleventh column, and the name is chosen, not casual: `esc_not_a_park` in
+# `factory/selftest.sh` reads a line carrying the word "label" -- and the two below it -- as a line
+# where a marker is being used, and refuses it if a dispatchable class appears there. The read line has
+# to name the `draft` column, so a variable called `pr_labels` here would make a column list decide a
+# class in the eyes of a rule that exists to stop a marker doing it in fact. The marker test lives a
+# hundred lines away from here and can only ever answer `parked`.
+while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_state updated oid checks pr_marker_names; do
 	[ -n "${number:-}" ] || continue
 	if [ -n "$ONLY_PR" ] && [ "$ONLY_PR" != "$number" ]; then continue; fi
 
@@ -539,6 +574,36 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 		continue
 		;;
 	esac
+
+	# A marker on a pull request means exactly what it means on an issue (#313): a human owes this
+	# artifact a decision, so no tick is dispatched at it. Two bounds keep the park from becoming a
+	# silent queue freeze, and both lean toward the tick, the same way the `labels(first:10)` note
+	# below leans. First, only the red-check row is downgraded: a `conflict` is resolvable whatever a
+	# pending decision says, and the review arms are a reviewer speaking, which no marker a unit wrote
+	# for itself can out-rank. Second, a change request newer than the head commit keeps its dispatch
+	# even under red checks -- that comparison is the one the `CHANGES_REQUESTED` arm below makes, and
+	# it is repeated here rather than shared because that arm's copy sits inside its own `case` and the
+	# mutants anchor on its exact bytes.
+	#
+	# What the marker does NOT hold is the merge. `merge_now` and `awaiting_merge` are reached past
+	# this block, and merging is the supervisor's own guarded read, re-taken at the merge in the same
+	# breath as the four fields it needs; a marker somebody forgot to clear must never keep a green,
+	# approved pull request out of the trunk. This stops the tick, not the delivery.
+	pr_park_marker=0
+	if [ -n "$FACTORY_ESCALATION_LABEL" ]; then
+		if printf '%s' "$pr_marker_names" | tr ',' '\n' | grep -Fqx -- "$FACTORY_ESCALATION_LABEL"; then
+			pr_park_marker=1
+		fi
+	fi
+	review_owes_after_head=0
+	if [ -n "$newest_change" ] && [ -n "$head_date" ] &&
+		[ "$(date -u -d "$newest_change" +%s)" -gt "$(date -u -d "$head_date" +%s)" ]; then
+		review_owes_after_head=1
+	fi
+	if [ "$checks" = "fail" ] && [ "$pr_park_marker" = "1" ] && [ "$review_owes_after_head" = "0" ]; then
+		rows+="$(emit pr "$number" parked "labelled \`$FACTORY_ESCALATION_LABEL\` with its checks red: a human owes this one a decision, so nothing is dispatched; the merge decision is unaffected, and clearing the marker sends a tick at the red again" "$branch" "$issue")"$'\n'
+		continue
+	fi
 
 	if [ "$checks" = "fail" ]; then
 		rows+="$(emit pr "$number" checks_failing "a check concluded failure ($merge_state)" "$branch" "$issue")"$'\n'

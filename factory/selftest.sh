@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# shellcheck shell=bash disable=SC2016
+# shellcheck shell=bash disable=SC2016,SC2329  # SC2329: every leg helper here runs indirectly -- eval, sourced shadows,
+#   trap and subshell dispatch -- which that check cannot see, so on this file it is a false-positive generator (H-0435).
 # selftest.sh -- prove `factory_tree_dirt` answers a content question, on trees that exist.
 #
 # Why this is in `make verify` (issue #228). The supervisor halts the whole pass when a tree
@@ -86,6 +87,16 @@ HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # ambient would silently retune every reach arm.
 unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_ID_MAX_AGE \
 	FACTORY_MCP_FENCE OPENCODE_CONFIG_CONTENT
+# H-0407: the suite certifies the harness tree, and since H-0407 the default REFUSES an
+# implicit self-supervision -- so the suite says it explicitly, the accepted form for a
+# harness-owning tool. The value replicates the pre-split default (`_factory_main` over
+# `$HERE/..`, worktree answered with its main checkout) so every leg that re-sources with
+# its own FACTORY_DIR sees exactly what it saw before: FACTORY_ROOT was already set by the
+# first source pre-split too, and `${FACTORY_ROOT:-}` never recomputed it.
+: "${FACTORY_ROOT:=$(git -C "$HERE/.." worktree list --porcelain 2>/dev/null \
+	| awk '/^worktree /{print substr($0,10); exit}')}"
+: "${FACTORY_ROOT:=$(cd -- "$HERE/.." && pwd)}"
+export FACTORY_ROOT
 # shellcheck source=./common.sh
 # shellcheck disable=SC1091
 . "$HERE/common.sh"
@@ -120,6 +131,20 @@ unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_ID_MAX_AGE \
 # at the operator's directory, just at a derived name. The name-blind arms were already load-bearing
 # here (the journalctl stub above); the installed-tree read is name-aware, and it does not merely read.
 unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR
+# #18 adds the installer pair to the same door, with a different shape of reason: an ambient
+# `FACTORY_HARNESS` survives common.sh's source-time binding (`${FACTORY_HARNESS:-…}`) and
+# `install-timer.sh` treats it as the tree under supervision -- so under a tick the install legs
+# read the host's own checkout: `install_refuses_stale` greps for a behind-count it never planted,
+# and against an up-to-date installed harness it gets no refusal at all. Measured 29 Nov on the
+# tick host: 23 install/005 legs red against trunk, 0 with the pair cleared, same tree. BOTH are
+# RE-BOUND, never unset: the suite certifies the code it ships with, so the harness answer is the
+# tree holding this file, and a `FACTORY_BASE` that is merely gone kills bare reads under `set -u`
+# inside functions this file calls -- `factory_preserve_unpushed`'s range is one (29 Nov: the
+# mirror family died mid-call there, its trap sentence swallowed into a leg's own capture file).
+# shellcheck disable=SC2034  # read by install-timer.sh and source-time binders, not this file
+FACTORY_HARNESS=$(cd -- "$HERE/.." && pwd)
+# shellcheck disable=SC2034  # same: consumed by the installer's environment, never read in this file
+FACTORY_BASE=main
 
 pass=0
 fail=0
@@ -7480,7 +7505,7 @@ proc_conflict_row() {
 	jq -c -n --arg o "$oid" \
 		'[{number:900, title:"fixture: the pull request that does not merge", headRefName:"issue-900",
 		   isDraft:false, reviewDecision:"APPROVED", mergeable:"CONFLICTING", mergeStateStatus:"DIRTY",
-		   updatedAt:"2026-11-17T00:00:00Z", headRefOid:$o, statusCheckRollup:[]}]' \
+		   updatedAt:"2026-11-17T00:00:00Z", headRefOid:$o, statusCheckRollup:[], labels:[]}]' \
 		>"$proc_fix/pr-open.json"
 }
 
@@ -9448,11 +9473,16 @@ claim_open() { # claim_open <json array of {number,title,body,claims,reviewDecis
 	# and a leg that wants the #430 state says `"mergeable":"UNKNOWN"` the way it says `isDraft`.
 	# `statusCheckRollup` flipped with them for the polarity leg that must show a CONCLUDED failure
 	# outranking a vacuous read -- weld it to `[]` and no leg can plant red checks at all.
+	# `labels` joined them for the same door (H-0417): the shipped read now names eleven fields, and
+	# this shim obeys `--json` rather than merely parsing it (#279), so a row without the key answers
+	# `Unknown JSON field: "labels"` and `gh pr list failed` -- which is exactly what every other
+	# fixture that plants a pull-request row had to learn, and why the four `labels:[]` defaults in
+	# those builders are not decoration. Default `[]` keeps every existing verdict byte-identical.
 	jq -c '[.[] | {number, title, headRefName: (.headRefName // "fix/planted"), isDraft: (.isDraft // false),
 		reviewDecision: (.reviewDecision // ""), mergeable: (.mergeable // "MERGEABLE"),
 		mergeStateStatus: (.mergeStateStatus // "UNKNOWN"),
 		updatedAt: "2026-11-08T05:00:00Z", headRefOid: "0000000",
-		statusCheckRollup: (.statusCheckRollup // [])}]' \
+		statusCheckRollup: (.statusCheckRollup // []), labels: (.labels // [])}]' \
 		"$claim_fix/open-claims.json" >"$claim_fix/pr-open.json"
 	jq -c '[.[] | {number, body}]' "$claim_fix/open-claims.json" >"$claim_fix/pr-bodies.json"
 	claim_graphql
@@ -11123,12 +11153,12 @@ claim_reset
 esc_live() { # the files whose mentions are instructions, one path per line
 	printf '%s\n' factory/common.sh factory/escalation-label.sh factory/factory.sh \
 		factory/triage.sh factory/selftest.sh AGENTS.md docs/factory.md \
-		.opencode/skills/factory/SKILL.md NEXT.md
+		.opencode/skills/factory/SKILL.md
 }
 # The two decision logs are NOT in that list, and they are the ONLY exemption (#360 measured a ninth
-# live file omitted by accident, not by rule). A log entry records what was believed when it was
-# written, so re-editing history to match a renamed label turns every citation in it into a lie. A
-# name in a log is a fossil; anywhere else -- `NEXT.md` joined at H-0201 -- it is an instruction.
+# live file omitted by accident, not by rule). A name in a log is a fossil; anywhere else it is an
+# instruction. `NEXT.md` joined the list at H-0201 in the repository this harness was extracted from
+# and stayed there (H-0406): the census enumerates THIS tree and its controls plant through this list.
 
 esc_ctrl_copy() { # esc_ctrl_copy <dest-root> -- the live files, outside the repository
 	local dest=$1 f
@@ -11146,7 +11176,7 @@ esc_one_home() { # esc_one_home [root] -- the name is spelled once, and that onc
 	local root=$HERE/.. name f hit bad=0
 	local -a files=(factory/common.sh factory/escalation-label.sh factory/factory.sh
 		factory/triage.sh factory/selftest.sh AGENTS.md docs/factory.md
-		.opencode/skills/factory/SKILL.md NEXT.md)
+		.opencode/skills/factory/SKILL.md)
 	[ -z "${1:-}" ] || root=$1
 	if ! name=$(bash "$root/factory/escalation-label.sh" 2>&1); then
 		printf '            factory/escalation-label.sh refuses: %s\n' "$name" >&2
@@ -12977,7 +13007,7 @@ branch_plant_open() { # branch_plant_open <number> <head-ref> [draft]
 	jq -c -n --argjson n "$n" --arg h "$ref" --arg o "$oid" --argjson d "$draft" \
 		'[{number:$n, title:"fixture: the open pull request", headRefName:$h, isDraft:$d,
 		   reviewDecision:"REVIEW_REQUIRED", mergeable:"MERGEABLE", mergeStateStatus:"BEHIND",
-		   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[]}]' \
+		   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[], labels:[]}]' \
 		>"$branch_fix/pr-open.json" || return 1
 	jq -e 'type == "array" and length == 1 and (.[0].headRefOid | length) >= 7' \
 		"$branch_fix/pr-open.json" >/dev/null || {
@@ -13061,7 +13091,7 @@ jq -c -n --slurpfile b "$branch_fix/pr-open.json" --argjson n 901 \
 	--arg h pr-anc --arg o "$(git -C "$branch_repo" rev-parse --verify -q 'pr-anc^{commit}')" \
 	'$b[0] + [{number:$n, title:"fixture: the matching head", headRefName:$h, isDraft:false,
 	   reviewDecision:"REVIEW_REQUIRED", mergeable:"MERGEABLE", mergeStateStatus:"BEHIND",
-	   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[]}]' \
+	   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[], labels:[]}]' \
 	>"$branch_work/pr-open.two.json"
 jq -e 'type == "array" and length == 2' "$branch_work/pr-open.two.json" >/dev/null ||
 	claim_leg 'fixture: two open heads, the non-matching one first' false
@@ -13142,7 +13172,7 @@ git -C "$proc_repo" checkout -q main
 jq -c -n --arg o "$(git -C "$proc_repo" rev-parse --verify -q 'pr-copy^{commit}')" \
 	'[{number:903, title:"fixture: the open pull request", headRefName:"pr-copy", isDraft:false,
 	   reviewDecision:"REVIEW_REQUIRED", mergeable:"MERGEABLE", mergeStateStatus:"BEHIND",
-	   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[]}]' \
+	   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[], labels:[]}]' \
 	>"$proc_fix/pr-open.json"
 proc_run dup-arm
 
@@ -13942,18 +13972,20 @@ claim_leg 'the vacuous row waits quietly: journal, no tick, no notice' quiet_is_
 
 # Control: the wait list with the class dropped out of it. The row must arrive as UNKNOWN-CLASS --
 # the dispatcher's own "no handler" line -- and NOT as the wait, or the ok above is being printed by
-# something other than the arm.
+# something other than the arm. (H-0411 split `awaiting_merge` out of this line into its own arm;
+# the specimen is `mergeability_pending`, whose handler still rides the joined line, so the control
+# travels with the line's current shape -- same blinding, same verdict.)
 mkdir -p "$claim_work/mut-q430-wait"
 python3 - "$claim_harness/factory.sh" "$claim_work/mut-q430-wait/factory.sh" <<'PY'
 import sys
 src, dst = sys.argv[1], sys.argv[2]
 text = open(src, encoding='utf-8').read()
-old = "awaiting_merge | awaiting_review | checks_pending | draft | mergeability_pending)"
+old = "awaiting_review | checks_pending | draft | mergeability_pending)"
 if text.count(old) != 1:
     print('the quiet-wait arm in factory.sh is not the single line this control knows')
     sys.exit(3)
 open(dst, 'w', encoding='utf-8').write(text.replace(old,
-	"awaiting_merge | awaiting_review | checks_pending | draft)", 1))
+	"awaiting_review | checks_pending | draft)", 1))
 PY
 cp "$claim_harness/common.sh" "$claim_work/mut-q430-wait/common.sh"
 cp "$claim_harness/triage.sh" "$claim_work/mut-q430-wait/triage.sh"
@@ -14364,6 +14396,7 @@ pos_install() {
 	pos_rc=0
 	pos_out=$(PATH="$pos_bin:$PATH" XDG_CONFIG_HOME="$pos_units" FACTORY_NAME=posfix \
 		FACTORY_REPO=example/repo FACTORY_DIR="$harness/factory" FACTORY_ROOT="$root" \
+		FACTORY_HARNESS="$harness" FACTORY_BASE=main \
 		FACTORY_LOG="$pos_log" FACTORY_LEDGER="$pos_log/ledger" FACTORY_RUN="$pos_log/run" \
 		bash "$HERE/install-timer.sh" "$@" 2>&1) || pos_rc=$?
 }
@@ -14599,7 +14632,12 @@ install_current_silent() {
 	# asking whether the installer said anything about the tree's *position*; it never meant to forbid
 	# naming a checkout, and naming one is now half of what #260 prints -- the fixture's trees are
 	# `tree-stale` and `tree-behind`, so the paths themselves carry the words.
-	printf '%s' "$pos_out" | sed -e "s#$pos_work/[^ ']*#<checkout>#g" |
+	# Masking only the FIXTURE's paths was itself a hole, measured 27 Nov: the `Remove:` trailer prints
+	# the caller's own install-timer.sh path verbatim, so this leg grepped the word `behind` out of the
+	# name of the checkout it was running from (a worktree slugged h-0408-harness-behind-word) and went
+	# red on a full `make verify` while the installer said nothing about any position. Mask every
+	# absolute path; the forbidden words survive masking because the sentences carry them in prose.
+	printf '%s' "$pos_out" | sed -e "s#$pos_work/[^ ']*#<checkout>#g" -e 's#/[^ '"'"']*#<path>#g' |
 		grep -qiE 'behind|stale|fork|force' && {
 		pos_say 'a tree at the trunk was told something about its position:'; pos_say "$pos_out"; return 1; }
 	return 0
@@ -14637,18 +14675,230 @@ claim_leg 'a stale tree can still be taken off' install_remove_never_refused
 # and the two here are in opposite states, so a call site that reaches for the tree the *script* came
 # from goes red on one of these two legs rather than silently agreeing forever.
 install_judges_the_execd_tree() {
-	# FACTORY_ROOT stale, the script's own tree current: must refuse.
-	pos_install "$pos_stale" "$pos_current" --install
-	[ "$pos_rc" -ne 0 ] || {
-		pos_say 'install judged the script'"'"'s own tree: a stale FACTORY_ROOT installed:'
-		pos_say "$pos_out"; return 1; }
-	# FACTORY_ROOT current, the script's own tree stale: must install.
+	# H-0407: `ExecStart=@HARNESS@/factory/factory.sh` runs the HARNESS tree, so that is the tree
+	# this leg judges current -- and FACTORY_ROOT is only the checkout the ticks fetch for
+	# themselves. A stale harness must therefore refuse however current its target is...
 	pos_install "$pos_current" "$pos_stale" --install
+	[ "$pos_rc" -ne 0 ] || {
+		pos_say 'install armed a stale harness tree because the target it names is current:'
+		pos_say "$pos_out"; return 1; }
+	# ...and a stale target must install however stale, because what boots is the harness.
+	pos_install "$pos_stale" "$pos_current" --install
 	[ "$pos_rc" -eq 0 ] || {
-		pos_say "install refused a current tree because the harness it was run from is old:"; pos_say "$pos_out"; return 1; }
+		pos_say "install refused a current harness tree because its target was behind:"; pos_say "$pos_out"; return 1; }
 	return 0
 }
 claim_leg 'install judges the ExecStart tree' install_judges_the_execd_tree
+
+# H-0407: two trees are only a split if the state box and the working trees go to different
+# places, and which tree a file lives in is exactly the claim this suite was caught printing
+# backwards -- the banner these legs replace said the journal and `HALT` follow `FACTORY_ROOT`
+# and "not with a code move", while `common.sh` has always resolved them under `$FACTORY_DIR`,
+# beside the code. Read that way the install notice would have sent an operator to a journal
+# that the very install being described had just moved: #260's misdirection, re-issued as its
+# own repair. Both plants are real checkouts, because the split discriminates on git-ness.
+split_tree_plant() { # split_tree_plant <name> [common.sh] -> the box; harness/ and target/ inside it
+	local box src=${2:-$HERE/common.sh}
+	box=$(mktemp -d "$work/split-$1-XXXX") || return 1
+	mkdir -p "$box/harness/factory" "$box/target" || return 1
+	cp "$src" "$box/harness/factory/common.sh" || return 1
+	cp "$HERE/escalation-label.sh" "$box/harness/factory/" || return 1
+	git init -q "$box/harness" >/dev/null 2>&1 || return 1
+	git -C "$box/harness" -c user.email=fixture@invalid -c user.name=fixture \
+		commit -q --allow-empty -m seed || return 1
+	git init -q "$box/target" >/dev/null 2>&1 || return 1
+	git -C "$box/target" -c user.email=fixture@invalid -c user.name=fixture \
+		commit -q --allow-empty -m seed || return 1
+	printf '%s\n' "$box"
+}
+
+split_state_box_beside_the_code() { # [common.sh] -- the control hands it a mutated copy
+	local box h t out src=${1:-$HERE/common.sh}
+	box=$(split_tree_plant box "$src") || { pos_say 'the two-tree plant could not be written'; return 1; }
+	h=$box/harness t=$box/target
+	# The defaults as a bare reader standing in the TARGET resolves them: no knob set, the
+	# shipped files sourced, the seven paths printed in the order the assertions read them.
+	if ! out=$(cd -- "$t" && env -u FACTORY_DIR -u FACTORY_ROOT -u FACTORY_HARNESS \
+		-u FACTORY_TREES -u FACTORY_LOG -u FACTORY_LEDGER -u FACTORY_RUN -u FACTORY_HALT \
+		-u FACTORY_AT_RISK \
+		bash -c '. "'"$h"'/factory/common.sh" >/dev/null 2>&1 || exit 3
+		printf "%s\n" "$FACTORY_HARNESS" "$FACTORY_ROOT" "$FACTORY_LOG" "$FACTORY_LEDGER" \
+			"$FACTORY_RUN" "$FACTORY_HALT" "$FACTORY_TREES"'); then
+		pos_say 'sourcing the shipped common.sh from a planted target did not answer'
+		pos_say "got: ${out:-<nothing>}"
+		return 1
+	fi
+	local -a v=()
+	mapfile -t v <<<"$out"
+	[ "${v[0]:-}" = "$h" ] || { pos_say "FACTORY_HARNESS is not the code tree: ${v[0]:-<none>}"; return 1; }
+	[ "${v[1]:-}" = "$t" ] || {
+		pos_say 'the tree the reader is standing in is not the target it resolves:'
+		pos_say "expected $t, got ${v[1]:-<none>}"; return 1; }
+	# The state box: every one of the four beside the code, none of it inside the target.
+	[ "${v[2]:-}" = "$h/factory/log" ] || {
+		pos_say "the journal is not beside the code: ${v[2]:-<none>}"; return 1; }
+	[ "${v[3]:-}" = "$h/factory/ledger" ] || {
+		pos_say "the ledger is not beside the code: ${v[3]:-<none>}"; return 1; }
+	[ "${v[4]:-}" = "$h/factory/run" ] || {
+		pos_say "the run lock is not beside the code: ${v[4]:-<none>}"; return 1; }
+	[ "${v[5]:-}" = "$h/factory/HALT" ] || {
+		pos_say "the HALT marker is not beside the code: ${v[5]:-<none>}"; return 1; }
+	case "${v[2]}" in
+	"$t"/*)
+		pos_say 'the journal resolves inside the target tree while the install notice says'
+		pos_say 'it moves with the code -- one of the two is a lie the operator follows:'
+		pos_say "got ${v[2]}"; return 1 ;;
+	esac
+	# The working trees are the one thing that follows the target: `<target's parent>/wt`.
+	[ "${v[6]:-}" = "$box/wt" ] || {
+		pos_say "the working trees do not derive from the target: ${v[6]:-<none>}"; return 1; }
+	case "${v[6]}" in
+	"$h"/*)
+		pos_say 'the working trees nest under the harness, so a code move would move the'
+		pos_say 'trees a tick may dirty: the target owns them'; return 1 ;;
+	esac
+	return 0
+}
+claim_leg 'state box lives by the code, trees by the target' split_state_box_beside_the_code
+
+# The control that says the leg above is a reading and not a recital: point the journal at the
+# TARGET -- the sentence these legs were written to retire -- and the leg has to go red. The
+# mutation is pinned by its own line read, because a `sed` that matches nothing turns every
+# control in this suite into a comment.
+split_state_box_control_red() {
+	local mut=$work/split-ctrl-common.sh line
+	line=$(grep -nF 'FACTORY_LOG=${FACTORY_LOG:-$FACTORY_DIR/log}' "$HERE/common.sh" |
+		cut -d: -f1 | head -n 1)
+	[ -n "$line" ] || {
+		pos_say 'the default line this control aims at is not in common.sh any more; the'
+		pos_say 'control is aimed at nothing and the leg above it reads untested.'; return 1; }
+	sed "${line}s#\$FACTORY_DIR/log#\$\{FACTORY_ROOT:-\$FACTORY_DIR\}/log#" \
+		"$HERE/common.sh" >"$mut" || return 1
+	if cmp -s "$mut" "$HERE/common.sh"; then
+		pos_say "the control mutated nothing at common.sh:$line, so nothing could go red:"
+		pos_say 'the sed pattern and the shipped default have parted'; return 1
+	fi
+	if split_state_box_beside_the_code "$mut" >/dev/null 2>&1; then
+		pos_say 'the leg passed with the journal resolved under the TARGET: it is not reading'
+		pos_say 'the shipped default, and no wording of the banner would ever fail it again'
+		return 1
+	fi
+	return 0
+}
+claim_leg 'control: a journal aimed at the target goes red' split_state_box_control_red
+
+# Four arms of the H-0407 default, on the same two plants: the harness is never its own target
+# by silence; a person standing in a watched checkout still gets that checkout; an operator who
+# aims the factory at the harness deliberately is obeyed; and a bare non-git fixture -- the
+# shape most of this suite plants -- keeps the default it has always had, because refusing
+# there would rewrite the fixtures' own premise rather than guard a real checkout.
+split_refuses_implicit_self_target() { # [common.sh] -- the control hands it a mutated copy
+	local box h t out rc bare src=${1:-$HERE/common.sh}
+	box=$(split_tree_plant ref "$src") || { pos_say 'the two-tree plant could not be written'; return 1; }
+	h=$box/harness t=$box/target
+	(cd -- "$h" && env -u FACTORY_DIR -u FACTORY_ROOT -u FACTORY_HARNESS -u FACTORY_TREES \
+		-u FACTORY_LOG -u FACTORY_LEDGER -u FACTORY_RUN -u FACTORY_HALT \
+		bash ./factory/escalation-label.sh) >"$box/a1" 2>&1
+	rc=$?
+	[ "$rc" -eq 2 ] || {
+		pos_say 'a bare reader inside the harness did not refuse with exit 2 (it gave'" $rc'):"
+		pos_say "$(cat "$box/a1")"; return 1; }
+	grep -qF 'is the harness itself' "$box/a1" || {
+		pos_say 'the refusal does not say what it refused:'; pos_say "$(cat "$box/a1")"; return 1; }
+	grep -qF 'FACTORY_ROOT=' "$box/a1" || {
+		pos_say 'the refusal prints a wall instead of the knob to set:'
+		pos_say "$(cat "$box/a1")"; return 1; }
+	(cd -- "$t" && env -u FACTORY_DIR -u FACTORY_ROOT -u FACTORY_HARNESS -u FACTORY_TREES \
+		-u FACTORY_LOG -u FACTORY_LEDGER -u FACTORY_RUN -u FACTORY_HALT \
+		bash "$h/factory/escalation-label.sh") >"$box/a2" 2>&1
+	rc=$?
+	{ [ "$rc" -eq 0 ] && [ -s "$box/a2" ]; } || {
+		pos_say 'standing in a watched checkout refused anyway (rc='"$rc"'):'
+		pos_say "$(cat "$box/a2")"; return 1; }
+	out=$(FACTORY_ROOT="$h" env -u FACTORY_DIR -u FACTORY_HARNESS -u FACTORY_TREES \
+		-u FACTORY_LOG -u FACTORY_LEDGER -u FACTORY_RUN -u FACTORY_HALT \
+		bash "$h/factory/escalation-label.sh" 2>&1)
+	rc=$?
+	[ "$rc" -eq 0 ] || {
+		pos_say 'an EXPLICIT FACTORY_ROOT naming the harness was refused; watched is a'
+		pos_say 'decision, and a decision said out loud must be obeyed (rc='"$rc"'):'
+		pos_say "$out"; return 1; }
+	bare=$(mktemp -d "$work/split-bare-XXXX") || return 1
+	mkdir -p "$bare/factory" && cp "$src" "$bare/factory/common.sh" || return 1
+	out=$(cd -- "$bare" && env -u FACTORY_DIR -u FACTORY_ROOT -u FACTORY_HARNESS \
+		-u FACTORY_TREES -u FACTORY_LOG -u FACTORY_LEDGER -u FACTORY_RUN -u FACTORY_HALT \
+		-u FACTORY_AT_RISK \
+		bash -c '. "'"$bare"'/factory/common.sh" >/dev/null 2>&1 || exit 3
+		printf "%s %s\n" "$FACTORY_ROOT" "$FACTORY_LOG"')
+	rc=$?
+	[ "$rc" -eq 0 ] || {
+		pos_say 'a bare non-git fixture was refused a target (rc='"$rc"'), which rewrites'
+		pos_say "every fixture above it: $out"; return 1; }
+	[ "$out" = "$bare $bare/factory/log" ] || {
+		pos_say 'the bare fixture lost its old default -- the plant is the world there:'
+		pos_say "expected '$bare $bare/factory/log', got '$out'"; return 1; }
+	return 0
+}
+claim_leg 'the default refuses to supervise its own harness' split_refuses_implicit_self_target
+
+# ...and the control that says that refusal is load-bearing in BOTH directions: invert the
+# polarity of the guard -- refuse only when the knob was set explicitly -- and the leg has to go
+# red. A leg that stayed green over that could not tell "the harness is never its own target by
+# silence" from "the harness is never its own target at all", which is the difference between a
+# guard and a wall.
+split_self_target_control_red() {
+	local mut=$work/split-ref-ctrl-common.sh line
+	line=$(grep -nF 'if [ -z "$_factory_root_explicit" ]' "$HERE/common.sh" | cut -d: -f1 | head -n 1)
+	[ -n "$line" ] || {
+		pos_say 'the guard line this control aims at is not in common.sh any more, so the'
+		pos_say 'control aims at nothing and the leg above it reads untested.'; return 1; }
+	sed "${line}s/ -z / -n /" "$HERE/common.sh" >"$mut" || return 1
+	if cmp -s "$mut" "$HERE/common.sh"; then
+		pos_say "the control mutated nothing at common.sh:$line, so nothing could go red:"
+		pos_say 'the sed pattern and the shipped guard have parted'; return 1
+	fi
+	if split_refuses_implicit_self_target "$mut" >/dev/null 2>&1; then
+		pos_say 'the leg passed with the guard inverted: it does not watch WHICH arm refuses, so'
+		pos_say 'any future rewrite of the guard reads green whatever it decides.'
+		return 1
+	fi
+	return 0
+}
+claim_leg 'control: an inverted self-target guard goes red' split_self_target_control_red
+# ...and the arm the plant above cannot express: the reader run from a directory that is no git
+# checkout at all. That is where `set -euo pipefail` bites -- a command substitution whose
+# pipeline fails ends the script at the ASSIGNMENT, before the guard's own `if`, so the refusal
+# this branch exists to add never runs and the operator is handed a bare 128 that prints nothing.
+# Measured on fa0c3587: `main` answered that same call with the label. rc alone cannot tell 2
+# from 128, so the grep on the wording is the load-bearing half -- and the fixture's premise is
+# asserted first, because a probe dir sitting under a checkout would exercise the other arm and
+# read green while this one went untested.
+split_refuses_from_a_non_git_dir() {
+	local box h rc nogit
+	box=$(split_tree_plant ref) || { pos_say 'the two-tree plant could not be written'; return 1; }
+	h=$box/harness
+	nogit=$(mktemp -d "$work/split-nogit-XXXX") || return 1
+	if git -C "$nogit" rev-parse --git-dir >/dev/null 2>&1; then
+		pos_say "the probe dir $nogit sits INSIDE a git checkout, so this leg would exercise"
+		pos_say 'the standing-in-a-target arm and report green with the non-git arm untested.'
+		return 1
+	fi
+	(cd -- "$nogit" && env -u FACTORY_DIR -u FACTORY_ROOT -u FACTORY_HARNESS -u FACTORY_TREES \
+		-u FACTORY_LOG -u FACTORY_LEDGER -u FACTORY_RUN -u FACTORY_HALT \
+		bash "$h/factory/escalation-label.sh") >"$box/a3" 2>&1
+	rc=$?
+	[ "$rc" -eq 2 ] || {
+		pos_say 'a bare reader with no git anywhere above it did not refuse with exit 2 (it gave'
+		pos_say "$rc -- 128 means set -e killed the script at the assignment, so the refusal"
+		pos_say 'never ran and nothing at all was printed):'; pos_say "$(cat "$box/a3")"; return 1; }
+	grep -qF 'is the harness itself' "$box/a3" || {
+		pos_say 'the non-git arm ended on a status instead of the refusal. The words are the half'
+		pos_say 'that proves the guard ran, because rc cannot separate 2 from 128:'
+		pos_say "$(cat "$box/a3")"; return 1; }
+	return 0
+}
+claim_leg 'a bare reader outside any checkout still refuses' split_refuses_from_a_non_git_dir
+
 
 install_nobase_refuses() {
 	pos_install "$pos_nobase" "$pos_nobase" --install
@@ -15046,6 +15296,20 @@ unit_records_its_own_name() {
 		pos_say 'the recorded name appears somewhere other than its own line, so removing that line'
 		pos_say 'would not remove the value from the unit:'; pos_say "$b"; return 1
 	fi
+	# The `@REPO@`/`@HARNESS@` mapping, pinned. Every leg above renders with root == harness, so
+	# the two substitutions are indistinguishable in them: swap them in install-timer.sh's render()
+	# and the whole suite stays green while every installed timer execs the target and watches the
+	# harness. Two DISTINCT trees plus one grep per side is the only thing that separates them, and
+	# each message names which side of the pair it is holding.
+	local t2
+	t2=$(pos_clone splittarget) || return 1
+	pos_install "$t2" "$pos_current" --install --dry-run >/dev/null 2>&1
+	printf '%s' "$pos_out" | grep -qxF "ExecStart=$pos_current/factory/factory.sh" || {
+		pos_say 'the rendered unit does not exec the HARNESS tree it was installed from:'
+		pos_say "$pos_out"; return 1; }
+	printf '%s' "$pos_out" | grep -qxF "Environment=FACTORY_ROOT=$t2" || {
+		pos_say 'the rendered unit does not point Environment=FACTORY_ROOT at the TARGET tree:'
+		pos_say "$pos_out"; return 1; }
 	return 0
 }
 claim_leg 'the unit records the name it was installed under' unit_records_its_own_name
@@ -15308,6 +15572,19 @@ install_move_is_said() {
 		pos_say 'an install that moves the loop does not say so:'; pos_say "$pos_out"; return 1; }
 	printf '%s' "$pos_out" | grep -qF 'the HALT path' || {
 		pos_say 'the move notice omits what moves with the tree:'; pos_say "$pos_out"; return 1; }
+	# H-0407: the clause that says WHERE that state lives, and the absence of the sentence this
+	# head first shipped -- "the journal, HALT path and dirty tree follow FACTORY_ROOT ... not with
+	# a code move" -- which is backwards from `common.sh`, where every one of them resolves under
+	# `$FACTORY_DIR`, beside the code. An operator following the false sentence tails a journal the
+	# install they just ran has moved: #260's silence with a printed alibi.
+	printf '%s' "$pos_out" | grep -qF 'live beside the harness' || {
+		pos_say 'the move notice does not say where the state it names lives:'; pos_say "$pos_out"; return 1; }
+	if printf '%s' "$pos_out" | grep -qF 'follow FACTORY_ROOT'; then
+		pos_say 'the move notice promises the journal travels with the TARGET again, which is'
+		pos_say 'the opposite of what common.sh resolves, and would leave a healthy-looking'
+		pos_say 'install writing a journal nobody is told to look in:'
+		pos_say "$pos_out"; return 1
+	fi
 	jline=$(grep -h 'UNIT-TREE' "$pos_log/supervisor.log" 2>/dev/null | tail -n 1 || true)
 	printf '%s' "$jline" | grep -qF "UNIT-TREE old=$pos_stale" || {
 		pos_say 'the move is not in the journal, where the next reader looks:'
@@ -15324,6 +15601,8 @@ install_move_is_said() {
 	pos_install "$pos_current" "$pos_current" --install --name posfix-factory --dry-run
 	printf '%s' "$pos_out" | grep -qF 'the loop MOVES from' || {
 		pos_say 'a dry run that would move the loop is silent about it:'; pos_say "$pos_out"; return 1; }
+	printf '%s' "$pos_out" | grep -qF 'live beside the harness' || {
+		pos_say 'the dry run shows the move without showing what it carries:'; pos_say "$pos_out"; return 1; }
 	after=$(find "$pos_u" -type f 2>/dev/null | sort)
 	[ "$before" = "$after" ] || {
 		pos_say 'the dry run wrote into the unit directory:'; pos_say "$after"; return 1; }
@@ -23124,6 +23403,95 @@ lm_leg_recorded_beats_derived() {
 }
 claim_leg 'log-move: a named directory beats the inferred one' lm_leg_recorded_beats_derived
 
+# H-0407 moved `root=` off the code tree: on a split install it names the TARGET, so a PASS line that
+# names no directory would derive `<target>/factory/log` -- a journal the pass never wrote, printed as
+# `old=` on a LOG-MOVED line and believed. The pass line names its own directory now, so the answer is
+# a record, and the only lines left that need deriving are ones a machine wrote before the split, where
+# `root=` really was the code tree.
+cat >"$lm_dir/split-pass" <<'F'
+2026-11-12T10:00:01.000000+00:00 h factory.sh[1]: 2026-11-12T10:00:01Z PASS units=3 dry=0 budget=5400s root=/watched/target repo=/harness/checkout log=/harness/checkout/factory/log trees=/watched/wt
+F
+cat >"$lm_dir/split-pass-stale" <<'F'
+2026-11-12T10:00:00.500000+00:00 h factory.sh[1]: 2026-11-12T10:00:00Z PASS units=1 dry=0 budget=5400s root=/old/harness trees=/old/wt
+2026-11-12T10:00:01.000000+00:00 h factory.sh[1]: 2026-11-12T10:00:01Z PASS units=3 dry=0 budget=5400s root=/watched/target repo=/harness/checkout log=/harness/checkout/factory/log trees=/watched/wt
+F
+
+# What the arm answers when the two trees are apart, and the wrong answer it must not give.
+lm_leg_split_pass_names_its_own_log() {
+	local shape='' wrong=''
+	shape=$(lm_fields "$(lm_ask "$lm_dir/split-pass" 1)")
+	wrong="/watched/target/factory/log|2026-11-12T10:00:01Z|derived"
+	[ "$shape" = "/harness/checkout/factory/log|2026-11-12T10:00:01Z|recorded" ] || {
+		lm_say "a split pass line answered: $shape"
+		lm_say "want the log= directory with how=recorded."
+		lm_say "If this answers $wrong the reader has taken the TARGET for the code"
+		lm_say "tree, which is the reading H-0407 retired: it prints an old= path that"
+		lm_say "journal never existed, and misses a move of the one that did."; return 1; }
+	# The newest line still wins the record slot, so a stale pre-split PASS above the split one cannot
+	# drag the answer back to a derived path: this is the same journal with an older line under it.
+	[ "$(lm_fields "$(lm_ask "$lm_dir/split-pass-stale" 1)")" = "$shape" ] || {
+		lm_say "adding an older root=-only PASS line under the split one changed the answer to"
+		lm_say "$(lm_fields "$(lm_ask "$lm_dir/split-pass-stale" 1)") -- a named record has to"
+		lm_say "outrank an inference however deep the inference sits."; return 1; }
+	lm_say "a split pass line names its own journal, and the record outranks the older root=" >&2
+	return 0
+}
+claim_leg 'log-move: a split PASS line answers with its own directory' lm_leg_split_pass_names_its_own_log
+
+# The control that says the leg above reads the shipped parser rather than the fixture: mute the
+# `log=` read in a copy of common.sh. A mutation that matches nothing is the same comment as no
+# control at all, so the aim line is pinned first.
+lm_control_split_leg_red_without_the_log_read() {
+	local mut=$work/lm-log-ctrl-common.sh line shape=''
+	line=$(grep -nF 'dir = pass_field(mark, "log")' "$HERE/common.sh" | cut -d: -f1 | head -n 1)
+	[ -n "$line" ] || {
+		lm_say 'the log= read this control aims at is not in common.sh any more, so the'
+		lm_say 'control aims at nothing and the leg above it reads untested.'; return 1; }
+	sed "${line}s/\"log\"/\"logx\"/" "$HERE/common.sh" >"$mut" || return 1
+	if cmp -s "$mut" "$HERE/common.sh"; then
+		lm_say "the control mutated nothing at common.sh:$line, so nothing could go red:"
+		lm_say 'the sed pattern and the shipped read have parted'; return 1
+	fi
+	shape=$(LM_FIXTURE="$lm_dir/split-pass" LM_DUMB=0 LM_UNIT=plrev260b.service FACTORY_ROOT="$work" \
+		PATH="$lm_bin:$PATH" bash -c '. "$1" 1>/dev/null
+			factory_service_unit() { printf "%s\n" "$LM_UNIT"; }
+			factory_log_journal_tail | factory_log_prev_record | tr "\t" "|"' _ "$mut" 2>/dev/null)
+	[ "$shape" != "/harness/checkout/factory/log|2026-11-12T10:00:01Z|recorded" ] || {
+		lm_say 'the leg stayed green with the log= read muted, so it never read the field;'
+		lm_say 'any rewrite of the parser reads green whatever it answers.'; return 1; }
+	lm_say "with the log= read muted the parser answers ${shape:-<no record>} instead: the leg is a gate" >&2
+	return 0
+}
+claim_leg 'control: muting the log= read goes red' lm_control_split_leg_red_without_the_log_read
+
+# And the emitter half. The two legs above replay transcripts; a transcript is written by this suite,
+# so nothing in them proves the shipped pass line CARRIES the field. One grep at the emitter, and one
+# at the reader: drop either and this goes red, which is the pair the derived path needs to stay dead.
+lm_leg_emitter_carries_both_trees() {
+	local emitter='' reader=''
+	emitter=$(grep -n 'log_event "PASS units=' "$HERE/factory.sh" | head -n 1)
+	[ -n "$emitter" ] || {
+		lm_say 'the PASS emitter is not in factory.sh any more; this leg has no subject.'; return 1; }
+	printf '%s\n' "$emitter" | grep -qF 'log=$FACTORY_LOG' || {
+		lm_say "the shipped PASS line no longer names its own journal directory:"
+		lm_say "  $emitter"
+		lm_say "Under the split a line without log= is read as root=/factory/log, and root= is the"
+		lm_say "TARGET: every LOG-MOVED old= on a split install would name a journal that never"
+		lm_say "existed. That is the #260 sentence, aimed at the wrong file."; return 1; }
+	printf '%s\n' "$emitter" | grep -qF 'repo=$FACTORY_HARNESS' || {
+		lm_say "the shipped PASS line no longer names the code tree it ran:"
+		lm_say "  $emitter"
+		lm_say "Two trees, and a reader that can only see one of them cannot tell which one moved."; return 1; }
+	reader=$(grep -nF 'dir = pass_field(mark, "log")' "$HERE/common.sh" | head -n 1)
+	[ -n "$reader" ] || {
+		lm_say 'common.sh no longer reads a log= field off a PASS line, so the emitter above'
+		lm_say 'writes a field nobody looks at -- and the parser is back to deriving the target.'
+		return 1; }
+	lm_say "the pass line carries repo= and log=, and common.sh reads the field back" >&2
+	return 0
+}
+claim_leg 'log-move: the pass line emits both trees and its own directory' lm_leg_emitter_carries_both_trees
+
 lm_leg_quoted_unread() {
 	local rc=0 naive=''
 	lm_rc "$lm_dir/quoted" 1 || rc=$?
@@ -23907,17 +24275,31 @@ cv_one_sleep() {
 claim_leg 'the probe waits once for the batch, not once per open ticket' cv_one_sleep
 
 # --- the call site --------------------------------------------------------------------------------
+# H-0411 split the closeout into factory_merge_finalize so the auto-enqueue sweep runs the SAME
+# finalize on a merge GitHub completed. The contract this leg holds did not change -- the ledger
+# stamp precedes the closure verify, and no closeout happens before the stamp -- but the split
+# MOVED where the guarantee lives: the arm no longer stamps at all, so stamp-first is structural
+# (the stamp line sits above the verify line INSIDE finalize), and what the dispatcher side must
+# still prove is the original load-bearing fact -- factory_merge reaches the closeout through
+# EXACTLY ONE finalize call. Deleting that call reddens here as deleting the old call site did;
+# duplicating it reddens the count.
 cv_leg_call_site() {
-	local here end stamped verify
+	local here end fhere fend stamped verify
 	here=$(grep -n '^factory_merge() {' "$HERE/factory.sh" | cut -d: -f1)
+	[ -n "$here" ] || return 1
 	end=$(awk -v a="$here" 'NR>a && /^\}/ {print NR; exit}' "$HERE/factory.sh")
-	stamped=$(awk -v a="$here" -v b="$end" \
+	fhere=$(grep -n '^factory_merge_finalize() {' "$HERE/factory.sh" | cut -d: -f1)
+	[ -n "$fhere" ] || return 1
+	fend=$(awk -v a="$fhere" 'NR>a && /^\}/ {print NR; exit}' "$HERE/factory.sh")
+	stamped=$(awk -v a="$fhere" -v b="$fend" \
 		'NR>=a && NR<=b && /factory_ledger_now "pr:\$pr" merged-at/ {print NR; exit}' "$HERE/factory.sh")
-	verify=$(awk -v a="$here" -v b="$end" \
+	verify=$(awk -v a="$fhere" -v b="$fend" \
 		'NR>=a && NR<=b && /factory_verify_closure "\$pr"/ {print NR; exit}' "$HERE/factory.sh")
-	[ -n "$stamped" ] && [ -n "$verify" ] && [ "$verify" -gt "$stamped" ]
+	[ -n "$stamped" ] && [ -n "$verify" ] && [ "$verify" -gt "$stamped" ] || return 1
+	[ "$(awk -v a="$here" -v b="$end" \
+		'NR>=a && NR<=b && /factory_merge_finalize "\$pr"/ {c++} END {print c+0}' "$HERE/factory.sh")" = 1 ]
 }
-claim_leg 'the call site sits in factory_merge, after the ledger stamp' cv_leg_call_site
+claim_leg 'the closeout stamps before it verifies, and merge reaches it through one finalize call' cv_leg_call_site
 
 # --- control: does this section bite? -------------------------------------------------------------
 # Empty the shipped function's body and the open-ticket legs must go red. A section that stays green
@@ -25170,7 +25552,22 @@ ask_prompt_carries_no_name() { # ask_prompt_carries_no_name [root] -- no literal
 	# rendering against. The rc is read before anything negates it (H-0259), and the reader's own
 	# words are kept, so a refusal names the arm that fired instead of only saying it refused.
 	box=$(mktemp -d "$work/ask-name-XXXX") || return 1
-	name=$(cd -- "$root" 2>/dev/null &&
+	# H-0407: a bare reader standing in the harness's OWN checkout now refuses by design -- the
+	# harness is no longer implicitly its own target. The names this leg compares against are the
+	# shipped defaults, and defaults render only where a target exists, so the bare call asks a
+	# planted checkout: the shipped files one level DOWN inside a fresh forge tree, which is what
+	# a watched clone is. The forge repo above the plant is no decoration -- measured above,
+	# `git -C "$FACTORY_DIR/.." worktree list` kills a bare reader on a plant that is no forge.
+	local reader_root=$root
+	if [ -z "${1:-}" ] && git -C "$root" rev-parse --git-dir >/dev/null 2>&1; then
+		reader_root=$box/harness
+		if ! { esc_ctrl_copy "$reader_root" >/dev/null && git init -q "$box" >/dev/null; }; then
+			printf '            the planted watched checkout could not be written, so the\n' >&2
+			printf '            shipped default has nowhere to be read from\n' >&2
+			return 1
+		fi
+	fi
+	name=$(cd -- "$reader_root" 2>/dev/null &&
 		env -u FACTORY_DIR -u FACTORY_ROOT -u FACTORY_HARNESS -u FACTORY_TREES \
 			-u FACTORY_LOG -u FACTORY_ESCALATION_LABEL \
 			bash ./factory/escalation-label.sh 2>"$box/err")
@@ -27774,7 +28171,8 @@ claim_leg 'trunk: defaults to FACTORY_BASE' tci_branch_env
 # counts 220 pointers into this file and 163 of them carry the quotation the gate compares -- so one line
 # inserted above any of their coordinates is 163 refusals. The highest coordinate any of them names is
 # 25590, read off every row because the listing is sorted by entry and not by number, and nothing in the
-# tracked tree is cited above it: `NEXT.md` reaches 21732, `scripts/check-decisions.py` 11568,
+# tracked tree is cited above it: `NEXT.md` reached 21732 before #67 moved the wave pages under
+# `NEXT/` (the index that remains is cited by nothing), `scripts/check-decisions.py` 11568,
 # `docs/factory.md` 4120. A block added below 25590 therefore moves no promise anyone wrote. Added above
 # it, the anchored rows go red for the next unit to find and the 57 that carry no quotation move in
 # silence, because the gate compares only what it can open. Anyone who moves this block up owes that
