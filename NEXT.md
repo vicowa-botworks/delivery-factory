@@ -126,3 +126,18 @@ expectation, no `ci.yml`, no label, no harness code, in either repository. No co
 - What a quarantine hands you is bytes to re-read, not numbers to quote: wave twenty-four carries wave
   twenty-three's recovery lesson forward unchanged — diff restored files against the stash and the
   mirror patch before any of their content reaches a page.
+
+
+## Merge note (2 Dec): #62, #63 and #64 all merged — the backlog this page names is gone
+
+This page measured "#62/#63/#64 open, approved, clean, unmerged" (~21:34Z, 1 Dec) and expected "a merge
+of any of them will" re-dirty this file — it happened three times over before this wave could land:
+#62 as `a9b3898`, #63 as `2f744e5fd`, #64 as `eef70667a`. Those rows are expired truth, corrected here
+by dated note and never by edit, per #337 and per the pattern waves 22 and 23 each recorded in turn.
+The sentences wave 23's page needed corrected in its three review rounds — the false `#526` merge
+claim, the finding-number mis-citation, and correction note 3's own unwitnessed replacement sentence,
+retired by note 4's empty witnessed statement — are **not repeated anywhere on this page** (checked
+line-by-line against the re-review findings), so those corrections retire with the text they corrected
+and the record stays in `H-0442`, `H-0443` and git history. #67 is filed to end this hand-off's
+rewrite-and-re-dirty cycle for good: one file per wave under `NEXT/`, and a stub nobody touches.
+Only `NEXT.md` conflicted in this merge; the measured gates at this head are posted on the pull request.
