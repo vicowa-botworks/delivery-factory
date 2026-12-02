@@ -210,3 +210,13 @@ head `0bbd9cad6`, wave 22 taking the same folded-in convention this wave used to
 merges before this wave does, the same arithmetic applies forward: this hand-off supersedes wave 22's
 text the way wave 22's superseded wave 21's, and the correction lands as a dated note, never an edit.
 Only `NEXT.md` conflicted in this merge; the measured gate at this head is posted on the pull request.
+
+
+## Merge note 2 (2 Dec, later): the forward arithmetic arrived — #63 merged
+
+`agent/parked-row-twenty-second-park` (#63) landed in `main` as `2f744e5fd` minutes after the note above
+was written, re-dirtying this file exactly as that note predicted. Wave 22's text is now trunk's; this
+wave's page supersedes it the way wave 22's superseded wave 21's — by the newer file plus this dated
+note, never by editing the older one. Only `NEXT.md` conflicted again; gates re-measured at the new head
+and posted on the pull request. This file's own layout is under challenge as #67 (one file per wave, so
+the next wave never rewrites this one); if #67 lands, notes like these stop being merge obligations.
