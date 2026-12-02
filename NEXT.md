@@ -86,3 +86,17 @@ came to write is already trunk, and writing a second one was declined in `H-0444
   `<repo>/../wt`, so every repository under `/home/rodney/prj` shares `/home/rodney/prj/wt`, and
   `factory_slug` keys the tree name on the branch alone. Trunk's origin guard is what makes that
   survivable; give it a real dispatch to prove itself on after the fast-forward.
+
+
+## Merge note (2 Dec): the four approved pulls this page waits on have landed
+
+This page (23:10–23:30Z, 1 Dec) opens by naming its unmerged predecessors — #65 and "the three other
+approved pulls this human move would land". All of it has since landed, read from trunk rather than
+memory: #62 `a9b3898`, #63 `2f744e5fd`, #64 `eef70667a`, #65 with trunk advancing to `d364e327b`, wave
+24's page (`H-0443`) in trunk beneath this one. The rows above saying #65 is "unmerged" are expired
+truth, corrected here by dated note and never by edit — the rule waves 22, 23 and 24 each recorded in
+turn, and the reason #67 exists: one hand-off file per wave so a later page never rewrites or re-waits
+on an earlier one. This page is not a wave page; it is the identity-guard record beside `H-0444`, and
+the guard it reads is in trunk from the #16 work (`H-0434`), re-run here against the foreign tree only
+to record the refusal. Only `NEXT.md` conflicted in this merge; the code files applied unchanged; the
+measured gates at this head are posted on the pull request.
