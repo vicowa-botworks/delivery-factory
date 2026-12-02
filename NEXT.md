@@ -198,3 +198,15 @@ product row (`#527` reads `["question"]`), which no agent may set.
   diffing the page against `stash@{0}:NEXT.md` and reading the mirror patch's hunk header, and then re-derived
   the digest claim by fetching both .debs (the tenth run above is that run). The lesson is this row's own rule,
   aimed back at it: re-read the bytes a quarantine hands you before you quote them.
+
+
+## Merge note (2 Dec): #62 merged; this wave still stands as written
+
+`agent/parked-row-twenty-first-park` (#62) landed in `main` as `a9b3898` while this wave was open, so the
+row above reading "#62 ... OPEN / APPROVED / MERGEABLE / CLEAN" (measured 2026-12-01 ~20:3xZ) is expired
+truth, corrected here rather than in place, per #337's own rule; its decision file `H-0440` is in trunk
+with the merge. `#63` was still open at this writing — its `NEXT.md` conflict was fixed the same day at
+head `0bbd9cad6`, wave 22 taking the same folded-in convention this wave used toward it — and if #63
+merges before this wave does, the same arithmetic applies forward: this hand-off supersedes wave 22's
+text the way wave 22's superseded wave 21's, and the correction lands as a dated note, never an edit.
+Only `NEXT.md` conflicted in this merge; the measured gate at this head is posted on the pull request.
