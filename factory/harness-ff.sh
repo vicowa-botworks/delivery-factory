@@ -128,13 +128,17 @@ fi
 # string below is parsed now, so it survives the merge's byte churn by being memory, not file.
 FACTORY_FF_CLAIM_FILE=''
 ff_claim_unit='harness-ff'
+FACTORY_CLAIM_WINDOW=${FACTORY_CLAIM_WINDOW:-300}
 
 # The EXIT trap is the claim's release for EVERY path out of this process -- success, refusal
 # arm, and death alike -- which makes "release as your last act there" (AGENTS.md) a property of
 # the trap rather than a line someone must remember at each exit. The string is parsed now and
 # the helper was parsed at source time, so both survive the merge rewriting the files under
-# this interpreter. Only SIGKILL escapes a trap; the claim file then ages out at
-# FACTORY_CLAIM_TTL, which is the protocol's own answer to killed writers (H-0340).
+# this interpreter. Only SIGKILL escapes a trap, and the claim then reads HELD until its deadline,
+# so this writer names its own bound: `FACTORY_CLAIM_WINDOW` (300 s) instead of the mint's default,
+# which is a pass's ceiling plus slack -- right for a tick, forty-six minutes for a process that
+# holds the tree for one fetch and one merge. A `claim-held` line naming `harness-ff` beside a dead
+# pid is that window; it expires, or a person releases it (H-0340).
 trap '
 	rm -rf -- "$FACTORY_FF_COPY" 2>/dev/null || true
 	if [ -n "${FACTORY_FF_CLAIM_FILE:-}" ]; then
@@ -290,9 +294,16 @@ if factory_halted; then
 	log_event "HARNESS-FF-REFUSED halted tree=$ff_tree reason=$(factory_halt_reason) -- the queue halted while this repair was in flight; the tree did not move"
 	exit 0
 fi
-if ! ff_moved=$(git -C "$ff_tree" merge --ff-only "$ff_ref" 2>&1); then
+# The merge carries the house fetch bound too: this process runs inside the unit's START job, so a
+# merge that wedges on a lock file or a hung worktree would hold the queue's deadline, and the kill
+# would mark the unit failed with no line of ours in the journal. rc is printed because 124 is that
+# kill, and a refusal that hides which death it was is a number a person chases for nothing.
+ff_rc=0
+ff_moved=$(timeout --signal=TERM --kill-after=5 "$FACTORY_FETCH_TIMEOUT" \
+	git -C "$ff_tree" merge --ff-only "$ff_ref" 2>&1) || ff_rc=$?
+if [ "$ff_rc" -ne 0 ]; then
 	ff_err=$( { printf '%s\n' "$ff_moved" | grep -e '^error:' -e '^fatal:' | head -1; } || true)
-	log_event "HARNESS-FF-REFUSED not-ff-only tree=$ff_tree git=${ff_err:-${ff_moved##*$'\n'}} -- every condition said fast-forward and git still refused; the tree did not move"
+	log_event "HARNESS-FF-REFUSED not-ff-only tree=$ff_tree rc=$ff_rc git=${ff_err:-${ff_moved##*$'\n'}} -- every condition said fast-forward and git still refused; the tree did not move"
 	exit 0
 fi
 

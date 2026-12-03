@@ -118,3 +118,10 @@ widen the pass's `#489` gate to let the pass move its own harness tree — that 
 withheld twice (H-0056, H-0418). `install.sh --verify` answers the `repair-hook` row for whether the
 arm is live: a `warn` there means the tree the timer execs will wait for a hand pull, the state #21
 priced at 26,108 s of tick ceiling on one parked row.
+
+Descriptor 9 is the run lock and it belongs to the process that took it. A background spawn from
+`factory/factory.sh` closes it (`9>&-`): an advisory lock is held by every process that has the descriptor
+open, so one descendant that outlives the pass keeps every later activation — and the post-pass repair of
+`H-0453` — out of the run dir for the descendant's own lifetime, with no pass running to release it and no
+`LOCK-SKIPPED` row anywhere to say so (`H-0454`, pinned by
+`factory/selftest.d/592-run-lock-dies-with-the-pass.sh`).

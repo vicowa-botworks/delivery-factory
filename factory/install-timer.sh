@@ -436,7 +436,7 @@ render() {
 		-e "s#@NAME@#$(sed_replacement "$NAME")#g" \
 		-e "s#@PATHS@#$(sed_replacement "$BIN_DIRS:/usr/local/bin:/usr/bin:/bin")#g" \
 		-e "s#@INTERVAL@#$(sed_replacement "$INTERVAL")#g" \
-		-e "s#@STOP@#$(sed_replacement "$STOP")#g" \
+		-e "s#@STOP@#$(sed_replacement "$((STOP + FACTORY_FETCH_TIMEOUT * 2 + 30))")#g" \
 		-e "s#@STOP_TIMEOUT@#$(sed_replacement "$STOP_TIMEOUT")#g" \
 		-e "s#@REVIEWER@#$(sed_replacement "$FACTORY_REVIEWER")#g" \
 		-e "s#@REVIEWER_TEAM@#$(sed_replacement "$FACTORY_REVIEWER_TEAM")#g" \
@@ -597,13 +597,14 @@ MemoryMax=@MEM_MAX@
 # the first write, which is what AGENTS.md requires of EVERY writer into a harness tree. It merges
 # `--ff-only` onto a clean pure-descendant tree or journals `HARNESS-FF-REFUSED <condition>`, and it
 # always exits 0: a non-zero post-exec marks the unit `failed`, which would re-create exactly the
-# misleading `Failed with result 'exit-code'` the exit-8 note above exists to prevent.
-#
-# Nothing here needs `daemon-reload` after a move, and that is the property that makes the hook
-# enough on its own: the ExecStart line is a path that never changes, so the next activation execs
-# the merged bytes with no re-arm -- the reason the pass had to stop with FACTORY_EXIT_RERUN is that
-# IT was still reading those bytes, and this hook starts after the reader is gone.
-ExecStartPost=@HARNESS@/factory/harness-ff.sh
+# misleading `Failed with result 'exit-code'` the exit-8 note above exists to prevent. The `-` prefix
+# is that argument for a command that never starts at all: a tree moved back to a revision without
+# this script (`git revert` is this repository's rollback) would fail at exec with status 203 on every
+# activation and journal nothing, because the journalling code IS the missing file. `H-0454` measures
+# two further facts about this instant: the stop-window probe outlives the pass, so it must not inherit
+# descriptor 9, and a post-exec runs inside the start job, so @STOP@ renders the pass ceiling plus
+# this script's own bound (FACTORY_FETCH_TIMEOUT twice, for the fetch and the merge, and 30 s slack).
+ExecStartPost=-@HARNESS@/factory/harness-ff.sh
 UNIT
 )
 

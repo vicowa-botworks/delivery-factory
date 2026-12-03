@@ -365,13 +365,13 @@ do_verify() {
 	else
 		check status-reads fail "factory.sh --status answered nothing"
 	fi
-	# Is the fenced repair of the harness checkout armed (#21)? Read off systemd, like every row
-	# above: the file on disk and the loaded unit can disagree, and the question a person is asking
-	# is whether the loop will still need them tomorrow. `warn`, never `fail` -- an install predating
-	# #21 is a working install, and a row that reddens one would make `--verify` refuse the very
-	# diagnosis it is for. What it does say is the command that arms it, because the drift it prevents
-	# is silent until a queue starts spending ticks on it.
-	postline=$( { systemctl --user cat "$NAME.service" 2>/dev/null || true; } | sed -n 's/^ExecStartPost=//p' | head -1)
+	# Is the fenced repair of the harness checkout armed (#21)? Read off systemd, like every row above:
+	# `install-timer.sh --install --dry-run` writes no files at all, so a rehearsal answers nothing about
+	# what the manager will run, and a loaded unit and a file on disk can disagree anyway. `warn`, never
+	# `fail` -- an install predating #21 is a working install, and a row that reddens one would make
+	# `--verify` refuse the very diagnosis it is for. What it does say is the command that arms it,
+	# because the drift it prevents is silent until a queue starts spending ticks on it.
+	postline=$( { systemctl --user cat "$NAME.service" 2>/dev/null || true; } | sed -n 's/^ExecStartPost=-\{0,1\}//p' | head -1) # systemd's `-` prefix is not part of the path (H-0454)
 	if [ -z "$postline" ]; then
 		check repair-hook warn "no ExecStartPost, so a harness checkout behind its trunk still waits for a hand pull (#21) -- re-run install.sh --target ${rootline:-<the target the unit names>} to arm the repair"
 	elif [ "${postline##*/}" = "harness-ff.sh" ]; then

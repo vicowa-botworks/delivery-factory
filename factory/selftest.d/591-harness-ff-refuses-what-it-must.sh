@@ -74,6 +74,11 @@ it591_journal() { cat "$it591_work/log/supervisor.log" 2>/dev/null; }
 
 # it591_run <script> [args...] -- one repair of the fixture tree, from the named copy of the script.
 it591_run() {
+	local -a envkv=()
+	while [ "$#" -gt 0 ] && [ "${1%=*}" != "$1" ]; do
+		envkv+=("$1")
+		shift
+	done
 	local script=$1
 	shift
 	env PATH="$PATH" HOME="$it591_work/home" \
@@ -82,7 +87,7 @@ it591_run() {
 		FACTORY_ROOT="$it591_work/target" \
 		FACTORY_HARNESS="$it591_harness" FACTORY_BASE=main FACTORY_TREES="$it591_work/trees" \
 		FACTORY_HALT="$it591_work/dir/HALT" \
-		GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+		GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null "${envkv[@]+"${envkv[@]}"}" \
 		bash "$script" "$@" 2>&1
 }
 it591_self() { it591_run "$it591_harness/factory/harness-ff.sh"; }
@@ -134,12 +139,27 @@ claim_leg 'a fork has no fast-forward, so none is tried' it591_ahead_is_refused
 
 it591_lock_is_refused() {
 	it591_plant || { it591_say 'precondition: the behind tree cannot be planted.'; return 1; }
-	# A real flock, held in the background by a process that execs `sleep` so its name is stable while
-	# the repair asks (the `locksk_hold` shape in this file). The descriptor must be open in the holder
-	# BEFORE the repair runs, hence the margin: this is scheduling, not a wait on a nameable event.
-	bash -c 'exec 9>"$1"; flock -n 9 || exit 9; exec sleep 45' _ "$it591_work/run/lock" &
+	# A real flock, held by a background process that execs `sleep` so its name is stable while the
+	# repair asks. The margin is an event, not a nap: the holder writes its marker only AFTER
+	# `flock -n` returns, so the file appearing is proof the descriptor is locked -- the first version
+	# of this leg guessed at 0.3 s, which is a race that happens to win on an idle box.
+	local sig=$it591_work/lock-held
+	rm -f -- "$sig"
+	bash -c 'exec 9>"$1"; flock -n 9 || exit 9; : >"$2"; exec sleep 45' \
+		_ "$it591_work/run/lock" "$sig" &
 	it591_holder=$!
-	sleep 0.3
+	local waited=0
+	while [ ! -e "$sig" ] && [ "$waited" -lt 200 ]; do
+		sleep 0.05
+		waited=$((waited + 1))
+	done
+	[ -e "$sig" ] || {
+		it591_say 'the holder never reported the descriptor locked, so the refusal below proves nothing.'
+		kill -- "$it591_holder" 2>/dev/null || true
+		wait -- "$it591_holder" 2>/dev/null || true
+		it591_holder=''
+		return 1
+	}
 	local before rc=0
 	before=$(it591_head)
 	it591_self >/dev/null || true
@@ -174,6 +194,61 @@ it591_claim_is_refused() {
 	return 0
 }
 claim_leg 'a claimed tree is refused by the protocol' it591_claim_is_refused
+
+# `F3` of `H-0454`. The harness root can arrive as a literal, because `factory/install-timer.sh` puts
+# it in the unit's own `Environment=` line and systemd does NOT expand `$PWD` there for a non-root
+# user -- measured on this box by installing a probe unit whose ExecStart was `/bin/sh -c 'printf
+# %s > …' "$PWD"`: the file held the six characters `$PWD`, while a sibling `sh -c 'echo $PWD'` in the
+# same unit printed the directory. So the value this script trusts may be a metacharacter string, and
+# the guard has to refuse it rather than let a glob decide which tree is the harness.
+it591_unexpanded_root_is_refused() {
+	it591_plant || { it591_say 'precondition: the behind tree cannot be planted.'; return 1; }
+	local before out
+	before=$(it591_head)
+	# The literal that actually reaches this box from an `Environment=` line: systemd does not expand
+	# `$PWD` for a non-root user, so the value can arrive as those five characters. Measured on this box
+	# by installing a probe unit whose ExecStart was `/bin/sh -c 'printf %s > …' "$PWD"`: the file held
+	# `$PWD`, while a sibling `sh -c 'echo $PWD'` in the same unit printed the directory.
+	out=$(it591_run 'FACTORY_HARNESS=$PWD' "$it591_harness/factory/harness-ff.sh")
+	it591_journal | grep -qF 'HARNESS-FF-REFUSED no-harness FACTORY_HARNESS=$PWD' || {
+		it591_say 'a harness root handed over as the unexpanded word `$PWD` was not refused by name.'
+		it591_say 'The value names no tree this script stands in, and a repair that guessed one would'
+		it591_say 'move a checkout nobody asked it to move. Output and journal:'
+		printf '%s\n' "$out" | tail -2 | it591_say
+		it591_journal | tail -2 | it591_say
+		return 1
+	}
+	[ "$(it591_head)" = "$before" ] || {
+		it591_say 'the unexpanded word moved the tree anyway.'
+		return 1
+	}
+	# Now the shape a glob would turn into another tree. `ha?ness` and `harness` differ by one character,
+	# so an unquoted expansion of a root named with `?` matches the real fixture -- which is planted
+	# behind, and would be merged by a match. The copy really named `ha?ness` is not a repository, so
+	# the honest outcome is a refusal naming the literal path, and the fixture beside it unmoved.
+	rm -rf -- "$it591_work/ha?ness"
+	mkdir -p -- "$it591_work/ha?ness" || return 1
+	cp -R "$it591_harness/factory" "$it591_work/ha?ness/factory" || return 1
+	it591_run "FACTORY_HARNESS=$it591_work/ha?ness" \
+		"$it591_work/ha?ness/factory/harness-ff.sh" --dry-run >/dev/null || true
+	it591_journal | grep -qF "tree=$it591_work/ha?ness" || {
+		it591_say 'a root containing `?` produced no line naming that literal path, so nothing here says'
+		it591_say 'which tree the repair believed it was told about.'
+		it591_journal | tail -2 | it591_say
+		return 1
+	}
+	it591_journal | grep -F 'ha?ness' | grep -qF 'HARNESS-FF-REFUSED' || {
+		it591_say 'the metacharacter root was not refused.'
+		return 1
+	}
+	[ "$(it591_head)" = "$before" ] || {
+		it591_say "a root named with \`?\` moved $it591_harness, which is the tree a glob would have"
+		it591_say 'matched. Every use of that value has to stay quoted, and this claim is what says so.'
+		return 1
+	}
+	return 0
+}
+claim_leg 'a root that is a literal or a glob is refused' it591_unexpanded_root_is_refused
 
 it591_halt_is_refused() {
 	it591_plant || { it591_say 'precondition: the behind tree cannot be planted.'; return 1; }

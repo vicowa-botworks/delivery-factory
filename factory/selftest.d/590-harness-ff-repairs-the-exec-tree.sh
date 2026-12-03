@@ -132,6 +132,40 @@ it590_fast_forwards() {
 		it590_say 'the harness streak belongs to the pass, which clears it on the next behind=0 read.'
 		return 1
 	}
+	# The H-0340 half of the rule: a writer into a harness tree files a claim before it writes, and
+	# AGENTS.md asks it of EVERY writer -- a hook included, because the protocol is what makes a person's
+	# hand pull and this script the same kind of actor. The mint journals its own filing, so the claim is
+	# observable after the fact rather than raced for; `deadline=` is the writer's promise about its own
+	# life, and this writer's life is a fetch and a merge, not a tick (H-0454).
+	local cl deadline now
+	cl=$(it590_journal | grep -F 'TREE-CLAIM' | tail -1)
+	[ -n "$cl" ] || {
+		it590_say 'the repair wrote into the tree and filed no claim. The merge is the write, and the'
+		it590_say 'claim is what every other writer -- a tick, a person at a terminal -- reads first.'
+		return 1
+	}
+	printf '%s\n' "$cl" | grep -qF harness-ff || {
+		it590_say "the claim the repair filed does not name it: $cl"
+		return 1
+	}
+	deadline=${cl##*deadline=}
+	now=$(date +%s)
+	case $deadline in
+	*[!0-9]*) it590_say "the minted claim has no numeric deadline: $cl"; return 1 ;;
+	esac
+	[ "$deadline" -le $((now + 330)) ] || {
+		it590_say "the claim promises $((deadline - now)) s of possession for a fetch and a merge."
+		it590_say 'A killed hook then refuses this tree -- to itself and to every hand pull -- for that'
+		it590_say "long, and the promise was never this writer's to make. The bound is FACTORY_CLAIM_WINDOW."
+		return 1
+	}
+	local left
+	left=$(find "$it590_work/run/claim" -mindepth 1 -maxdepth 1 2>/dev/null | tr '\n' ' ')
+	[ -z "${left// /}" ] || {
+		it590_say "the repair left its claim behind: $left -- the tree stays refused to every writer after"
+		it590_say "the one that filed it is gone. Release is the last act in the tree, or the trap's."
+		return 1
+	}
 	return 0
 }
 claim_leg 'the repair fast-forwards the exec tree' it590_fast_forwards
@@ -147,6 +181,14 @@ it590_silent_when_current() {
 	fi
 	[ "$(it590_head)" = "$it590_tip" ] || {
 		it590_say 'a tree at the trunk was moved anyway.'
+		return 1
+	}
+	# Nothing to do is decided before the protocol is entered, so a healthy activation files nothing and
+	# leaves nothing: the tree stays open to the next writer with no claim to expire.
+	local left
+	left=$(find "$it590_work/run/claim" -mindepth 1 -maxdepth 1 2>/dev/null | tr '\n' ' ')
+	[ -z "${left// /}" ] || {
+		it590_say "a tree with nothing to repair still holds a claim: $left"
 		return 1
 	}
 	return 0
@@ -171,6 +213,14 @@ it590_dry_run_moves_nothing() {
 	[ -z "${claims// /}" ] || {
 		it590_say "--dry-run minted a claim: $claims -- a rehearsal that holds the tree out of every"
 		it590_say 'other writer is not a rehearsal.'
+		return 1
+	}
+	# The journal half of the same claim: the mint prints `TREE-CLAIM` when it files, so a rehearsal that
+	# touched the protocol is visible even after it cleaned up after itself.
+	it590_journal | grep -qF 'TREE-CLAIM' && {
+		it590_say 'the rehearsal filed a claim in the journal. It reads the tree and prints; it does not'
+		it590_say 'stand between that tree and the next writer:'
+		it590_journal | grep -F 'TREE-CLAIM' | tail -1 | it590_say
 		return 1
 	}
 	return 0
@@ -244,6 +294,18 @@ it590_unit_names_the_hook() {
 		return 1
 	}
 	post=$(printf '%s\n' "$out" | sed -n 's/^ExecStartPost=//p')
+	# The `-` prefix is part of the wiring, not decoration: without it, a tree moved back to a revision
+	# that has no `factory/harness-ff.sh` fails the post-exec at exec time -- status 203, on every
+	# activation, journalling nothing because the journalling code IS the missing file -- and marks a
+	# working queue `failed`. It comes off here so the comparison below compares paths, and it is pinned
+	# at the end of this claim so nobody renders it away.
+	post_optional=''
+	case $post in
+	-*)
+		post_optional=yes
+		post=${post#-}
+		;;
+	esac
 	exec=$(printf '%s\n' "$out" | sed -n 's/^ExecStart=//p')
 	envline=$(printf '%s\n' "$out" | sed -n 's/^Environment=FACTORY_HARNESS=//p' | head -1)
 	[ "${post##*/}" = "harness-ff.sh" ] || {
@@ -259,6 +321,14 @@ it590_unit_names_the_hook() {
 	}
 	[ "$envline" = "${post%/factory/harness-ff.sh}" ] || {
 		it590_say "the unit sets FACTORY_HARNESS=$envline, which is not the tree the hook stands in."
+		return 1
+	}
+	# The prefix, pinned on its own: it is the part that makes a missing script survivable, and it is
+	# easy to render away by someone tidying the template.
+	[ -n "$post_optional" ] || {
+		it590_say 'the rendered post-exec carries no `-` prefix, so a checkout moved back to a revision'
+		it590_say 'without factory/harness-ff.sh would fail every activation at exec -- status 203, with'
+		it590_say 'nothing in the journal -- and read as a failed unit over a queue that is working.'
 		return 1
 	}
 	return 0
