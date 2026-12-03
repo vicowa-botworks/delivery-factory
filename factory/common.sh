@@ -398,7 +398,7 @@ FACTORY_STALL_SECS=${FACTORY_STALL_SECS:-3600}
 # The timer this supervisor is triggered by, named rather than derived: `--status` has to quote what
 # systemd will do next, and the unit's name is the one fact the script cannot read out of its own
 # state -- it is decided by whoever ran `install-timer.sh`.
-FACTORY_TIMER_UNIT=${FACTORY_TIMER_UNIT:-parental-lockout-factory.timer}
+FACTORY_TIMER_UNIT=${FACTORY_TIMER_UNIT:-delivery-factory-factory.timer}
 
 # How far back the `delivered` verdict looks: one `gh pr list --state merged --limit N` per pass, so
 # the bound is what stops the read growing with the repository's age. It is a bound on the *read*,

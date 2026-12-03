@@ -241,8 +241,8 @@ When you reach a decision point, do this instead, in this order:
    `scripts/check-decisions.py` refuses an id that appears in both logs.
 5. **Carry on.** Do not mark a todo, do not wait, do not restate the decision as a question.
 
-`scripts/check-decisions.py` runs in `make verify` and refuses an entry that is missing a field, so
-an entry that only says "chose X" fails the gate. That is on purpose.
+`scripts/check-decisions.py` runs in `make verify` and refuses an entry that is missing a field; it
+also runs standalone in seconds, so run it after writing an entry and before the nine-minute gate.
 
 ### When the tie-break does not separate them
 
