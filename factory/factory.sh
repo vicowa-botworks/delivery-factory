@@ -412,7 +412,7 @@ factory_class_rank() {
 # globs; it cannot survive the content question.
 factory_refuseto_work() {
 	case "$1" in
-	backup[-/]* | local[-/]* | integration[-/]* | wip[-/]* | tmp[-/]* | preserve[-/]*) return 0 ;;
+	backup[-/]* | local[-/]* | integration[-/]* | wip[-/]* | tmp[-/]* | preserve[-/]* | rescue[-/]*) return 0 ;;
 	*) return 1 ;;
 	esac
 }
