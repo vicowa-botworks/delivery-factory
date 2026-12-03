@@ -23084,7 +23084,7 @@ reap_leg_live_keys() {
 	esac
 	# and the manager is still not being asked: nothing here may reach the bus.
 	case $line in
-	(*parental-lockout-factory*) rp_say "the live half named the real unit, so the stub was bypassed:"
+	(*-factory.*) rp_say "the live half named the real unit, so the stub was bypassed:"
 		rp_say "$line"; return 1 ;;
 	esac
 	return 0
