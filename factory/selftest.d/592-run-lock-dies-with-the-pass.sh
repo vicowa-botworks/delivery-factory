@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2016  # the refusal hints quote `9>&-` and `H-0454` as literal prose
 # shellcheck disable=SC2154  # $HERE and $work are bound by factory/selftest.sh, which sources this file
 # shellcheck disable=SC2317  # the claim bodies below are reached only through claim_leg
 # ---------------------------------------------------------------------------

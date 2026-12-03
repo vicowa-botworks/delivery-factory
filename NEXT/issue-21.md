@@ -63,3 +63,23 @@ done from the MERGED trunk in the tree the unit execs — `cd /home/aibot/factor
 and `install.sh --verify` must then read `repair-hook pass`. Until it does, this box's harness checkout
 keeps waiting for a hand pull, and the hand pull keeps waiting on the leaked descriptor only for the
 hook; a person pulls under the claim protocol as documented.
+
+## Round three (3 Dec, this tick) — trunk merged, lint header, re-gated
+
+The branch sat with commits and no pull request when this tick took it (`branch_without_pr` — the
+state AGENTS.md calls paid-and-invisible). Nothing was re-derived: the two entries and their legs
+shipped as written. What this round adds, each point its own measurement:
+
+- merged `origin/main` `f92ec756c` into the branch; the file sets are disjoint (PR #82 touched
+  `scripts/check-decisions.py`, `SKILL.md`, `H-0452` and one leg; this wave touches none of them),
+  the merge is clean, and the delivered head shares trunk's lineage.
+- `factory/selftest.d/592-run-lock-dies-with-the-pass.sh` gained `SC2016` in its header disable
+  list — the refusal hints quote `9>&-` and `H-0454` as literal prose inside single quotes, and
+  592 was the only one of the wave's three legs shipped without that header (590 and 591 carry it;
+  every older leg carries it). `check-shell.sh` accumulates rc across batches, so the three info
+  findings would have reddened the gate.
+- full `make verify` re-run at this merged head, serialized against the other unit's gate on this
+  box; the verdict the pull-request body quotes is the live timer's own gate, and the PR head is
+  the sha printed there.
+- the blocked-on-person step from round two is unchanged: re-render the unit from merged trunk
+  (`install.sh --target`) at a tick-free moment and read `repair-hook pass` back.
