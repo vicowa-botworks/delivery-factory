@@ -578,6 +578,32 @@ IOSchedulingPriority=7
 TasksMax=@TASKS_MAX@
 MemoryHigh=@MEM_HIGH@
 MemoryMax=@MEM_MAX@
+# The fenced repair of the tree this unit execs (#21). `ExecStart=` is a PATH, so every activation
+# runs whatever `$FACTORY_HARNESS` happens to have checked out -- and since the H-0407 split the pass
+# may not move that tree: `SUPERVISOR-FF-REFUSED not-this-pass` is true on every activation by
+# construction (#489's ownership gate reads the unit's own ExecStart), which left the repair this
+# repository documents -- a pull under the claim protocol -- reachable only by a person at a
+# terminal. Measured 29 Nov on the box that runs the timer (issue #21): the installed checkout sat 40
+# commits behind for a day and a half with `supervisor.harness-streak` at 121, and one parked row
+# cost 4,704 s of tick ceiling before a hand move ended it. Report-only was loud and still spent the
+# queue, because the command that closes the gap named nobody who could run it.
+#
+# `ExecStartPost=` is the instant the pass is forbidden and a hook is not. The main process has
+# exited, so this pass has dispatched nothing that is still running and no script of its own is
+# being read; and the unit stays ACTIVE while a post-exec runs, so `OnUnitInactiveSec=` -- the
+# setting that re-arms the queue -- cannot start the next pass on top of the merge. The repair takes
+# `factory/run/lock` with `flock -n` across the whole protocol (a supervisor a person starts by hand
+# holds that lock, so the refusal is the same word the pass uses) and mints an H-0340 claim before
+# the first write, which is what AGENTS.md requires of EVERY writer into a harness tree. It merges
+# `--ff-only` onto a clean pure-descendant tree or journals `HARNESS-FF-REFUSED <condition>`, and it
+# always exits 0: a non-zero post-exec marks the unit `failed`, which would re-create exactly the
+# misleading `Failed with result 'exit-code'` the exit-8 note above exists to prevent.
+#
+# Nothing here needs `daemon-reload` after a move, and that is the property that makes the hook
+# enough on its own: the ExecStart line is a path that never changes, so the next activation execs
+# the merged bytes with no re-arm -- the reason the pass had to stop with FACTORY_EXIT_RERUN is that
+# IT was still reading those bytes, and this hook starts after the reader is gone.
+ExecStartPost=@HARNESS@/factory/harness-ff.sh
 UNIT
 )
 

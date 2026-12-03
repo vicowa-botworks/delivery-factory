@@ -281,7 +281,7 @@ resolve_name() {
 # enable reads enabled only to whoever believes the installer's last line (#1180's lesson, one
 # level down).
 do_verify() {
-	local units_dir service timer st nextline execline rootline verdict rc unitknown unit_known
+	local units_dir service timer st nextline execline rootline postline verdict rc unitknown unit_known
 	units_dir=$(factory_units_dir)
 	service="$units_dir/$NAME.service"
 	timer="$units_dir/$NAME.timer"
@@ -364,6 +364,28 @@ do_verify() {
 		say "install: verdict: $verdict"
 	else
 		check status-reads fail "factory.sh --status answered nothing"
+	fi
+	# Is the fenced repair of the harness checkout armed (#21)? Read off systemd, like every row
+	# above: the file on disk and the loaded unit can disagree, and the question a person is asking
+	# is whether the loop will still need them tomorrow. `warn`, never `fail` -- an install predating
+	# #21 is a working install, and a row that reddens one would make `--verify` refuse the very
+	# diagnosis it is for. What it does say is the command that arms it, because the drift it prevents
+	# is silent until a queue starts spending ticks on it.
+	postline=$( { systemctl --user cat "$NAME.service" 2>/dev/null || true; } | sed -n 's/^ExecStartPost=//p' | head -1)
+	if [ -z "$postline" ]; then
+		check repair-hook warn "no ExecStartPost, so a harness checkout behind its trunk still waits for a hand pull (#21) -- re-run install.sh --target ${rootline:-<the target the unit names>} to arm the repair"
+	elif [ "${postline##*/}" = "harness-ff.sh" ]; then
+		# The pairing is the invariant: `install-timer.sh` substitutes `@HARNESS@` into both lines, so
+		# a post-exec naming a DIFFERENT tree than `ExecStart=` is hand-made or stale. The hook refuses
+		# that tree itself (`not-this-tree`), so nothing dangerous happens -- but the reader asking
+		# "will the loop still need me tomorrow" gets the answer here, where both lines are in hand.
+		if [ -n "$execline" ] && [ "${postline%/*}" != "${execline%/*}" ]; then
+			check repair-hook warn "ExecStartPost names ${postline%/*}, not the tree ExecStart execs (${execline%/*}) -- the repair refuses a tree it does not stand in, so the harness stays where it is"
+		else
+			check repair-hook pass "$postline"
+		fi
+	else
+		check repair-hook warn "ExecStartPost=$postline is not factory/harness-ff.sh, so the fenced repair (#21) is not what is armed"
 	fi
 	[ "$BLOCK" = "1" ] && finish false "$REASONS" 1
 	finish true "healthy" 0

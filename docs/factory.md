@@ -3397,3 +3397,41 @@ retired sentence "Do not merge a pull request by hand" on the very line that use
 The priced incident is #71: approved 17:52Z, withheld under the old clause, merged 19:43:55Z the
 moment the broker gained its `pr-merge` verb — the re-read, not the holder, was always the guarantee,
 and GitHub remains the final refusal (the verb exposes no `--admin`).
+## 3 Dec 2026 — the harness checkout repairs itself after the pass, in the instant the pass may not enter (H-0453)
+
+`ExecStartPost=<harness>/factory/harness-ff.sh` is now part of every installed service, and it is the
+first component allowed to write the tree the timer execs. That tree is the harness checkout: since
+`H-0407` the unit execs `$FACTORY_HARNESS` while supervising another repository, so the pass's own
+`SUPERVISOR-FF-REFUSED not-this-pass` reads true on every activation by construction — 51 activations
+and 51 refusals with `supervisor.harness-streak` at 195 against a checkout 40 commits behind, and
+26,108 s of tick ceiling spent on a parked row trunk's classifier would have parked had the tree
+contained it (#21). A unit cannot take the missing step either: bash reads a script while it runs, and
+the tree being moved is the tree the running pass was read from (#260, #332).
+
+The post-exec is the one instant where the merge is safe *and* something runs. The main process has
+exited, so no dispatch is in flight and no script is being read; the unit stays ACTIVE through the
+post-exec, so `OnUnitInactiveSec=` cannot start the next pass on top of the merge; and `ExecStart=` is
+a path that never changes, so the merged bytes need no `daemon-reload` — which is why the hook is
+enough on its own. It re-execs from a stable copy under `$FACTORY_RUN` before it touches anything
+(#260), holds `factory/run/lock` with `flock -n` across the protocol, and mints an `H-0340` claim
+as `harness-ff` before the first write, releasing it as its last act. Vocabulary: `HARNESS-FF from=
+to=` after a real move, `HARNESS-FF-REFUSED <condition>` for anything else — `halted`, `lock-held`,
+`claim-held`, `dirty`, `diverged`, `no-position`, `not-ff-only`, `not-this-tree` (a stale
+`$FACTORY_HARNESS` pointing the hook at a checkout it did not run from, #489), `fetch-failed`,
+`no-copy-dir` — and exit 0 on every arm, because a non-zero post-exec would mark the unit failed and
+re-create the misleading `Failed with result 'exit-code'` (`H-0305`) while the real sentence sat one
+line above. `install.sh --verify` answers the `repair-hook` row: `pass` when the loaded unit hands the
+exec'd tree to the hook, `warn` when nothing is armed (never `fail`, so an install older than this
+section still verifies), and the rehearsal is `harness-ff.sh --dry-run`, which prints the exact
+`git -C <tree> merge --ff-only refs/remotes/origin/<trunk>` it would run. What is not answered here is
+stated in `H-0453`: the hook's copy of itself comes out of the tree it moves, and `run/lock` fences
+supervisors, not an editor left open in the checkout. Pinned by `factory/selftest.d/
+590-harness-ff-repairs-the-exec-tree.sh` and `591-harness-ff-refuses-what-it-must.sh`.
+
+When the row reads `warn` the arm is not live — an install predating this section — and the hand pull
+stays the floor, on the same protocol the hook follows: `factory_tree_claim_check human:<name>
+<harness>`, then `git -C <harness> fetch --prune origin` and `git -C <harness> merge --ff-only
+refs/remotes/origin/<trunk>`, then `factory_claim_release` as the last act there; never `--force`,
+never a rebase (#21's constraint), and re-run `install.sh --verify` until `repair-hook` reads `pass`.
+The activation count that was waiting on all this is `supervisor.harness-streak`, which the next
+pass clears by itself at `behind=0`.
