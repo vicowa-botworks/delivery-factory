@@ -259,7 +259,7 @@ def check(entries):
         missing = [k for k in FIELDS if not f.get(k)]
         if missing:
             problems.append("%s: %s is missing %s -- an entry without these is a conclusion, not a "
-                            "record" % (at, e["id"], ", ".join(missing)))
+                            "record; the required bullets are Question, Options, Chose, Why, Checkpoint" % (at, e["id"], ", ".join(missing)))
 
         for name, value in f.items():
             if name.startswith("_"):
@@ -277,10 +277,10 @@ def check(entries):
 
         chose = f.get("Chose", "").strip()
         escalated = chose.lower().startswith("escalat")
-        if chose and not escalated and options and chose not in options:
+        if chose and not escalated and options and not any(chose == o or chose.startswith(o + " ") for o in options):
             problems.append("%s: %s chose %r, which is not among the recorded options (%s) -- either "
-                            "the option was not written down or the entry was edited afterwards"
-                            % (at, e["id"], chose, "; ".join(options)))
+                            "the option was not written down or the entry was edited afterwards -- paste one "
+                            "recorded option verbatim after 'Chose: ' (a prefix; commentary after it is fine)" % (at, e["id"], chose, "; ".join(options)))
         if escalated:
             if not f.get("Awaiting"):
                 problems.append("%s: %s escalated without `Awaiting:` -- a unit that stopped and did "
@@ -293,7 +293,7 @@ def check(entries):
         cp = f.get("Checkpoint", "").strip()
         if cp and cp != "n/a" and not SHA.match(cp):
             problems.append("%s: %s checkpoint %r is not a commit sha (7-40 hex) or `n/a`, so it is "
-                            "not something `git revert` can be pointed at" % (at, e["id"], cp))
+                            "not something `git revert` can be pointed at -- write the bare sha alone, no backticks or prose" % (at, e["id"], cp))
         if cp == "n/a" and not escalated:
             problems.append("%s: %s has no checkpoint and did not escalate; the checkpoint is the "
                             "rollback target and it is taken before the decision, never after"
