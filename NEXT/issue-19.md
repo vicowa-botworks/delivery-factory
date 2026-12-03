@@ -26,6 +26,18 @@
   options they are ordinary text work.
 - The pull-request body, not this page, is where the shipped head's gate verdict and review read
   stand (#1180).
+- **Gate cluster observed at this head, unexplained and owed.** `make verify` printed
+  `factory/selftest.sh: 1140 passed, 13 failed`; all 13 are one cluster — the `005` install-timer
+  legs, the two `claim_belt_clears_tick_ceiling` legs and the cgroup-fence leg — and the root cause
+  is `install-timer`'s #249 arm refusing the tree the gate runs in: `install-timer.sh:351` refuses
+  whenever ahead-of-base is nonzero, so a unit branch with commits cannot arm and every leg that
+  reads the rendered unit fails. Measured as a pair at `b93cbd29c`: the `--install --dry-run` call
+  refuses this tree ("0 commits behind origin/main, 3 ahead of it") and exits 0 rendering the unit
+  on a pristine trunk clone at `c76f91ee4`. This branch touches no `.sh`, so the cluster is the
+  gate's tree-position dependence, not its content. What stays unexplained: PR #79's branch was
+  likewise ahead and its body quoted `1159 passed, 1 failed` the same night — the next unit to hit
+  the cluster should determine what differs between the two invocations (candidate: what
+  `FACTORY_HARNESS` the legs' `install.sh` calls actually see when the door re-binds it).
 
 ## Constraints this branch leaves a stranger
 
