@@ -564,19 +564,15 @@ NEXT:          <the one thing the next tick should do>
 If you got nothing pushed, say that plainly in `NEXT:` with the reason. A silent tick is the worst
 outcome this system produces: it is indistinguishable from a machine that is working.
 
-### The hand-off file is `NEXT.md`, and `scripts/check-next-md.sh` reads it
+### The hand-off is a page under `NEXT/`, and this is what reads it here
 
 `NEXT:` above is one line in the supervisor's log and it lives no longer than that log. The durable half
-is `NEXT.md`, at the repository root. Until 15 Nov this page never named it: the file was tracked, five
-commits from three units had written it, and `grep -n 'NEXT' Makefile` answered nothing — nothing read
-it, so a merge resolution dropped another unit's in-flight warning and the tree stayed green (measured on
-`main` for #337: `grep -n '#296' NEXT.md` empty, that line's last touch `ccf852c`). A dispatch in that
-gap told a tick that `scripts/check-next-md.sh` was `NEXT.md`'s gate and to "quote its verdict in the
-pull-request body"; the file has never existed on any ref (`git log -S 'check-next-md' --all --oneline`
-is empty), so the verdict quoted from it was invented. The obligation and the artifact were both missing,
-which is why this page now carries both.
+is the newest file under `NEXT/`, by commit date: `git log -1 --format=%ci -- NEXT/`. Until 2 Dec that
+half was the single path `NEXT.md`, which every wave rewrote whole; git cannot merge two whole-file
+rewrites, three waves collided on that path in one day (#65/#63/#64), and #67 (H-0445) moved the live
+hand-off to one page per wave — `NEXT/<branch-slug>.md` — freezing `NEXT.md` as the written-once index.
 
-Before you push, write `NEXT.md` — overwriting it, not appending to it — with:
+Before you push, write your own page — create it under `NEXT/`, never edit another wave's — with:
 
 - **one `# ` heading naming the unit that wrote it** (`issue-<n>` or `#<n>`). A hand-off that does not
   say who is speaking cannot be recognised as stale later, and staleness is this file's failure mode.
@@ -587,25 +583,29 @@ Before you push, write `NEXT.md` — overwriting it, not appending to it — wit
 - **the constraints a stranger would break**, if your branch left any.
 
 At least two `## ` sections, and every list item under one of them: a bullet that sits above the first
-heading belongs to no section, and that is precisely the line a merge resolution drops without noticing.
+heading belongs to no section, and that is precisely the line a merge resolution drops without
+noticing. When truth on a page that already shipped goes stale, correct it from YOUR page — a dated
+note or a superseding sentence — never by rewriting the older file: every wave's belief stays
+readable as it was written, like a decision entry.
 
-Then run the gate and quote what it printed:
+Do not run `scripts/check-next-md.sh` or quote a verdict from it here; it is the product's gate. The
+script and the two `make verify` clauses this section once promised — `==> hand-off contract` runs its
+fixture self-test, `==> hand-off file` checks the tree — live only in parental-lockout, the product this
+page was copied from (H-0406), and #19 measured the split: here the command answers `No such file or
+directory` with rc 127. What reads the hand-off in this repository is `bash factory/selftest.sh`, the
+last clause of `make verify`, which sources the leg `factory/selftest.d/023-next-per-wave.sh`: that leg
+pins `NEXT.md` to an index of at most 20 lines naming `NEXT/`, pins two waves writing distinct pages to
+merge with zero conflicts, and pins two rewrites of one page to collide — the shape of the defect, not a
+page's prose. Nothing here reads a wave page's shape: a missing `# ` heading, zero `## ` sections and a
+bullet above the first heading all reach `main` green, so the rules above are convention, enforced by
+the reviewer, until #76 decides whether this repository grows a machine reader — porting the product's
+gate is that issue's option 2, and it stays a person's call.
 
-```
-bash scripts/check-next-md.sh
-```
-
-Put its verdict in the pull-request body beside the `GATE:` line, quoting the line it actually printed —
-never a sentence about what it would have said, which is how the invented verdict got believed (#1180).
-Two clauses of `make verify` run it: `==> hand-off contract` executes its fixture self-test, and
-`==> hand-off file` checks the tree in front of it. So a `NEXT.md` that does not hold the shape, or a
-hand-off sentence naming a tool that is not in the tree, reddens the gate instead of reaching `main`.
-
-What the gate does not do, so do not trust it further than it reaches: it reads the tree and never the
-API, so it cannot tell you that the issue `NEXT.md` calls open was finished two days ago. Staleness is
-still a merge hazard — which is why the heading names the unit, why the file is rewritten each time, and
-why a line another unit wrote that is still true belongs in YOUR version of it, carried forward. Deleting
-it because your branch did not write it is the #337 failure, and it is the one thing here that no check
+What no reader here does, so do not trust one further than it reaches: none of them reads the API, so
+none can tell you the issue your page calls open was finished two days ago. Staleness is still a
+merge hazard — which is why the heading names the unit, why the newest page is the live one, and why
+a line another unit wrote that is still true belongs in YOUR page, carried forward. Deleting it
+because your branch did not write it is the #337 failure, and it is the one thing here that no check
 catches.
 
 ## What is never in a tick
@@ -683,9 +683,9 @@ the suite now ends by sourcing every `*.sh` under `factory/selftest.d/` in `LC_A
 - **Cite a leg file by name, not by line.** The point of the split is that adding a leg cannot shift a
   coordinate inside another file; a pointer into `factory/selftest.sh` still slides. Prefer the function
   name; a `path:line` still needs its quoted fragment like anywhere else.
-- **`NEXT.md` is unchanged by phase 1** — the hand-off stays one gated file. #428 proposes splitting it
-  into `NEXT.d/` with `scripts/check-next-md.sh` reading the directory; until that lands, write the
-  hand-off exactly as the section above says.
+- **`NEXT.md` was split after phase 1, by #67 (H-0445)**: the hand-off is one page per wave under
+  `NEXT/`, and the index is written once. Write yours exactly as its section says — it names both
+  what is machine-read here and what waits on #76's decision about a reader for a wave page's shape.
 
 ## If the branch carries a number, the body must name it (#457)
 
