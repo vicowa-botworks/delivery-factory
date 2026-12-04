@@ -113,9 +113,9 @@ it. Ask before editing a file that other people's decisions quote: a merge that 
 fix those pointers in the same commit, and nothing else in this repository can tell you which they
 are. `--citations AGENTS.md` is the ordinary first call.
 
-A citation is `path:NNN` in backticks. It is judged against the tree being gated -- no git, no
-revision, the same answer in CI as at the merge -- and it is checked when it carries an anchor: a
-quoted fragment of at least 16 characters with nothing between it and the closing backtick.
+A citation is `path:NNN` in backticks. An unpinned one is judged against the tree being gated, and a
+pinned `sha:path:NNN` against the bytes of that exact object via `git cat-file`, objects only, never
+a ref (#25). Either owes an anchor when it carries one: 16+ quoted characters flush to the backtick.
 
     `AGENTS.md:43` "write the entry with `Chose: escalated` and `Awaiting:` naming what is owed"
 
@@ -1081,10 +1081,12 @@ def provenance_pair_problems(text, entries, resolve, message_of):
 # is a walk down `HEAD`, so the verdict would differ between the branch head CI checks and the merge
 # commit the supervisor merges, and again in a shallow clone -- `factory/selftest.sh`'s
 # `gate_reads_no_refs` leg exists to refuse exactly that (H-0056, #253): a verdict that changes
-# between two identical checkouts reads as flaky and gets re-run until it agrees. So this rule asks
-# git nothing at all -- not `blame`, not `ls-files`, not a rev -- and reads only the two logs and the
-# files they cite, in the tree being gated. `gate_reads_no_refs` witnesses that from the outside on
-# every `make verify`.
+# between two identical checkouts reads as flaky and gets re-run until it agrees. So an UNPINNED
+# citation asks git nothing -- not `blame`, not `ls-files`, not `rev-parse` -- and is read only in
+# the tree being gated. A citation pinned to a sha states which tree to open, and since #25 the
+# claim is checked against exactly that: the blob `git cat-file` answers for `<sha>:<path>`. That
+# is why `gate_reads_no_refs` allows the gate exactly one verb: objects answer identically in every
+# checkout of one store -- refs do not, and nothing here reads one.
 #
 # What it IS: the citation carries its own anchor, and the anchor is checked against the tree.
 #
@@ -1479,10 +1481,13 @@ def scan_citations(text, entries, index):
         elif written and revision_qualified(written):
             # `origin/main:factory/selftest.sh:4120` and `refs/heads/sibling:11` are in these logs.
             # They name the revision they were read at, which is the other half of the same promise
-            # an anchor makes, so they owe no anchor -- and they cannot be checked here, because
-            # checking them means reading another revision and this rule reads no git at all. The
-            # pinned spelling is a sha; a branch name is the loose one, and `--citations` counts
-            # them so the loose half stays visible.
+            # an anchor makes, so they owe no anchor. The scan still opens nothing: judging the
+            # pinned half means reading another revision, and that happens in `citation_problems`
+            # through an injected store (`revision_blobs`, #25), so this function stays git-free
+            # and `--self-test` keeps asserting every arm. The pinned spelling is a sha; a branch
+            # name is the loose one, and the loose half is named in the report, never judged -- a
+            # moving ref has no fixed bytes, and refusing it would refuse true sentences on a whim
+            # of the fetch order.
             kind, resolved, cand = "revision-qualified", None, []
             # (#440) The left half still NAMES a file, and a bare `:NNN` later in the same sentence
             # must inherit it. Before a pin the same coordinate supplied that inheritance as a
@@ -1527,10 +1532,13 @@ def revision_qualified(written):
     """Does this coordinate name the revision it was read at (`origin/main:file`, `refs/heads/x`,
     `3044b80:file`)? Such a citation states which tree to open, so it cannot silently drift.
 
-    It is exempt from the anchor rule for the same reason an anchored one is checked: the reader has
-    something to verify against. It is not checked *here*, because here means this tree and no other,
-    and this rule reads no git (`gate_reads_no_refs`). `--citations` counts them separately: a branch
-    name is the loose spelling of this form and a sha is the pinned one.
+    It is exempt from the ANCHOR rule for the same reason an anchored one is checked: the reader has
+    something to verify against -- the revision is half the promise, and since #25 the other half is
+    kept: a pinned coordinate is judged against the blob it names, opened by `git cat-file` through
+    the store `citation_problems` reads. A revision whose bytes no clone of this repository can open
+    -- a pruned branch, a product commit past the graft, or an invented token, which the store has no
+    way to tell apart -- is named in the report every run rather than judged or refused. Neither half
+    is counted in `POINTER_DEBT`, and `--citations` lists what stayed unjudged.
     """
     if ":/" in written or written.startswith(("refs/", "origin/", "upstream/", "heads/", "tags/", "HEAD")):
         return True
@@ -1588,8 +1596,13 @@ def stray_note(cands):
             "so the full path is owed whichever tree this is" % len(cands))
 
 
-def classify(found, read):
+def classify(found, read, frozen=False):
     """The buckets a citation falls into, plus the count that owes an anchor.
+
+    `frozen=True` is the revision corpus: bytes inside a git object cannot move, so #440's rival
+    rows and #495's mid-token cut — both filed on drift a future merge can cause — have no failure
+    left to prevent there. A frozen anchor owes the containment test on its cited rows and nothing
+    more; the tree corpus keeps every rule.
 
     `read(path)` returns the file's text or None. Split out of `citation_problems` so `--citations`
     reports exactly what the gate refuses on, rather than a second implementation that can drift from
@@ -1755,7 +1768,7 @@ def classify(found, read):
             # fragment sits; `anchor_cut` is conservative exactly as #440 is, refusing only when every
             # match of the fragment is cut.
             cut = anchor_cut(want, region)
-            if cut is not None:
+            if cut is not None and not frozen:
                 where, dropped = cut
                 c["cut"] = cut
                 midtoken.append("%s %s -> %s is anchored to %r and the fragment IS at the cited row, "
@@ -1787,7 +1800,7 @@ def classify(found, read):
             rivals = [n for n in now
                       if not (c["low"] <= n <= c["high"])
                       and not (c.get("label") == c["path"] and n == c["line"])]
-            if rivals:
+            if rivals and not frozen:
                 more = " and %d further rows" % (len(rivals) - 6) if len(rivals) > 6 else ""
                 indeterminate.append(
                     "%s %s -> %s is anchored to %r and the fragment IS at the cited row, but it "
@@ -1811,6 +1824,242 @@ def classify(found, read):
     return unanchored, unresolvable, broken, wrapped, nowstate, indeterminate, midtoken
 
 
+_REV_PINNED = re.compile(r"[0-9a-f]{7,40}")
+MAX_REV_BYTES = 4_000_000
+
+
+def rev_coord(written):
+    """Split a revision-qualified coordinate into (revision, path), or None when the revision is a
+    MOVING name (`origin/main`, `refs/heads/sibling`, `HEAD`).
+
+    Only a hex token is a claim about an object: `2adea1ba:DECISIONS.md` says a reader can open
+    those bytes, while `origin/main:...` says only "youngest when I read it" -- the second has no
+    fixed bytes to judge, and judging it would refuse true sentences whenever a branch moves. This
+    is the shape reader; the git question belongs to `revision_blobs`, so this stays git-free like
+    every other function here.
+    """
+    rev, sep, rest = (written or "").partition(":")
+    if not sep or not rest or not _REV_PINNED.fullmatch(rev):
+        return None
+    path = rest[2:] if rest.startswith("./") else rest.lstrip("/")
+    return rev, path
+
+
+class RevisionBlobs:
+    """The bytes behind the revision-qualified coordinates, opened once, and what git said about them.
+
+    `state(written)` is one of:
+      ("ok",)              -- `<rev>:<path>` is a blob here and `text(written)` is that file;
+      ("loose",)           -- the revision is a moving name; there are no fixed bytes to judge,
+      ("dead-rev",)        -- the revision resolves nowhere this clone can prove (named, never judged),
+      ("dropped",)         -- a row of the extraction map marked dropped: commit proven, bytes only
+                             in `parental-lockout` (named, never judged),
+      ("unreadable", why)  -- the revision IS an object; the path in it is not: the extraction's
+                             graft carries commits WITHOUT the dropped paths, and some commits
+                             live only in `parental-lockout` -- the bytes exist, they are just not
+                             where this clone can open them,
+      ("too-large", why)   -- a blob past `MAX_REV_BYTES`; a pointer is not worth slurping
+                             megabytes for,
+      ("unasked",)         -- the store was built without git, or never saw this row.
+    `answered` is False only when git itself could not be asked -- that alone is the state that
+    turns into a refusal, because an unevaluated rule is not a passed rule (the discipline of
+    `checkpoint_problems`).
+    """
+
+    def __init__(self, states=None, blobs=None, answered=True):
+        self.states = dict(states or {})
+        self.blobs = dict(blobs or {})
+        self.answered = answered
+
+    def state(self, written):
+        return self.states.get(written, ("unasked",))
+
+    def text(self, written):
+        return self.blobs.get(written)
+
+
+def git_object_types(objs):
+    """The type and size of each object this clone holds, one batch call; None when git could not answer.
+
+    The same boundary as `git_checkpoint_resolver`: an empty answer and no answer are different
+    facts, and conflating them is where a fail-open default hides. Only `cat-file` is available to
+    this file -- `gate_reads_no_refs` (#253) is not negotiable for convenience: the revision half of
+    a coordinate is never resolved through `rev-parse` or a branch listing either, so `make verify`
+    still answers the same in every checkout of one store.
+    """
+    if not objs:
+        return {}
+    import subprocess
+    try:
+        # `%(objectname)` first is load-bearing, not decoration: a custom `--batch-check` format
+        # prints ONLY the format for an object that exists -- no input echo, measured here when the
+        # first version of this resolver called every real revision `missing` and the shipped gate
+        # refused 582 carried rows it had just been told to open. Only the `missing` line echoes the
+        # input, so the name column is what makes an existing record three fields on every git.
+        out = subprocess.run(["git", "cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"],
+                             input="\n".join(objs) + "\n", capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", cwd=ROOT, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    lines = out.stdout.splitlines()
+    if len(lines) != len(objs):
+        return None
+    res = {}
+    for i, o in enumerate(objs):
+        tail = lines[i].split(" ")
+        # `<input> <type> <size>` for an object, `<input> missing` for nothing; the input itself
+        # carries no space (`<rev>` or `<rev>:<path>`), so the last two fields ARE the answer.
+        if tail[-1] == "missing" or len(tail) < 3 or not tail[-1].isdigit():
+            res[o] = (None, None)
+        else:
+            res[o] = (tail[-2], int(tail[-1]))
+    return res
+
+
+def parse_blob_batch(specs, raw):
+    """The records of one `git cat-file --batch` reply, framed in BYTES, keyed by the spec asked for.
+
+    `parse_pair_batch`'s discipline for blobs: a header announces a BYTE count, so the slice must
+    happen in bytes, and records arrive in request order -- the printed name is the full blob id,
+    which answers no lookup keyed on a `<rev>:<path>` spec, so ordering is the only key (measured
+    the other way once, in the provenance reader: keying on the printed name refused all fourteen
+    rows at once). A stream that stops framing cannot answer any later row either: None for the
+    whole batch, never a silent short map.
+    """
+    texts = {}
+    rest = raw
+    for asked in specs:
+        nl, sep, rest = rest.partition(b"\n")
+        if not sep:
+            return None
+        fields = nl.split(b" ")
+        if len(fields) == 2 and fields[1] == b"missing":
+            # Only specs that batch-checked as blobs are asked for; one that answers missing
+            # vanished between the calls, and a stream off by one record desyncs every later row.
+            return None
+        if len(fields) != 3 or fields[1] != b"blob" or not fields[2].isdigit():
+            return None
+        size = int(fields[2])
+        if len(rest) < size + 1 or rest[size] != 0x0A:
+            return None
+        content, rest = rest[:size], rest[size + 1:]
+        texts[asked] = content.decode("utf-8", "replace")
+    return texts
+
+
+def revision_blobs(rows, ask_git=True):
+    """Open every `<rev>:<path>` the pinned rows name, in at most three batched `cat-file` calls.
+
+    The resolution order for a revision token is the whole honesty budget of #25:
+      1. a row of `scripts/extraction-commit-map` -- exact, or a unique prefix, the same rule
+         `parent_lineage` applies -- whose carried side is tried FIRST, because a rewritten id is
+         where those bytes live in this clone, with the old id kept as a second chance in case
+         this graft still holds the original object;
+      2. the token itself, for commits this repository wrote.
+    A token that answers neither resolves nowhere and is NAMED, never refused: from a commit this
+     graft was simply never given, an invented token is indistinguishable by store, and refusing
+     true shipped rows forever is not a repair. A token the map carries as DROPPED is the middle
+     case the map was built for: provenance without bytes -- the commit is proven and lives only in
+     `parental-lockout` -- so it joins the named rows for the same reason. A token that IS an object
+     but whose `<rev>:<path>` is not a blob is named too: a carried tree legitimately lacks the
+     parent's own log, and the pointer's sentence stays true even where its bytes cannot travel.
+     What IS refused is an anchor whose bytes opened and do not say what the row quoted -- the
+     falsified pointer this issue was filed about. Git failing to answer at all sets `answered`
+     False, which `citation_problems` turns into a refusal: a clean run that opened nothing is the
+     failure mode this file keeps being written about.
+    """
+    store = RevisionBlobs()
+    rows = sorted(set(rows))
+    if not rows:
+        return store
+    pm = parent_map()
+    picks, candidates = {}, []
+    for w in rows:
+        coord = rev_coord(w)
+        if coord is None:
+            store.states[w] = ("loose",)
+            continue
+        rev, path = coord
+        ids = []
+        old = None
+        if pm:
+            if rev in pm:
+                old = rev
+            else:
+                hits = [o for o in pm if o.startswith(rev)]
+                if len(hits) == 1:
+                    old = hits[0]
+        if old is not None and not pm[old].strip("0"):
+            store.states[w] = ("dropped",)
+            continue
+        if old is not None:
+            ids.append(pm[old].strip())
+        ids.append(rev)
+        picks[w] = (ids, path)
+        candidates.extend(ids)
+    if not picks:
+        return store
+    if not ask_git:
+        for w in picks:
+            store.states[w] = ("unasked",)
+        return store
+    types = git_object_types(sorted(set(candidates)))
+    if types is None:
+        store.answered = False
+        return store
+    specs = {}
+    for w, (ids, path) in picks.items():
+        pick = next((i for i in ids if types.get(i, (None, None))[0] in ("commit", "tree")), None)
+        if pick is None:
+            store.states[w] = ("dead-rev",)
+        else:
+            specs[w] = "%s:%s" % (pick, path)
+    if not specs:
+        return store
+    spec_types = git_object_types(sorted(set(specs.values())))
+    if spec_types is None:
+        store.answered = False
+        return store
+    check = {}
+    open_specs = []
+    for w, spec in specs.items():
+        check[spec] = w
+        t, sz = spec_types.get(spec, (None, None))
+        if t == "blob" and sz is not None and sz <= MAX_REV_BYTES:
+            open_specs.append(spec)
+        elif t == "blob":
+            store.states[w] = ("too-large", "a %d-byte blob, past what this gate reads" % sz)
+        elif t is None:
+            store.states[w] = ("unreadable",
+                               "the revision is an object; `%s` is not a path inside it"
+                               % spec.split(":", 1)[1])
+        else:
+            store.states[w] = ("unreadable", "the coordinate names a %s, not a file" % t)
+    if open_specs:
+        import subprocess
+        ask = sorted(set(open_specs))
+        try:
+            out = subprocess.run(["git", "cat-file", "--batch"],
+                                 input=("\n".join(ask) + "\n").encode("utf-8"),
+                                 capture_output=True, cwd=ROOT, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            out = None
+        texts = None
+        if out is not None and out.returncode == 0:
+            texts = parse_blob_batch(ask, out.stdout)
+        if texts is None:
+            # These blobs were proven to exist one call ago; bytes that cannot be read now are
+            # the same claim as an unanswered checkpoint: the rule did not run, and this run may
+            # not call those rows clean.
+            store.answered = False
+            return store
+        for spec, text in texts.items():
+            w = check[spec]
+            store.blobs[w] = text
+            store.states[w] = ("ok",)
+    return store
+
+
 CitationVerdict = collections.namedtuple(
     "CitationVerdict",
     # `judged` is the answer to "did the ratchet actually compare this number?", and `unjudged_because`
@@ -1828,10 +2077,10 @@ CitationVerdict = collections.namedtuple(
     # that did not carry it would call the run clean while the report listed pointers that stay green
     # over lines that no longer say them.
     "problems measured unanchored unresolvable broken wrapped nowstate indeterminate midtoken judged "
-    "unjudged_because")
+    "unjudged_because rev_judged rev_open rev_named rev_loose")
 
 
-def citation_problems(found, read, debt=POINTER_DEBT, judge_debt=True):
+def citation_problems(found, read, debt=POINTER_DEBT, judge_debt=True, revs=None):
     """Problems, and a `CitationVerdict` carrying the measured count of citations that still owe an anchor.
 
     `read(path)` is injected so `--self-test` can assert every arm without a filesystem: the moved
@@ -1846,6 +2095,12 @@ def citation_problems(found, read, debt=POINTER_DEBT, judge_debt=True):
     and the ratchet held while one exists).
     `judge_debt=False` is the `--log` case, where the corpus the number describes is not the corpus
     being read.
+    `revs` is a `RevisionBlobs` store (built by `revision_blobs` in `main`) for the pinned half of
+    the revision-qualified corpus; `--self-test` injects a synthetic one and asserts all five
+    polarities of #25 -- intact anchor passes, moved anchor refused against the BLOB, fabricated
+    revision refused, bytes-not-here named, moving head named -- while `revs=None`, the `--log`
+    default, leaves those rows exactly as the store-less rule left them: named by the report,
+    refused by nothing.
     """
     problems = []
     for c in found:
@@ -1856,6 +2111,70 @@ def citation_problems(found, read, debt=POINTER_DEBT, judge_debt=True):
                                       c["low"], c["high"]))
     unanchored, unresolvable, broken, wrapped, nowstate, indeterminate, midtoken = \
         classify(found, read)
+    # #25: the pinned half of the revision-qualified corpus. A `sha:path:line` row claims a reader
+    # can open those exact bytes, and no rule had ever opened one: measured on the shipped logs,
+    # 45 of the pinned specs were readable in this clone, none had ever been judged, and a falsified
+    # anchor on any of them answered rc 0 forever. What opens goes through the SAME `classify` as the
+    # tree rows -- the blob is the file, the written coordinate is the path in every message -- so
+    # one anchor rule grades both corpora rather than two drifting apart. What cannot open is NAMED
+    # in the report, because an unjudged pointer must never again be invisible; nothing in this pass
+    # is REFUSED for being unopenable, because a revision nobody can open is indistinguishable from
+    # one this clone was never given, and a frozen blob owes only the containment test (#440 and
+    # #495 guard against drift, which an immutable object cannot suffer).
+    rev_named, rev_loose, rev_judged, rev_open = [], [], 0, 0
+    if revs is not None:
+        pinned = [c for c in found if c["kind"] == "revision-qualified"]
+        if pinned and not revs.answered:
+            problems.append("%s: git could not be asked for the bytes behind %d revision-qualified "
+                            "citation(s), so nothing can be claimed about them -- the pinned-anchor "
+                            "rule did not run. (A missing git, a wedged `git cat-file`, or a tree "
+                            "this is not a repository of: fix that before trusting a clean run of "
+                            "this gate.)" % (pinned[0].get("label", "<log>"), len(pinned)))
+        rev_found = []
+        for c in pinned:
+            st = revs.state(c["written"])
+            where = "%s:%d (%s) `%s`" % (c.get("label", "?"), c["line"], c["entry"], c["written"])
+            if st[0] == "ok":
+                if c["anchor"] or c["wrapped"]:
+                    j = dict(c)
+                    j["kind"] = "file"
+                    j["path"] = c["written"]
+                    rev_found.append(j)
+                    if c["anchor"]:
+                        rev_judged += 1
+                else:
+                    rev_open += 1
+            elif st[0] == "dead-rev":
+                # not refused: from a pruned branch or a product commit past the graft, an invented
+                # token is indistinguishable by store, and true shipped rows would go red forever.
+                # Named every run is the most any reader can promise, and the fetch instruction tells
+                # a stale checkout from the rest (#25).
+                rev_named.append("%s names a revision that resolves nowhere this clone can prove -- "
+                                 "not a row of `scripts/extraction-commit-map`, not a unique prefix "
+                                 "of one, not an object in it (`git fetch --prune origin` first: if "
+                                 "it still answers nothing, no reader ever opened those bytes and "
+                                 "this anchor is judged by nothing): not judged, not counted (#25)"
+                                 % (where,))
+            elif st[0] == "dropped":
+                rev_named.append("%s names a commit `scripts/extraction-commit-map` proves and "
+                                 "records as dropped: its bytes were never carried here and live "
+                                 "only in `parental-lockout` -- the sentence stands, the anchor "
+                                 "travels no further than the graft: not judged, not counted (#25)"
+                                 % where)
+            elif st[0] == "loose":
+                rev_loose.append("%s names a moving head, which has no fixed bytes to open: the "
+                                 "sentence is the whole record (not judged, not counted)" % where)
+            else:
+                why = st[1] if len(st) > 1 else "this run opened no git, so the store could not answer"
+                rev_named.append("%s names a revision whose bytes this clone cannot open (%s): "
+                                 "not judged, not counted (#25)" % (where, why))
+        if rev_found:
+            _u, _x, b_r, w_r, n_r, i_r, m_r = classify(rev_found, revs.text, frozen=True)
+            broken.extend(b_r)
+            wrapped.extend(w_r)
+            nowstate.extend(n_r)
+            indeterminate.extend(i_r)
+            midtoken.extend(m_r)
     for group, head in ((broken, "anchored citation(s) in the decision logs point at text that is not "
                                  "there"),
                         (unresolvable, "citation(s) in the decision logs a reader cannot open at all"),
@@ -1886,11 +2205,13 @@ def citation_problems(found, read, debt=POINTER_DEBT, judge_debt=True):
     if not judge_debt:
         return CitationVerdict(problems, measured, unanchored, unresolvable, broken, wrapped,
                                nowstate, indeterminate, midtoken, False,
-                               "--log narrows the corpus the number is a count of")
+                               "--log narrows the corpus the number is a count of",
+                               rev_judged, rev_open, rev_named, rev_loose)
     if debt is None:
         problems.append("the citation-debt number could not be read, so the rule did not run")
         return CitationVerdict(problems, measured, unanchored, unresolvable, broken, wrapped,
-                               nowstate, indeterminate, midtoken, False, "the recorded debt could not be read")
+                               nowstate, indeterminate, midtoken, False, "the recorded debt could not be read",
+                               rev_judged, rev_open, rev_named, rev_loose)
     if unopenable:
         # The ratchet is a statement about the logs, and this number is not one: every pointer in the two
         # lists above left `unanchored` without the logs changing, and a stray directory can do it to a
@@ -1914,7 +2235,8 @@ def citation_problems(found, read, debt=POINTER_DEBT, judge_debt=True):
                         % (unopenable, measured))
         return CitationVerdict(problems, measured, unanchored, unresolvable, broken, wrapped,
                                nowstate, indeterminate, midtoken, False,
-                               "%d citation(s) in a must-be-zero bucket" % unopenable)
+                               "%d citation(s) in a must-be-zero bucket" % unopenable,
+                               rev_judged, rev_open, rev_named, rev_loose)
     if measured > debt:
         problems.append("the decision logs hold %d `path:line` citations that owe an anchor, and the "
                         "recorded debt is %d: the count went UP. A citation you add today has to carry "
@@ -1933,7 +2255,8 @@ def citation_problems(found, read, debt=POINTER_DEBT, judge_debt=True):
                         "An unlowered number is a ratchet with the pawl filed off: the next unanchored "
                         "citation hides in the slack." % (measured, debt, measured))
     return CitationVerdict(problems, measured, unanchored, unresolvable, broken, wrapped,
-                           nowstate, indeterminate, midtoken, True, None)
+                           nowstate, indeterminate, midtoken, True, None,
+                           rev_judged, rev_open, rev_named, rev_loose)
 
 
 TallyVerdict = collections.namedtuple(
@@ -2144,8 +2467,19 @@ def citation_report(found, read, only=None, verdict=None):
     out.append("citations whose quotation stops inside a token of the cited row (#495) (%d):"
                % len(midtoken))
     out.extend("  " + m for m in midtoken)
-    out.append("citations that name their own revision, exempt from both (%d):"
-               % len([c for c in found if c["kind"] == "revision-qualified"]))
+    n_rev = len([c for c in found if c["kind"] == "revision-qualified"])
+    if verdict is not None:
+        out.append("citations naming a revision (%d) -- since #25 the pinned half is judged against "
+                   "the blob it names: %d judged against those bytes, %d openable without an anchor, "
+                   "%d whose bytes this clone cannot open, %d naming a moving head"
+                   % (n_rev, verdict.rev_judged, verdict.rev_open,
+                      len(verdict.rev_named), len(verdict.rev_loose)))
+        out.extend("  " + s for s in verdict.rev_named)
+        out.extend("  " + s for s in verdict.rev_loose)
+    else:
+        out.append("citations naming a revision, exempt from both (%d) -- this read carried no "
+                   "revision store, so the pinned half stayed unjudged; a gate run judges it (#25)"
+                   % n_rev)
     out.append("debt this gate ratchets on: %d%s" % (len(unanchored), note))
     return out
 
@@ -2808,6 +3142,71 @@ def self_test():
     cite_case('`deadbeef:notes.md:2` names that row at its revision; its `:1` "the third line is '
               'long enough to anchor a citation to" lands off it.\n',
               "pinned-half-continuation-checked", "it is at line 3 now, not 1")
+    # #25: the pinned half is JUDGED, not exempted -- against the exact bytes of the object named,
+    # through an injected `RevisionBlobs` (the checkpoint rule's fixture pattern: the store answers,
+    # git stays outside the self-test). `intact` and `moved` share one blob, which is the
+    # non-vacuity: no store shape could pass the first and refuse the second unless the anchor is
+    # really compared against the BLOB -- a silent exemption answers rc 0 to both, which is exactly
+    # what the shipped gate said to 45 openable pinned specs until this case existed.
+    rev_store = RevisionBlobs(
+        states={"deadbeef:notes.md": ("ok",),
+                "cafe1234:notes.md": ("dead-rev",),
+                "abcd0123:notes.md": ("unreadable", "the path is not inside the carried tree"),
+                "origin/main:notes.md": ("loose",)},
+        blobs={"deadbeef:notes.md": read_fixture("notes.md")})
+    counts[1] += 1
+    v = citation_problems(cites('`deadbeef:notes.md:3` "the third line is long enough to anchor a '
+                                'citation to".\n'), read_fixture, debt=0, revs=rev_store)
+    if v.problems or v.rev_judged != 1:
+        fails.append("pinned-anchor-verified: an intact anchor onto an openable blob was refused (%s) "
+                     "or not counted as judged (%d) -- the blob is not being read"
+                     % (v.problems, v.rev_judged))
+    counts[0] += 1
+    v = citation_problems(cites('`deadbeef:notes.md:2` "the third line is long enough to anchor a '
+                                'citation to".\n'), read_fixture, debt=0, revs=rev_store)
+    if not any("now, not 2" in p for p in v.problems):
+        fails.append("pinned-anchor-moved: an anchor the blob does not satisfy at the cited line "
+                     "passed -- %s" % v.problems)
+    counts[0] += 1
+    v = citation_problems(cites('`cafe1234:notes.md:3` "the third line is long enough to anchor a '
+                                'citation to".\n'), read_fixture, debt=0, revs=rev_store)
+    if v.problems or len(v.rev_named) != 1 or "resolves nowhere" not in " ".join(v.rev_named):
+        fails.append("pinned-revision-unprovable: a revision that answers neither the extraction map "
+                     "nor the object store must be NAMED every run and judged by nothing -- refusing "
+                     "it cannot tell an invented token from a commit this graft never received -- "
+                     "%s / named %d" % (v.problems, len(v.rev_named)))
+    # the map's dropped rows are the middle case: provenance without bytes. Named like every other
+    # miss; a refusal here would red-ball the shipped rows #415 imported forever.
+    counts[1] += 1
+    v = citation_problems(cites('`abe11ded:notes.md:3` "the third line is long enough to anchor a '
+                                'citation to".\n'), read_fixture, debt=0,
+                          revs=RevisionBlobs(states={"abe11ded:notes.md": ("dropped",)}))
+    if v.problems or len(v.rev_named) != 1:
+        fails.append("pinned-revision-dropped: a commit the map proves and records as dropped must "
+                     "be named, not refused and not silently judged -- %s / named %d"
+                     % (v.problems, len(v.rev_named)))
+    counts[1] += 1
+    v = citation_problems(cites('`abcd0123:notes.md:3` "the third line is long enough to anchor a '
+                                'citation to" and `origin/main:notes.md:3` "the third line is long '
+                                'enough to anchor a citation to".\n'),
+                          read_fixture, debt=0, revs=rev_store)
+    if v.problems or len(v.rev_named) != 1 or len(v.rev_loose) != 1:
+        fails.append("unopenable-revision-named: a bytes-not-here miss and a moving head must be "
+                     "named in the report and refused by nothing -- %s / named %d / loose %d"
+                     % (v.problems, len(v.rev_named), len(v.rev_loose)))
+    counts[1] += 1
+    v = citation_problems(cites('`deadbeef:notes.md:3` opens the blob and says nothing to check.\n'),
+                          read_fixture, debt=0, revs=rev_store)
+    if v.problems or v.rev_open != 1:
+        fails.append("pinned-no-anchor-not-debt: an openable pinned row without an anchor raised the "
+                     "ratchet at 0 or went uncounted -- %s / open %d" % (v.problems, v.rev_open))
+    counts[0] += 1
+    v = citation_problems(cites('`deadbeef:notes.md:3` "the third line is long enough to anchor a '
+                                'citation to".\n'), read_fixture, debt=0,
+                          revs=RevisionBlobs(answered=False))
+    if not any("did not run" in p for p in v.problems):
+        fails.append("pinned-store-unanswered: a run whose git could not answer passed the pinned "
+                     "rows clean -- %s" % v.problems)
     # #369: a newline-cut anchor is a stated refusal, not silent debt. The rule reads only the
     # coordinate's physical line, and these logs wrap at ~110 columns, so a faithful fragment most often
     # lands past a newline -- and until this entry the row left the rule as unanchored debt with nothing
@@ -3662,13 +4061,23 @@ def main(argv):
         # passed rule.
         problems.append("citations: %s" % walk_problem)
         judged, debt_note, measured = False, None, 0
-        verdict = CitationVerdict([], 0, [], [], [], [], [], [], False, "the tree cannot be walked")
+        verdict = CitationVerdict([], 0, [], [], [], [], [], [], False, "the tree cannot be walked",
+                                  0, 0, [], [])
     else:
         # `POINTER_DEBT` counts the citations in THIS pair of logs. A tree whose logs are smaller than
         # the corpus that number was measured on is a different repository -- a fixture, a fork, an old
         # checkout -- and refusing it with a foreign constant reports a defect that does not exist.
         judged = judge_debt and debt_applies(total)
-        verdict = citation_problems(found, read_tree, debt=POINTER_DEBT, judge_debt=judged)
+        # #25: the pinned half of the revision-qualified corpus opens here, through two batched
+        # `cat-file` calls at most, and goes into the same verdict as the tree rows. `ask_git` is
+        # not negotiable off: a run that cannot open objects reports that it could not, exactly as
+        # the checkpoint resolver does -- a silent clean run that judged nothing is what #217 paid
+        # for the None-vs-{} distinction in the first place.
+        revs = None
+        rev_rows = sorted({c["written"] for c in found if c["kind"] == "revision-qualified"})
+        if rev_rows:
+            revs = revision_blobs(rev_rows)
+        verdict = citation_problems(found, read_tree, debt=POINTER_DEBT, judge_debt=judged, revs=revs)
         problems += verdict.problems
         measured = verdict.measured
         # One classifier, one verdict, and the headline reads the verdict's own fields. It used to call
@@ -3728,6 +4137,13 @@ def main(argv):
                  + len(verdict.nowstate) + len(verdict.indeterminate) + len(verdict.midtoken),
                  "the first number is the recorded debt, which may only fall" if verdict.judged
                  else "the ratchet was NOT judged this run: %s" % verdict.unjudged_because))
+        if verdict.rev_judged or verdict.rev_named or verdict.rev_loose or verdict.rev_open:
+            print("check-decisions: of those, %d name a revision -- %d judged against those exact "
+                  "bytes, %d openable without an anchor, %d named but not judged (their bytes live "
+                  "where this clone cannot open them), %d naming a moving head (#25)"
+                  % (verdict.rev_judged + verdict.rev_open + len(verdict.rev_named)
+                     + len(verdict.rev_loose), verdict.rev_judged, verdict.rev_open,
+                     len(verdict.rev_named), len(verdict.rev_loose)))
     else:
         print("check-decisions: %d `path:line` citations checked for anchors; the debt number was not "
               "judged, because --log narrows the corpus it is a count of"
