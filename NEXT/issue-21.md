@@ -142,3 +142,29 @@ shipped as written. What this round adds, each point its own measurement:
   /home/aibot/prj/delivery-factory`) at a tick-free moment, then read `[pass] repair-hook` back from
   `install.sh --verify`. Until that reads pass, the repair is trunk code not yet armed and a person
   pulls the harness checkout under the claim protocol as the guides say.
+
+## Round six (4 Dec) — the first witnessed gate, two integration reds found and fixed, and this push opens the pull request
+
+- Rounds four and five each ended without a pull request (round five's own dated note says so);
+  this tick started from the round-five head `4cdc63514`, already pushed, still no PR in any state.
+- The first WITNESSED full gate on this branch ran at that head and came back `1182 passed,
+  3 failed` — earlier rounds' green claims were never witnessed and are not retro-fitted. One fail
+  is the box's known environment baseline (`fence parses clean in systemd`). Two are the branch's:
+  the ageless-halt leg refuses `factory/harness-ff.sh`'s two bare halt-reason lines, and leg 477's
+  stdio arm refuses the `9>&-` H-0454 inserted into its contiguous pair. Both legs predate the
+  offending lines; the wave shipped past them.
+- Fixed in `H-0459` (`factory/DECISIONS/H-0459.md`, checkpoint `6b32d0bd6`): the halt lines print
+  `halt=$(factory_halt_report)` (the composer the leg allows, default asking clause, as
+  `factory.sh`'s own HALTED lines do), and the spawn's `9>&-` close moves to the front of the
+  redirection list — sibling redirections are independent, so leg 477's pattern matches again and
+  leg 592's order-independent pin still matches; neither leg was widened or weakened. The adopted
+  shapes were found uncommitted in the worktree under an expired claim (dead pid, deadline past,
+  `factory_tree_claim_check` rc=0); verified against every pin before adoption, own claim minted
+  before the commit. Measured at the fix: shellcheck clean, `check-decisions` 517 entries / 0
+  refused, the ageless scan by hand empty.
+- `make verify` re-runs at the fix head `2ac1ce2db` before this push; the body's GATE line is that
+  run's verdict line, quoted from the run, and the push opens the pull request in the same pass.
+- blocked on a person, unchanged through five rounds and still the ticket's only open item after
+  this merges: arm from merged trunk (`cd /home/aibot/factories/delivery-factory-live &&
+  factory/install.sh --target /home/aibot/prj/delivery-factory`) at a tick-free moment, then read
+  `[pass] repair-hook` back from `install.sh --verify`.
