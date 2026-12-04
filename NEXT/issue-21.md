@@ -168,3 +168,16 @@ shipped as written. What this round adds, each point its own measurement:
   this merges: arm from merged trunk (`cd /home/aibot/factories/delivery-factory-live &&
   factory/install.sh --target /home/aibot/prj/delivery-factory`) at a tick-free moment, then read
   `[pass] repair-hook` back from `install.sh --verify`.
+
+- dated correction to round six, same day: two of its sentences expired between writing and
+  reading. "the push opens the pull request in the same pass" — the push updated the branch, but
+  the pull request (#86) had already been opened by another writer during the gate run; this unit
+  did not open it and the broker's `pr-create` said so (a PR for this head already exists). "the
+  body's GATE line is that run's verdict" — the broker carries no body-edit verb (`gh pr edit` is
+  not in `abox verbs`), so the body's Gate section stays as written at `4cdc63514` and the verdict
+  went where the body itself promised: comment
+  https://github.com/vicowa-botworks/delivery-factory/pull/86#issuecomment-7421773306, quoting
+  `1184 passed, 1 failed` at `525cd4a0f` (the one failure the box's known environment baseline).
+  Review state read back at close: `REVIEW_REQUIRED`, no reviews, no reviewer requested — the
+  timer's poke (`factory_request_review`) is the component that assigns one, and a unit has no
+  verb of its own to do it.
