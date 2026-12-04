@@ -32,7 +32,7 @@ open-issue queue is empty — or stop and report on any hard-stop condition belo
    the REST API instead:
 
    ```bash
-   gh api repos/vicowa-botworks/parental-lockout/issues/<N> --jq '{title, body, labels: [.labels[].name]}'
+   gh api repos/vicowa-botworks/delivery-factory/issues/<N> --jq '{title, body, labels: [.labels[].name]}'
    ```
 
 ## 1. Per-issue cycle (repeat for each issue, oldest first)
