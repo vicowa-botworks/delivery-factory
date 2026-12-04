@@ -201,7 +201,7 @@ factory_paths
 #    what they froze. The arm runs because it has to: exit 8 is a SuccessExitStatus code, so the
 #    post-exec DOES fire on a halted activation, and it must fire into this arm, not past it.
 if factory_halted; then
-	log_event "HARNESS-FF-REFUSED halted tree=$ff_tree reason=$(factory_halt_reason) -- the queue is halted on purpose; the repair of the tree the unit execs stays a person's act while it is"
+	log_event "HARNESS-FF-REFUSED halted tree=$ff_tree halt=$(factory_halt_report) -- the queue is halted on purpose; the repair of the tree the unit execs stays a person's act while it is"
 	exit 0
 fi
 
@@ -291,7 +291,7 @@ fi
 # Re-read the halt at the door of the move: the queue may have been halted while steps 2-5 ran,
 # and a merge is the one act a freshly halted person would not expect under their hands.
 if factory_halted; then
-	log_event "HARNESS-FF-REFUSED halted tree=$ff_tree reason=$(factory_halt_reason) -- the queue halted while this repair was in flight; the tree did not move"
+	log_event "HARNESS-FF-REFUSED halted tree=$ff_tree halt=$(factory_halt_report) -- the queue halted while this repair was in flight; the tree did not move"
 	exit 0
 fi
 # The merge carries the house fetch bound too: this process runs inside the unit's START job, so a

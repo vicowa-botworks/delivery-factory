@@ -2799,7 +2799,7 @@ fi
 # `bash: …/factory/stop-window-probe.sh: No such file or directory`. Silence is the contract here, so
 # the channel is never opened.
 bash "$FACTORY_DIR/stop-window-probe.sh" "$(factory_service_unit)" "$FACTORY_RUN/stop-window" \
-	</dev/null 9>&- >/dev/null 2>&1 & # H-0454: this probe outlives this shell, so it must not inherit the lock's fd 9
+	9>&- </dev/null >/dev/null 2>&1 & # H-0454: this probe outlives this shell, so it must not inherit the lock's fd 9. The close goes FIRST: leg 477 pins the contiguous stdio pair `</dev/null >/dev/null 2>&1 &`, and redirection order among siblings changes nothing for the child.
 
 factory_body
 exit $?
