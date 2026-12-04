@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash disable=SC2016
-# harness-ff.sh -- the fenced repair of the harness checkout the installed unit execs (#21, H-0453).
+# harness-ff.sh -- the fenced repair of the harness checkout the installed unit execs (#21, H-0458).
 #
 # Why this file exists. Since H-0407 the unit execs `$FACTORY_HARNESS/factory/factory.sh` and
 # supervises another repository, so the in-pass repair (`factory_supervisor_repair`) refuses this

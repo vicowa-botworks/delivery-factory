@@ -3397,7 +3397,7 @@ retired sentence "Do not merge a pull request by hand" on the very line that use
 The priced incident is #71: approved 17:52Z, withheld under the old clause, merged 19:43:55Z the
 moment the broker gained its `pr-merge` verb — the re-read, not the holder, was always the guarantee,
 and GitHub remains the final refusal (the verb exposes no `--admin`).
-## 3 Dec 2026 — the harness checkout repairs itself after the pass, in the instant the pass may not enter (H-0453)
+## 3 Dec 2026 — the harness checkout repairs itself after the pass, in the instant the pass may not enter (H-0458)
 
 `ExecStartPost=<harness>/factory/harness-ff.sh` is now part of every installed service, and it is the
 first component allowed to write the tree the timer execs. That tree is the harness checkout: since
@@ -3451,4 +3451,4 @@ pins that by text and proves the mechanism by behaviour. The hook's own claim is
 SIGKILL stops refusing its own tree — and every hand pull under that protocol — inside the length of its
 own work, and the rendered `TimeoutStartSec=` carries the hook's fetch-and-merge headroom because a
 post-exec runs inside the start job, under the start deadline. `run/lock` still fences supervisors and not
-an editor left open in the checkout, which is the limit `H-0453` states.
+an editor left open in the checkout, which is the limit `H-0458` states.

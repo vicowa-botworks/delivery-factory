@@ -111,7 +111,7 @@ same check; the journal vocabulary is `TREE-HELD`, `TREE-CLAIM`, `TREE-CLAIM-EXP
 `TREE-CLAIM-FOREIGN` (H-0340, `docs/factory.md`).
 
 The harness checkout has exactly one automated writer: `factory/harness-ff.sh`, armed as the
-installed service's `ExecStartPost=` (H-0453, #21). It takes `factory/run/lock` with `flock -n`, mints
+installed service's `ExecStartPost=` (H-0458, #21). It takes `factory/run/lock` with `flock -n`, mints
 its claim as `harness-ff`, merges `--ff-only` or journals `HARNESS-FF-REFUSED <condition>`, exits 0 on
 every arm, and refuses a tree it cannot prove it stands in. Do not add a second writer and do not
 widen the pass's `#489` gate to let the pass move its own harness tree — that refusal is the design,
@@ -122,6 +122,6 @@ priced at 26,108 s of tick ceiling on one parked row.
 Descriptor 9 is the run lock and it belongs to the process that took it. A background spawn from
 `factory/factory.sh` closes it (`9>&-`): an advisory lock is held by every process that has the descriptor
 open, so one descendant that outlives the pass keeps every later activation — and the post-pass repair of
-`H-0453` — out of the run dir for the descendant's own lifetime, with no pass running to release it and no
+`H-0458` — out of the run dir for the descendant's own lifetime, with no pass running to release it and no
 `LOCK-SKIPPED` row anywhere to say so (`H-0454`, pinned by
 `factory/selftest.d/592-run-lock-dies-with-the-pass.sh`).
