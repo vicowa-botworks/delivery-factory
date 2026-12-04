@@ -1,7 +1,9 @@
-# NEXT — the fenced harness repair is trunk code the moment this merges; the live timer is not yet armed (`issue-21`, `H-0453`)
+# NEXT — the fenced harness repair is trunk code the moment this merges; the live timer is not yet armed (`issue-21`, `H-0458`)
 
-Written 2026-12-03 before the push. One unit, one issue (#21), one decision (`factory/DECISIONS/H-0453.md`,
-checkpoint `fb851fa28`). Nothing here rewrites another wave's page (#337's honesty, `NEXT.md`'s index rule).
+Written 2026-12-03 before the push. One unit, one issue (#21), two decisions (`factory/DECISIONS/H-0458.md`
+— allocated as `H-0453`, yielded to trunk's PR #83, the chain in its Id bullet — and
+`factory/DECISIONS/H-0454.md`, checkpoint `fb851fa28` for the first). Nothing here rewrites another
+wave's page (#337's honesty, `NEXT.md`'s index rule).
 
 ## What this unit ships
 
@@ -83,3 +85,33 @@ shipped as written. What this round adds, each point its own measurement:
   the sha printed there.
 - the blocked-on-person step from round two is unchanged: re-render the unit from merged trunk
   (`install.sh --target`) at a tick-free moment and read `repair-hook pass` back.
+
+## Round four (3 Dec) — the id collided with trunk, this wave yielded, trunk merged again, and the pull request opens
+
+- `git ls-remote origin heads/issue-21` was empty when this tick started: eight commits, no ref, no
+  pull request — the `branch_without_pr` state AGENTS.md calls paid-and-invisible. Round three's gate
+  claim was therefore treated as unmeasured and the gate re-run here; the PR body quotes only this
+  run's verdict, read from the run itself.
+- `origin/main` had advanced to `3671df945` (PR #83), which carries its own, different
+  `factory/DECISIONS/H-0453.md`. The collision was invisible to both sides honestly: PR #83's Id
+  bullet records re-checking "the morning units' journal lines" against every `refs/heads` tip after
+  its fetch — true of a refs list that could not contain a branch never pushed — while this wave's
+  allocator read preceded the push it could never make. Per `H-0110` the unpushed side yields: fresh
+  allocator on the fetched union answered `H-0458` (REFRESH 86 s, no PENDING; the pre-commit re-read
+  printed PENDING naming `H-0458` itself and "H-0458 is free"), the entry file is renamed, and every
+  mention inside the wave — `AGENTS.md`, `docs/factory.md`, `factory/harness-ff.sh`,
+  `factory/DECISIONS/H-0454.md`, this page — names `H-0458`, because those sentences describe the
+  repair mechanism and a bare `H-0453` would have silently bound each to the defaults entry. Frozen
+  commit messages in `b2cda0184`/`46db3a1ea` keep the old number; the chain is the entry's Id bullet.
+- merged `origin/main` `3671df945` into the branch: every trunk hunk is a 1:1 line replacement in
+  `factory/common.sh`, `factory/install-timer.sh`, `factory/selftest.sh` and one skill page, so no
+  cited line shifted and no pointer needed re-aiming (`scripts/check-decisions.py` green standalone at
+  the merged head: 514 entries, 0 refused anchors). The new `factory/selftest.d/591-pl-defaults.sh`
+  ties our 591 leg on the number prefix only; `run_selftest_d_legs` sorts full filenames, and the
+  590 tie with `590-decision-shape-help.sh` already shipped merged, so numbering stays as cut.
+- `make verify` re-run at this delivered head, serialized against every other gate on this box; the
+  verdict quoted in the pull-request body is that run, at the head the body names.
+- the blocked-on-person step is unchanged through three rounds: arm from merged trunk (`cd
+  /home/aibot/factories/delivery-factory-live && factory/install.sh --target
+  /home/aibot/prj/delivery-factory`) at a tick-free moment, then read `repair-hook pass` back from
+  `install.sh --verify`.
