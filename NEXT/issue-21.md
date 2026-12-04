@@ -181,3 +181,15 @@ shipped as written. What this round adds, each point its own measurement:
   Review state read back at close: `REVIEW_REQUIRED`, no reviews, no reviewer requested — the
   timer's poke (`factory_request_review`) is the component that assigns one, and a unit has no
   verb of its own to do it.
+- dated note, same day, on the tree's state after the push: at 14:18:31 EST — during the gate run
+  above, which measured the clean committed state and is valid at `525cd4a0f` — an uncommitted
+  edit appeared in this worktree reverting the spawn reorder (`9>&-` back into the middle of the
+  stdio pair, which reddens leg 477) and relabelling the hook's halt lines `reason=` (harmless to
+  the scan, which tests for the substring `factory_halt_reason`). No claim was live for that
+  writer: the 11:52 claim's deadline passed at 12:38 with its holder pid dead, and this unit's
+  claim (minted 13:44, window 3600 s) named a transient shell's pid. No live writer session was
+  found in the tree at 14:36 (no process with this tree as cwd). The edits were internally
+  incoherent — they redden a leg the tree ships unchanged — so the tree was restored to the gated
+  head, and the bytes are preserved verbatim in the tick's scratch
+  (`/tmp/plock-unclaimed-21-tOel4a/phantom-1418.diff`) and in this record. If that writer is a
+  person, the claim protocol is the arbiter it exists to be, and the diff says what was restored.
