@@ -2037,7 +2037,7 @@ factory_claim_write() {
 	norm=$(factory_claim_norm "$tree") || return 1
 	f=$(factory_claim_file "$tree") || return 1
 	now=$(date +%s) || return 1
-	deadline=$((now + FACTORY_TICK_TIMEOUT + FACTORY_CLAIM_SLACK))
+	deadline=$((now + ${FACTORY_CLAIM_WINDOW:-$FACTORY_TICK_TIMEOUT + $FACTORY_CLAIM_SLACK}))
 	mkdir -p -- "$(factory_claim_dir)" 2>/dev/null || return 1
 	tmp=$(mktemp "$(factory_claim_dir)/.mint.XXXXXX" 2>/dev/null) || return 1
 	if ! {
