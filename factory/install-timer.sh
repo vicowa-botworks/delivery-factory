@@ -33,7 +33,7 @@ usage: install-timer.sh [--install | --remove] [--dry-run] [--force] [--name NAM
 --dry-run   print the units and the systemctl commands, write nothing
 --force     install the tree anyway, and log `TIMER-FORCED` with what was overridden
 --name NAME   unit name without the .service/.timer suffix
-            (default: <repo>-factory, e.g. parental-lockout-factory)
+            (default: <repo>-factory, e.g. delivery-factory-factory)
 
 Installs into ~/.config/systemd/user and needs no root. The interval is FACTORY_INTERVAL (default
 10m); a unit waiting on a reviewer is re-poked on FACTORY_REVIEW_POKES regardless, so the interval
