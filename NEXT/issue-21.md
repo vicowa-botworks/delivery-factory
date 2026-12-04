@@ -115,3 +115,30 @@ shipped as written. What this round adds, each point its own measurement:
   /home/aibot/factories/delivery-factory-live && factory/install.sh --target
   /home/aibot/prj/delivery-factory`) at a tick-free moment, then read `repair-hook pass` back from
   `install.sh --verify`.
+
+## Round five (4 Dec) — round four's pull request never opened, the branch synced again, and this push opens it
+
+- A dated note, per #337, on round four's heading claim "the pull request opens": it did not. This
+  tick started with `git ls-remote origin heads/issue-21` empty and `gh pr list --state all --head
+  issue-21` answering `[]` — twelve commits, no ref, no pull request in any state. The round-four
+  page stays as written; this sentence is the correction. Whatever ended that tick ended before the
+  push, and the queue never saw the row: a branch with commits and no pull request is invisible to
+  every queue that reads issues (AGENTS.md).
+- merged `origin/main` `4978ec2fc` (PR #84, the revision-qualified-anchor judging arm:
+  `H-0455`/`H-0457`, `scripts/check-decisions.py`, one new leg `590-pinned-anchor-judged.sh`) into
+  the branch. The file sets are disjoint from this wave's — nothing here was re-aimed — and
+  `scripts/check-decisions.py` standalone at the merged head reads green: 516 entries, 0 refused
+  anchors, `POINTER_DEBT` unmoved. Trunk's ids now reach `H-0457`; this wave's `H-0454`/`H-0458`
+  collide with nothing on any ref, and no new entry was written, so the allocator stayed unasked.
+- the hand-off gate named in the unit guide, `scripts/check-next-md.sh`, exists on no ref
+  (`git log --all -- scripts/check-next-md.sh` is empty here, as the guide's own #1180 note
+  records). This tree's hand-off pin is `factory/selftest.d/023-next-per-wave.sh` inside the suite,
+  so the pull-request body quotes the suite's own verdict and quotes no script that does not exist.
+- `make verify` re-run at this delivered head, serialized behind the sibling gate this box was
+  already running (`wt/knob-scrub`, started 07:09:54, memory of shared fixture roots); the verdict
+  the body quotes is that run, at the head the body names, read from the run.
+- blocked on a person, unchanged through four rounds and now the ticket's only open item: arm from
+  merged trunk (`cd /home/aibot/factories/delivery-factory-live && factory/install.sh --target
+  /home/aibot/prj/delivery-factory`) at a tick-free moment, then read `[pass] repair-hook` back from
+  `install.sh --verify`. Until that reads pass, the repair is trunk code not yet armed and a person
+  pulls the harness checkout under the claim protocol as the guides say.
