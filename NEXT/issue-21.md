@@ -193,3 +193,39 @@ shipped as written. What this round adds, each point its own measurement:
   head, and the bytes are preserved verbatim in the tick's scratch
   (`/tmp/plock-unclaimed-21-tOel4a/phantom-1418.diff`) and in this record. If that writer is a
   person, the claim protocol is the arbiter it exists to be, and the diff says what was restored.
+- dated correction to the note above, same day, and a failure this unit owns: the note said "No
+  claim was live for that writer." That is wrong. Witnessed now: the claim file reads
+  `unit=human:opencode-resume`, `dispatched=2026-12-04T19:14:42Z` (14:14:42 EST — four minutes
+  before the 14:18:31 edit), `deadline=1796414442` (15:00:42 EST), `pid=1173785`. The edit was
+  made UNDER A LIVE CLAIM, and this unit's revert (~14:45 EST) happened while that claim was still
+  live — a protocol violation by this unit, not by the writer. The failure mode, named: liveness
+  was checked with a `/proc` cwd scan, which cannot see a writer whose cwd is elsewhere editing by
+  absolute path, instead of `factory_tree_claim_check` with `FACTORY_RUN` pointed at the run dir
+  where the claim lives — the wrong-directory pattern of #259, known to this session and not
+  consulted at the moment of the revert. The 14:57 release attempt refused as
+  `TREE-CLAIM-FOREIGN` (held-by `human:opencode-resume`, pid 1173785), corroborating the live hold
+  after the fact. The claim was not released or removed by this unit: the issuing pid is transient
+  (both claims on this file were minted by shells that died with their command), so a dead pid
+  proves nothing about a session, and the deadline passed on its own at 15:00:42 — the 15:05 check
+  swept it `TREE-CLAIM-EXPIRED`. This unit's re-mint then failed rc=1 with no message, and the
+  cause was measured: this unit's own 13:44 mint had landed in the TREE-LOCAL `factory/run/claim/`
+  — the shell that minted it carried no `FACTORY_RUN`, so `factory_claim_dir` fell back to the
+  tree's own directory, the #259 wrong-directory pattern for the third time this session — and
+  there the expired file blocks every later mint, because the mint's `ln` refuses an existing
+  target. Its issuer pid 943079 is confirmed dead and its deadline (14:44) had passed; the release
+  verb refused it `TREE-CLAIM-FOREIGN` even from a fresh shell wearing the same unit name, because
+  the verb keys ownership to the ISSUING pid — a claim minted by a transient shell can never be
+  released from a later one, and deadline expiry is the only cleanup path that works. The file was
+  this unit's own and dead by all three signals (pid, deadline, unreleasable issuer), so it was
+  removed together with the tree-local `factory/run/` directories — the #259 trap retired with it —
+  and the re-mint then succeeded with `FACTORY_RUN` pointed at the live run dir explicitly:
+  `/home/aibot/factories/delivery-factory-live/factory/run/claim/home-aibot-prj-wt-issue-21.1800720685.claim`,
+  window 1800 s. The lesson is recorded in the project memory: every claim action on this box sets
+  `FACTORY_RUN` explicitly and verifies which directory the verb touched, and a silent rc=1 from a
+  mint is a stale-file refusal, not a mystery. The writer's
+  bytes are preserved verbatim in the tick's scratch (`phantom-1418.diff`) and in the record above;
+  if `human:opencode-resume` is a live session, this note is the notice: the tree stands at the
+  gated head `525cd4a0f` plus docs-only commits, and the diff is recoverable. The substance of the
+  earlier note is unchanged — the 14:18 edit re-inserted the fd-9 close into the middle of the
+  stdio pair, reddening leg 477 as the tree ships it, and the tree was restored to the gated
+  state.
