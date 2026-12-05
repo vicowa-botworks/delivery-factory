@@ -15923,9 +15923,9 @@ STUB
 # whether a tree #249 refuses is refused. Stdout and stderr are left in $gen_out and $gen_err for the
 # caller to read; the exit status is the generator's.
 gen_dry_run() { # <generator> [VAR=value...]
-	local gen=$1
-	shift
-	env PATH="$gen_stub:$PATH" \
+	local gen=$1; shift
+	local -a scrub=(); local v; for v in "${!FACTORY_@}"; do scrub+=(-u "$v"); done
+	env ${scrub[@]+"${scrub[@]}"} PATH="$gen_stub:$PATH" \
 		FACTORY_ROOT="$gen_tree" \
 		FACTORY_DIR="$gen_tree/factory" \
 		FACTORY_REPO='plock/plock' \

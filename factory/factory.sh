@@ -1859,7 +1859,7 @@ Work only in this directory: $tree (branch \`$branch\`). Follow .opencode/skills
 exactly: checkpoint before a judgement call, one decision per commit carrying its own \`Decision:\`
 trailer, DECISIONS.md updated in the same commit as what it decides, and stop once the pull request
 is open or updated. Merging belongs to the supervisor and is denied to you.$scratch_note" \
-		</dev/null >"$log" 2>&1 || status=$?
+		</dev/null 9>&- >"$log" 2>&1 || status=$? # H-0454: a tick must not inherit the run lock's fd 9
 
 	# Teardown (#415): the scratch dies with the tick, on every path out of the session -- delivered,
 	# ceiling-killed, or wedged -- because a killed tick's fixtures are precisely the dirt that halts
@@ -2813,7 +2813,7 @@ fi
 # `bash: …/factory/stop-window-probe.sh: No such file or directory`. Silence is the contract here, so
 # the channel is never opened.
 bash "$FACTORY_DIR/stop-window-probe.sh" "$(factory_service_unit)" "$FACTORY_RUN/stop-window" \
-	</dev/null >/dev/null 2>&1 &
+	9>&- </dev/null >/dev/null 2>&1 & # H-0454: this probe outlives this shell, so it must not inherit the lock's fd 9. The close goes FIRST: leg 477 pins the contiguous stdio pair `</dev/null >/dev/null 2>&1 &`, and redirection order among siblings changes nothing for the child.
 
 factory_body
 exit $?
