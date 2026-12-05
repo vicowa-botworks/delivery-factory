@@ -8,8 +8,8 @@
 # one duration-shaped string on a terminal line is the CONFIGURED ceiling (`the 2700s ceiling`), not a
 # measurement -- the hand-off has been carrying its own correction ("the exit=124 tick on this row ran
 # 496 s, not 2,700") for two units. The fix stamps `FACTORY_TICK_STARTED` at the `TICK-START` line,
-# empties it on every `factory_tick` entry, and prints `elapsed=$(factory_tick_elapsed)` on the four
-# terminal verbs -- DONE, FAILED, SKIPPED, UNCHECKED -- in both files that emit them. The trap #28
+# empties it on every `factory_tick` entry, and carries `$(factory_tick_elapsed)` -- the helper
+# prints the whole `elapsed=` field, so the call sites spell it bare -- on the four terminal verbs -- DONE, FAILED, SKIPPED, UNCHECKED -- in both files that emit them. The trap #28
 # names: `TICK-START` is not written on every path, so the field must answer `elapsed=unknown` where
 # no start was seen, never a silent zero -- or the arm that once dispatched without claiming becomes
 # the arm that silently reports zero.
@@ -193,7 +193,7 @@ $(grep -nE 'log_event "TICK-(DONE|FAILED|SKIPPED|UNCHECKED)' "$HERE/factory.sh" 
 		bad="${bad:+$bad; }the helper lost its unknown arm"
 	grep -qF 'log_event "TICK-START $unit tree=$tree log=' "$HERE/factory.sh" ||
 		bad="${bad:+$bad; }the TICK-START line moved, so the stamp has no anchor"
-	grep -qE 'log_event "TICK-CLOSED \$unit elapsed=' "$HERE/factory.sh" ||
+	grep -qE 'log_event "TICK-CLOSED \$unit \$\(factory_tick_elapsed\)' "$HERE/factory.sh" ||
 		bad="${bad:+$bad; }TICK-CLOSED does not carry the field"
 	grep -qF 'factory_stop_marker TICK-UNDELIVERED "$unit" "$branch" "$log") $(factory_tick_elapsed)' "$HERE/factory.sh" ||
 		bad="${bad:+$bad; }TICK-UNDELIVERED does not carry the field at the line's end"

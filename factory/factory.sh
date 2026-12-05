@@ -1687,7 +1687,7 @@ Inventing the ask is the failure this repository has written up more often than 
 	issue=${issue:-}
 
 	if [ -z "$branch" ]; then
-		log_event "TICK-SKIPPED $unit elapsed=$(factory_tick_elapsed) no branch to work on"
+		log_event "TICK-SKIPPED $unit $(factory_tick_elapsed) no branch to work on"
 		return 5
 	fi
 	if ! tree=$(factory_worktree "$branch" "$unit" 2>"$werr"); then
@@ -1706,7 +1706,7 @@ Inventing the ask is the failure this repository has written up more often than 
 		why=$(tr -d '\r' <"$werr" 2>/dev/null |
 			grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-200)
 		rm -f -- "$werr"
-		log_event "TICK-SKIPPED $unit elapsed=$(factory_tick_elapsed) no worktree for $branch :: ${why:-common.sh gave no reason}"
+		log_event "TICK-SKIPPED $unit $(factory_tick_elapsed) no worktree for $branch :: ${why:-common.sh gave no reason}"
 		return 5
 	fi
 	# And the pass that GOT its tree deletes it too. This file is a stream, and until this line ran it
@@ -1919,7 +1919,7 @@ is open or updated. Merging belongs to the supervisor and is denied to you.$scra
 			# invented-exit-code class as `:286`, one block further down. Now `pr_read` is only ever
 			# assigned from gh, and a unit with no branch is reported once and skips the read.
 			if [ -z "$branch" ]; then
-				log_event "TICK-UNCHECKED $unit elapsed=$(factory_tick_elapsed) no branch to check a pull request against"
+				log_event "TICK-UNCHECKED $unit $(factory_tick_elapsed) no branch to check a pull request against"
 				pr_read=0
 				pr_now=""
 			elif ! pr_now=$(gh pr list --head "$branch" --json number --jq '.[0].number // ""' 2>/dev/null); then
@@ -1927,7 +1927,7 @@ is open or updated. Merging belongs to the supervisor and is denied to you.$scra
 			fi
 			if [ "$pr_read" -ne 0 ]; then
 				# A read that failed is not a delivery that failed: say which of the two happened.
-				log_event "TICK-UNCHECKED $unit elapsed=$(factory_tick_elapsed) delivery could not be confirmed (gh exit=$pr_read)"
+				log_event "TICK-UNCHECKED $unit $(factory_tick_elapsed) delivery could not be confirmed (gh exit=$pr_read)"
 			elif [ -z "$pr_now" ]; then
 				# A clean stop with nothing to show for it. `exit=0` is the CLI's verdict on whether the
 				# session closed its turn; it is not a verdict on whether the turn said anything, and
@@ -2028,14 +2028,14 @@ is open or updated. Merging belongs to the supervisor and is denied to you.$scra
 					# says the undo rather than guessing the author: `gh issue reopen` is how a
 					# mis-read ticket gets back, which is the other half of why naming the number
 					# on this line costs nothing.
-					log_event "TICK-CLOSED $unit elapsed=$(factory_tick_elapsed) exit=0 issue #$issue reads CLOSED${iss_closed:+ ($iss_closed)} -- the ticket is out of the queue, so no pull request was owed; \`gh issue reopen $issue\` puts it back if this pass was not the one that closed it"
+					log_event "TICK-CLOSED $unit $(factory_tick_elapsed) exit=0 issue #$issue reads CLOSED${iss_closed:+ ($iss_closed)} -- the ticket is out of the queue, so no pull request was owed; \`gh issue reopen $issue\` puts it back if this pass was not the one that closed it"
 					;;
 				unchecked)
 					# Neither verdict, and it does not charge the unit for a gh blip.
 					if [ "$iss_read" -ne 0 ]; then
-						log_event "TICK-UNCHECKED $unit elapsed=$(factory_tick_elapsed) issue #$issue could not be read (gh exit=$iss_read), so this pass cannot say whether a closure was the delivery"
+						log_event "TICK-UNCHECKED $unit $(factory_tick_elapsed) issue #$issue could not be read (gh exit=$iss_read), so this pass cannot say whether a closure was the delivery"
 					else
-						log_event "TICK-UNCHECKED $unit elapsed=$(factory_tick_elapsed) issue #$issue read back state=${iss_state:-<nothing>}, which is neither answer"
+						log_event "TICK-UNCHECKED $unit $(factory_tick_elapsed) issue #$issue read back state=${iss_state:-<nothing>}, which is neither answer"
 					fi
 					;;
 				*)
@@ -2051,7 +2051,7 @@ is open or updated. Merging belongs to the supervisor and is denied to you.$scra
 			fi
 			;;
 		esac
-		log_event "TICK-DONE $unit elapsed=$(factory_tick_elapsed) see $(basename -- "$log")"
+		log_event "TICK-DONE $unit $(factory_tick_elapsed) see $(basename -- "$log")"
 		factory_ledger_clear "$unit" stuck-since
 		factory_ledger_now "$unit" last-tick
 		return 0
@@ -2147,7 +2147,7 @@ is open or updated. Merging belongs to the supervisor and is denied to you.$scra
 	(137) ceiling_note="the ${FACTORY_TICK_TIMEOUT}s ceiling, then ${FACTORY_TICK_KILL_AFTER}s ignoring TERM, then SIGKILL -- the tick trapped the signal and would not stop" ;;
 	(*) ceiling_note="not a ceiling death (124 is TERM at the ${FACTORY_TICK_TIMEOUT}s ceiling; 137 is SIGKILL after TERM was ignored)" ;;
 	esac
-	log_event "TICK-FAILED $unit exit=$status ($ceiling_note) elapsed=$(factory_tick_elapsed) see $(basename -- "$log") :: ${reason:-the tick wrote nothing}"
+	log_event "TICK-FAILED $unit exit=$status ($ceiling_note) $(factory_tick_elapsed) see $(basename -- "$log") :: ${reason:-the tick wrote nothing}"
 	# H-0300 (#384): ask the delivery question on the failure path too. #247 put `gh pr list --head`
 	# on the exit=0 arm because a clean stop can deliver nothing; 14 Nov measured the mirror shape and
 	# it was invisible for three days. `conflict:382` was dispatched 15:47:06Z and hit the ceiling at

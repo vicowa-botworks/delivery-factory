@@ -7321,8 +7321,8 @@ proc_leg 'a non-ceiling death is named as one' "the fail family's exit=1 line sa
 # sentence differs. If the legs above can pass on this mutant, they were never pinning the sentence.
 proc_new stall-wording
 proc_mutate_factory \
-	'log_event "TICK-FAILED $unit exit=$status ($ceiling_note) elapsed=$(factory_tick_elapsed) see $(basename -- "$log") :: ${reason:-the tick wrote nothing}"' \
-	'	log_event "TICK-FAILED $unit exit=$status (124 means the ${FACTORY_TICK_TIMEOUT}s ceiling, MUTANT-383W) elapsed=$(factory_tick_elapsed) see $(basename -- "$log")"' ||
+	'log_event "TICK-FAILED $unit exit=$status ($ceiling_note) $(factory_tick_elapsed) see $(basename -- "$log") :: ${reason:-the tick wrote nothing}"' \
+	'	log_event "TICK-FAILED $unit exit=$status (124 means the ${FACTORY_TICK_TIMEOUT}s ceiling, MUTANT-383W) $(factory_tick_elapsed) see $(basename -- "$log")"' ||
 	proc_wording_planted=0
 proc_plant
 proc_tick_stalls=unclaimed:900

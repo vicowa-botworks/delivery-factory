@@ -6057,7 +6057,7 @@ factory_delivery_after_failure() {
 	if [ -z "$branch" ]; then
 		# The same sentence the exit=0 arm says for the same shape: nothing to check against, said
 		# once, and no gh call.
-		log_event "TICK-UNCHECKED $unit elapsed=$(factory_tick_elapsed) no branch to check a pull request against"
+		log_event "TICK-UNCHECKED $unit $(factory_tick_elapsed) no branch to check a pull request against"
 		return 0
 	fi
 	# `cmd || rc=$?`, never `if ! cmd; then rc=$?`: inside the `then` branch of a NEGATED test `$?`
@@ -6072,7 +6072,7 @@ factory_delivery_after_failure() {
 		--jq '[(.[0].number // "" | tostring), (.[0].headRefOid // "" | .[0:7]), (.[0].mergeable // "")] | join("\u001f")' 2>/dev/null) || dl_read=$?
 	if [ "$dl_read" -ne 0 ]; then
 		# A read that failed is not a delivery that failed: say which of the two happened.
-		log_event "TICK-UNCHECKED $unit elapsed=$(factory_tick_elapsed) delivery could not be confirmed (gh exit=$dl_read)"
+		log_event "TICK-UNCHECKED $unit $(factory_tick_elapsed) delivery could not be confirmed (gh exit=$dl_read)"
 		return 0
 	fi
 	IFS=$'\x1f' read -r dl_pr dl_oid dl_merge <<<"$dl_row"
