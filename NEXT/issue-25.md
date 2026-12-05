@@ -4,7 +4,7 @@ Written before the push (2026-12-05Z) per #337 — what this branch shipped, wha
 what is owed, and the constraints a stranger would break. The index at `NEXT.md` stays an index;
 this page is this wave's alone (#67, H-0445).
 
-## Merge note — 2026-12-05, the conflict unit (PR #89, decision `H-0464`)
+## Merge note — 2026-12-05, the conflict unit (PR #89, decision `H-0465`)
 
 PR #89 read `CONFLICTING`/`DIRTY` against `main`. The merge base (`dfb6c66dc`) predates both
 hand-off pages: `main` carries the original wave's page at this path — delivered by PR #84 at
@@ -15,6 +15,14 @@ carried forward" below preserves what the original page carries that this page d
 The fix itself already rides `main` through PR #84; issue #25 was finished by that merge (state
 read back from the API: closed at 2026-12-04T04:19:06Z). What this branch ships now is this page
 and the merge that reconciles it.
+
+The entry's id moved between the two allocator reads: the first answered `H-0464`, the re-read
+taken before the entry answered `H-0465` — local branch `issue-28` (`f2c94b7f1`) had committed
+`H-0464` into the shared `refs/heads` in between — and the number yielded rather than collided
+(recorded in `H-0465`'s `Id:` bullet). At the merged head the gate's own honesty line reads: 589
+rows name a revision — 177 judged against those exact bytes, 72 openable without an anchor, 334
+named but not judged from this clone, 6 naming a moving head; the numbers in the sections above
+are each wave's own measurement at its own head.
 
 ## What this wave ships
 
