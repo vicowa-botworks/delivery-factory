@@ -3377,3 +3377,78 @@ accumulated), the box carries a 6 GB swapfile, and `factory/selftest.sh` disable
 because every one of its findings was an indirectly-dispatched stub the check cannot see. What the
 step prints is what it ran: the count line names both bounds. `factory/selftest.d/
 022-check-shell-batches.sh` pins coverage, rc propagation, the clean pass, and the knob refusal.
+
+## The hand-off is one file per wave now (2 Dec; `H-0445`)
+
+`NEXT.md` is an index and nobody rewrites it: the live hand-off is the newest file under `NEXT/`, one
+per wave, named for the wave's branch. The rule #337 wrote — carry what is still true in your own
+words, correct expired truth, never silently drop a hand-off — survives intact; what changed is the
+write surface, so two open waves touch distinct paths and stop colliding, the same arithmetic #428
+applied to this suite's own append tail and #383/#429 applied to the decision log. Expired truth in an
+older page is corrected by the newer page or a dated note, never by editing the frozen one. The layout
+is pinned by `factory/selftest.d/023-next-per-wave.sh`; #67 priced the old shape at three hand-resolved
+merge conflicts in two days, one branch twice.
+
+## 2 Dec 2026 — the merge rule moved from the merger to the moment (H-0447)
+
+An approved, mergeable pull request is merged by whoever holds it, after re-reading through the API
+at that moment that it *still* reads approved, mergeable, clean and green; `AGENTS.md` names the
+retired sentence "Do not merge a pull request by hand" on the very line that used to command it.
+The priced incident is #71: approved 17:52Z, withheld under the old clause, merged 19:43:55Z the
+moment the broker gained its `pr-merge` verb — the re-read, not the holder, was always the guarantee,
+and GitHub remains the final refusal (the verb exposes no `--admin`).
+## 3 Dec 2026 — the harness checkout repairs itself after the pass, in the instant the pass may not enter (H-0458)
+
+`ExecStartPost=<harness>/factory/harness-ff.sh` is now part of every installed service, and it is the
+first component allowed to write the tree the timer execs. That tree is the harness checkout: since
+`H-0407` the unit execs `$FACTORY_HARNESS` while supervising another repository, so the pass's own
+`SUPERVISOR-FF-REFUSED not-this-pass` reads true on every activation by construction — 51 activations
+and 51 refusals with `supervisor.harness-streak` at 195 against a checkout 40 commits behind, and
+26,108 s of tick ceiling spent on a parked row trunk's classifier would have parked had the tree
+contained it (#21). A unit cannot take the missing step either: bash reads a script while it runs, and
+the tree being moved is the tree the running pass was read from (#260, #332).
+
+The post-exec is the one instant where the merge is safe *and* something runs. The main process has
+exited, so no dispatch is in flight and no script is being read; the unit stays ACTIVE through the
+post-exec, so `OnUnitInactiveSec=` cannot start the next pass on top of the merge; and `ExecStart=` is
+a path that never changes, so the merged bytes need no `daemon-reload` — which is why the hook is
+enough on its own. It re-execs from a stable copy under `$FACTORY_RUN` before it touches anything
+(#260), holds `factory/run/lock` with `flock -n` across the protocol, and mints an `H-0340` claim
+as `harness-ff` before the first write, releasing it as its last act. Vocabulary: `HARNESS-FF from=
+to=` after a real move, `HARNESS-FF-REFUSED <condition>` for anything else — `halted`, `lock-held`,
+`claim-held`, `dirty`, `diverged`, `no-position`, `not-ff-only`, `not-this-tree` (a stale
+`$FACTORY_HARNESS` pointing the hook at a checkout it did not run from, #489), `fetch-failed`,
+`no-copy-dir` — and exit 0 on every arm, because a non-zero post-exec would mark the unit failed and
+re-create the misleading `Failed with result 'exit-code'` (`H-0305`) while the real sentence sat one
+line above. `install.sh --verify` answers the `repair-hook` row: `pass` when the loaded unit hands the
+exec'd tree to the hook, `warn` when nothing is armed (never `fail`, so an install older than this
+section still verifies). The rehearsal runs from the checkout it is about and says which one it means:
+`FACTORY_HARNESS=$PWD factory/harness-ff.sh --dry-run`. The variable is not decoration — the script
+compares the directory it was exec'd from against it and refuses a root it cannot stand in, which is the
+`no-harness` and `not-this-tree` pair below. The rehearsal prints the exact `git -C <tree> merge --ff-only
+refs/remotes/origin/<trunk>` it would run, and moves nothing. Pinned by
+`factory/selftest.d/590-harness-ff-repairs-the-exec-tree.sh` and `591-harness-ff-refuses-what-it-must.sh`.
+
+When the row reads `warn` the arm is not live — an install predating this section — and the hand pull
+stays the floor, on the same protocol the hook follows: `factory_tree_claim_check human:<name>
+<harness>`, then `git -C <harness> fetch --prune origin` and `git -C <harness> merge --ff-only
+refs/remotes/origin/<trunk>`, then `factory_claim_release` as the last act there; never `--force`,
+never a rebase (#21's constraint), and re-run `install.sh --verify` until `repair-hook` reads `pass`.
+The activation count that was waiting on all this is `supervisor.harness-streak`, which the next
+pass clears by itself at `behind=0`.
+
+One condition this section shipped blind, measured the same afternoon (`H-0454`). The pass takes
+`factory/run/lock` on descriptor 9, and an advisory lock is held by every process holding the descriptor
+open — so ONE descendant that outlives the pass keeps the whole queue out for its own lifetime, with no
+pass running to release it. The stop-window probe is exactly such a descendant: it is spawned to survive
+to the unit's stop, and the lock leaked into it. On this box, 4h44m after the activation that spawned it,
+pid 2162171 had fd `9 -> …/factory/run/lock`, `flock -n` against that file refused, and this hook printed
+`HARNESS-FF-REFUSED lock-held` while no supervisor ran anywhere. Nothing journalled the queue being shut
+out, because the refusal is the hook's and the queue never woke to notice it was refused. Both background
+spawns in `factory/factory.sh` now carry `9>&-`; `factory/selftest.d/592-run-lock-dies-with-the-pass.sh`
+pins that by text and proves the mechanism by behaviour. The hook's own claim is minted with
+`FACTORY_CLAIM_WINDOW` (300 s) instead of the mint's default of a tick's ceiling, so a repair killed by
+SIGKILL stops refusing its own tree — and every hand pull under that protocol — inside the length of its
+own work, and the rendered `TimeoutStartSec=` carries the hook's fetch-and-merge headroom because a
+post-exec runs inside the start job, under the start deadline. `run/lock` still fences supervisors and not
+an editor left open in the checkout, which is the limit `H-0458` states.

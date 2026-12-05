@@ -23084,7 +23084,7 @@ reap_leg_live_keys() {
 	esac
 	# and the manager is still not being asked: nothing here may reach the bus.
 	case $line in
-	(*parental-lockout-factory*) rp_say "the live half named the real unit, so the stub was bypassed:"
+	(*-factory.*) rp_say "the live half named the real unit, so the stub was bypassed:"
 		rp_say "$line"; return 1 ;;
 	esac
 	return 0
@@ -28171,7 +28171,8 @@ claim_leg 'trunk: defaults to FACTORY_BASE' tci_branch_env
 # counts 220 pointers into this file and 163 of them carry the quotation the gate compares -- so one line
 # inserted above any of their coordinates is 163 refusals. The highest coordinate any of them names is
 # 25590, read off every row because the listing is sorted by entry and not by number, and nothing in the
-# tracked tree is cited above it: `NEXT.md` reaches 21732, `scripts/check-decisions.py` 11568,
+# tracked tree is cited above it: `NEXT.md` reached 21732 before #67 moved the wave pages under
+# `NEXT/` (the index that remains is cited by nothing), `scripts/check-decisions.py` 11568,
 # `docs/factory.md` 4120. A block added below 25590 therefore moves no promise anyone wrote. Added above
 # it, the anchored rows go red for the next unit to find and the 57 that carry no quotation move in
 # silence, because the gate compares only what it can open. Anyone who moves this block up owes that

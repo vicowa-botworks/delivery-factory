@@ -152,16 +152,16 @@ factory_review_target() {
 # no second queue" and "I cannot tell" are different sentences for the journal.
 factory_harness_repo() { # -> owner/name on stdout, or nothing
 	local repo=""
-	# NOT a copy of the target resolver's expression. That one is
-	# `s#^([^/]+[:/])?([^/]+/[^/]+)$#` after the suffix strip, and it matches the SSH form only:
+	# The target resolver has carried this same expression since H-0446, and did not always: it
+	# read `s#^([^/]+[:/])?([^/]+/[^/]+)$#` after the suffix strip, matching the SSH form only --
 	# in `https://host/owner/name` the scheme can consume at most one slash before `[^/]+`, so
-	# the match answers NOTHING for an https remote -- measured on this leg's first exercise,
-	# where a fixture exactly like the live harness (whose origin IS https, re-read 27 Nov) came
-	# back empty and every run journaled HARNESS-POKE-UNKNOWN. The target resolver survives
-	# https only because it falls back to `gh repo view`, which resolves from the CURRENT
-	# DIRECTORY -- inside a pass that is the TARGET, never the harness, so this helper cannot
-	# borrow that fallback and the URL expression has to carry both forms itself: strip the
-	# suffix, strip a `scheme://` prefix, keep the last two path components.
+	# the match answers NOTHING for an https remote. Measured on this leg's first exercise, a
+	# fixture exactly like the live harness (origin IS https, re-read 27 Nov) came back empty and
+	# every run journaled HARNESS-POKE-UNKNOWN; the same shape killed the first activation of an
+	# installed unit on 2 Dec (#69). The resolver survived https only via `gh repo view` -- the
+	# wrong tree for this helper, which names the harness while a pass stands in the target, and
+	# the box's abox gh shim refuses that call outright. Both forms now ride the expression
+	# itself: strip the suffix, strip a `scheme://` prefix, keep the last two path components.
 	repo=$(git -C "$FACTORY_HARNESS" remote get-url origin 2>/dev/null |
 		sed -E -e 's#\.git$##' -e 's#^[^/]+://##' -e 's#.*[:/]([^/]+/[^/]+)$#\1#')
 	[ -n "$repo" ] && factory_valid_repo "$repo" && printf '%s\n' "$repo"
@@ -398,7 +398,7 @@ FACTORY_STALL_SECS=${FACTORY_STALL_SECS:-3600}
 # The timer this supervisor is triggered by, named rather than derived: `--status` has to quote what
 # systemd will do next, and the unit's name is the one fact the script cannot read out of its own
 # state -- it is decided by whoever ran `install-timer.sh`.
-FACTORY_TIMER_UNIT=${FACTORY_TIMER_UNIT:-parental-lockout-factory.timer}
+FACTORY_TIMER_UNIT=${FACTORY_TIMER_UNIT:-delivery-factory-factory.timer}
 
 # How far back the `delivered` verdict looks: one `gh pr list --state merged --limit N` per pass, so
 # the bound is what stops the read growing with the repository's age. It is a bound on the *read*,
@@ -1753,7 +1753,7 @@ $out"
 	# wrong repository looks like when the caller swallows the error.
 	if [ -z "$FACTORY_REPO" ]; then
 		FACTORY_REPO=$(git -C "$FACTORY_ROOT" remote get-url origin 2>/dev/null |
-			sed -En -e 's#\.git$##' -e 's#^([^/]+[:/])?([^/]+/[^/]+)$#\2#p')
+			sed -E -e 's#\.git$##' -e 's#^[^/]+://##' -e 's#.*[:/]([^/]+/[^/]+)$#\1#')
 		if [ -n "$FACTORY_REPO" ] && ! factory_valid_repo "$FACTORY_REPO"; then
 			FACTORY_REPO=''
 		fi
@@ -2037,7 +2037,7 @@ factory_claim_write() {
 	norm=$(factory_claim_norm "$tree") || return 1
 	f=$(factory_claim_file "$tree") || return 1
 	now=$(date +%s) || return 1
-	deadline=$((now + FACTORY_TICK_TIMEOUT + FACTORY_CLAIM_SLACK))
+	deadline=$((now + ${FACTORY_CLAIM_WINDOW:-$FACTORY_TICK_TIMEOUT + $FACTORY_CLAIM_SLACK}))
 	mkdir -p -- "$(factory_claim_dir)" 2>/dev/null || return 1
 	tmp=$(mktemp "$(factory_claim_dir)/.mint.XXXXXX" 2>/dev/null) || return 1
 	if ! {

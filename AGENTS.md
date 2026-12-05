@@ -7,10 +7,10 @@ rule that exists because of a measured failure, and the measurement is cited.
 
 `factory/factory.sh` owns the issue and pull-request queue once its timer is installed.
 
-- Do not merge a pull request by hand that the supervisor could merge. It merges only what the API
+- "Do not merge a pull request by hand" retires; every merge takes only what the API
   *still* reports as approved, mergeable, clean and green at the moment of the merge; a hand merge
-  skips that and cannot be undone here — `allow_squash_merge=false` and `allow_rebase_merge=false`,
-  so every merge is permanent history.
+  that re-reads first is the same act the supervisor performs — permanence (`allow_squash_merge=false`,
+  `allow_rebase_merge=false`) demands the verification, not a particular holder (ruling 2 Dec 2026, H-0447).
 - Do not run `factory/factory.sh` while a tick may be running in a tree you are about to use. It
   takes `factory/run/lock`, which only keeps *supervisors* out of each other; a session and a tick
   can still share a worktree. Check `git status --short` before `git add`.
@@ -109,3 +109,19 @@ your last act there. An unreadable claim directory is not free, and a held tree 
 claim is live: the refusal names holder, pid, and deadline. Both supervisor dispatch paths ask the
 same check; the journal vocabulary is `TREE-HELD`, `TREE-CLAIM`, `TREE-CLAIM-EXPIRED`,
 `TREE-CLAIM-FOREIGN` (H-0340, `docs/factory.md`).
+
+The harness checkout has exactly one automated writer: `factory/harness-ff.sh`, armed as the
+installed service's `ExecStartPost=` (H-0458, #21). It takes `factory/run/lock` with `flock -n`, mints
+its claim as `harness-ff`, merges `--ff-only` or journals `HARNESS-FF-REFUSED <condition>`, exits 0 on
+every arm, and refuses a tree it cannot prove it stands in. Do not add a second writer and do not
+widen the pass's `#489` gate to let the pass move its own harness tree — that refusal is the design,
+withheld twice (H-0056, H-0418). `install.sh --verify` answers the `repair-hook` row for whether the
+arm is live: a `warn` there means the tree the timer execs will wait for a hand pull, the state #21
+priced at 26,108 s of tick ceiling on one parked row.
+
+Descriptor 9 is the run lock and it belongs to the process that took it. A background spawn from
+`factory/factory.sh` closes it (`9>&-`): an advisory lock is held by every process that has the descriptor
+open, so one descendant that outlives the pass keeps every later activation — and the post-pass repair of
+`H-0458` — out of the run dir for the descendant's own lifetime, with no pass running to release it and no
+`LOCK-SKIPPED` row anywhere to say so (`H-0454`, pinned by
+`factory/selftest.d/592-run-lock-dies-with-the-pass.sh`).
