@@ -281,7 +281,7 @@ resolve_name() {
 # enable reads enabled only to whoever believes the installer's last line (#1180's lesson, one
 # level down).
 do_verify() {
-	local units_dir service timer st nextline execline rootline postline verdict rc unitknown unit_known
+	local units_dir service timer st nextline execline rootline postline verdict rc unitknown unit_known loadedpost loadedexec
 	units_dir=$(factory_units_dir)
 	service="$units_dir/$NAME.service"
 	timer="$units_dir/$NAME.timer"
@@ -365,13 +365,19 @@ do_verify() {
 	else
 		check status-reads fail "factory.sh --status answered nothing"
 	fi
-	# Is the fenced repair of the harness checkout armed (#21)? Read off systemd, like every row above:
-	# `install-timer.sh --install --dry-run` writes no files at all, so a rehearsal answers nothing about
-	# what the manager will run, and a loaded unit and a file on disk can disagree anyway. `warn`, never
-	# `fail` -- an install predating #21 is a working install, and a row that reddens one would make
-	# `--verify` refuse the very diagnosis it is for. What it does say is the command that arms it,
-	# because the drift it prevents is silent until a queue starts spending ticks on it.
-	postline=$( { systemctl --user cat "$NAME.service" 2>/dev/null || true; } | sed -n 's/^ExecStartPost=-\{0,1\}//p' | head -1) # systemd's `-` prefix is not part of the path (H-0454)
+	# Is the fenced repair of the harness checkout armed (#21)? This row asks what the MANAGER will
+	# run, so it reads the loaded unit -- `systemctl --user show ... --value` -- and not the file on
+	# disk, which `cat` answers: a box that edited the unit without `daemon-reload` would read `pass`
+	# here while the manager still ran the pre-#21 unit, the false reassurance in the exact direction
+	# that lets a queue keep spending ticks on a stale tree. A person asking the manager the same
+	# question runs `systemctl --user show <unit>.service -p ExecStartPost --value`. The file-reading
+	# rows above stay as they are: their subject is the installed files. `warn`, never `fail` -- an
+	# install predating #21 is a working install, and a row that reddens one would make `--verify`
+	# refuse the very diagnosis it is for. What it does say is the command that arms it, because the
+	# drift it prevents is silent until a queue starts spending ticks on it.
+	loadedpost=$( { systemctl --user show "$NAME.service" -p ExecStartPost --value 2>/dev/null || true; } | awk 'NF{print $1}')
+	loadedexec=$( { systemctl --user show "$NAME.service" -p ExecStart --value 2>/dev/null || true; } | awk 'NF{print $1}')
+	postline=${loadedpost#-} # systemd's `-` prefix on an optional command is not part of the path (H-0454)
 	if [ -z "$postline" ]; then
 		check repair-hook warn "no ExecStartPost, so a harness checkout behind its trunk still waits for a hand pull (#21) -- re-run install.sh --target ${rootline:-<the target the unit names>} to arm the repair"
 	elif [ "${postline##*/}" = "harness-ff.sh" ]; then
@@ -379,8 +385,8 @@ do_verify() {
 		# a post-exec naming a DIFFERENT tree than `ExecStart=` is hand-made or stale. The hook refuses
 		# that tree itself (`not-this-tree`), so nothing dangerous happens -- but the reader asking
 		# "will the loop still need me tomorrow" gets the answer here, where both lines are in hand.
-		if [ -n "$execline" ] && [ "${postline%/*}" != "${execline%/*}" ]; then
-			check repair-hook warn "ExecStartPost names ${postline%/*}, not the tree ExecStart execs (${execline%/*}) -- the repair refuses a tree it does not stand in, so the harness stays where it is"
+		if [ -n "$loadedexec" ] && [ "${postline%/*}" != "${loadedexec%/*}" ]; then
+			check repair-hook warn "ExecStartPost names ${postline%/*}, not the tree ExecStart execs (${loadedexec%/*}) -- the repair refuses a tree it does not stand in, so the harness stays where it is"
 		else
 			check repair-hook pass "$postline"
 		fi

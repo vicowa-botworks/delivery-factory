@@ -47,6 +47,36 @@ it592_spawns_close_the_lock() {
 }
 claim_leg 'every spawn closes the lock descriptor' it592_spawns_close_the_lock
 
+# The tick's spawn is FOREGROUND (`|| status=$?`), so the background scan above does not see it --
+# but `timeout` keeps the tick alive past a pass that dies mid-tick, and an orphaned tick that
+# inherited fd 9 holds the lock for the rest of its budget with no supervisor running to notice
+# (H-0454's own measurement is that shape, one process over). Every foreground spawn whose status
+# is captured must close the descriptor, now and for every future one added in the same shape.
+it592_foreground_closes_the_lock() {
+	local fg offender='' line
+	fg=$(grep -nF '|| status=$?' "$HERE/factory.sh" | grep -vE ':[0-9]+:[[:space:]]*#' || true)
+	if [ -z "$fg" ]; then
+		it592_say 'the supervisor file has no status-capturing spawn at all. This leg pins the tick'
+		it592_say 'spawn, which runs the queue under `timeout`; if it is gone, say so in the entry'
+		it592_say 'rather than let this claim read as a guard over nothing.'
+		return 1
+	fi
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		printf '%s\n' "$line" | grep -qF -- '9>&-' || offender+=$'\n'"$line"
+	done <<<"$fg"
+	[ -z "$offender" ] || {
+		it592_say 'a foreground spawn in the supervisor inherits descriptor 9, the run lock:'
+		printf '%s\n' "${offender#$'\n'}" | it592_say
+		it592_say 'Add `9>&-` to its redirections. `timeout` keeps a tick alive past a pass that dies'
+		it592_say 'mid-tick, and an orphaned tick holding the lock shuts the queue out for its whole'
+		it592_say 'budget with nothing running to release it.'
+		return 1
+	}
+	return 0
+}
+claim_leg 'every status-capturing spawn closes the lock' it592_foreground_closes_the_lock
+
 # The mechanism, with no git and no fixture repo: an opener shaped like the pass -- `exec 9>lock`,
 # `flock -n`, spawn a child that keeps running, `exit 0` -- asked from outside whether the lock is
 # free once the opener is gone. The inherited shape is what this box is running today; the closed
