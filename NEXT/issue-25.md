@@ -4,6 +4,18 @@ Written before the push (2026-12-05Z) per #337 — what this branch shipped, wha
 what is owed, and the constraints a stranger would break. The index at `NEXT.md` stays an index;
 this page is this wave's alone (#67, H-0445).
 
+## Merge note — 2026-12-05, the conflict unit (PR #89, decision `H-0464`)
+
+PR #89 read `CONFLICTING`/`DIRTY` against `main`. The merge base (`dfb6c66dc`) predates both
+hand-off pages: `main` carries the original wave's page at this path — delivered by PR #84 at
+`4978ec2fc`, written at head `80e8c18c8` — and the recovered branch added its own page here
+(`6c25d36c9`), an add/add conflict on the one file both sides wrote. Both intents are kept: this
+page's sections carry the recovered wave's account as written, and "The original wave's page,
+carried forward" below preserves what the original page carries that this page does not repeat.
+The fix itself already rides `main` through PR #84; issue #25 was finished by that merge (state
+read back from the API: closed at 2026-12-04T04:19:06Z). What this branch ships now is this page
+and the merge that reconciles it.
+
 ## What this wave ships
 
 - **The fix.** `scripts/check-decisions.py` read `${REV}:path:line` coordinates and never judged
@@ -58,6 +70,32 @@ this page is this wave's alone (#67, H-0445).
   `RevisionBlobs` fixtures (git stays outside `--self-test`).
 - `NEXT.md` stays a written-once index; this wave's page is `NEXT/issue-25.md` and nothing edits
   another wave's file.
+
+## The original wave's page, carried forward (written at head `80e8c18c8`, delivered by PR #84)
+
+The bullets below are the original wave's own text — the parts its page carries that this page
+does not repeat — kept verbatim so its measurements stay readable as they were written. "This
+head" inside them is head `80e8c18c8`, the head the original wave measured at.
+
+- A falsified anchor on an openable pinned row now reddens; measured at head `80e8c18c8` by
+  retyping `585` to `586` in `H-0280`'s pinned row: rc=1 naming the blob's own row back
+  ("line 771 reads: POINTER_DEBT = 585"), and green again when restored.
+- The ticket's probe row (`2adea1ba:.github/workflows/ci.yml:114`) still answers rc 0 when
+  falsified — by design, recorded in `H-0455`: those bytes live past the graft (`ci.yml` is not a
+  path inside the carried commit `2033ff1f`), and unopenable rows are named with their reason in
+  `--citations` and counted in the summary line, never silently exempt.
+- `factory/selftest.d/590-pinned-anchor-judged.sh` (H-0457) carries the pair the ticket asked for
+  at gate level over a whole probe repository: falsified pinned anchor reddens quoting the blob's
+  row, intact anchor stays green having counted the row; the pair is non-vacuous because both
+  fixtures share one blob and differ in the anchor words only.
+- Surfaces at this head: 1529 citations, debt 363 unchanged; 589 rows name a revision — 177 judged
+  against those exact bytes (before: none), 72 openable without an anchor, 334 named unjudgeable
+  from this clone, 6 naming moving heads.
+- The named-but-unjudgeable rows are printed per-row only under `--citations`; a default run shows
+  the bucket count. If the queue later wants every unopenable row named on the console each run,
+  that is a print-site change, not a rule change.
+- The rev pass runs on the **default invocation only** — `--log` narrows the corpus and leaves the
+  pinned rows judged by nothing; the leg drives whole-repo runs for that reason.
 
 ## Incident note (this tick, 2026-12-05Z)
 
