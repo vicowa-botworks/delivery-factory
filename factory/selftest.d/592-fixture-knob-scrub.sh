@@ -1,5 +1,9 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2016,SC2034,SC2154,SC2317
+# shellcheck disable=SC2016,SC2030,SC2031,SC2034,SC2154,SC2317
+# SC2030/SC2031 are the point, not a slip: each poison lives in its own (export ...) subshell so
+# it dies with the render it poisons and cannot leak into the next leg -- shellcheck pairs the
+# two subshells' same-name modification into "that change might be lost", which is the isolation
+# this file wants (measured: check-shell refused exactly these two infos, 5 Dec, nothing else).
 # 592-fixture-knob-scrub.sh -- the render fixture must own its knobs (H-0461).
 #
 # The measurement of 3 Dec: on a box that runs the installed supervisor, any process line
