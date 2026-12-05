@@ -530,6 +530,26 @@ log_event() {
 	log "$*"
 }
 
+# #28: the measured span of a tick, as the journal's own field. `factory_tick` in factory.sh writes
+# the stamp (`FACTORY_TICK_STARTED`) at the `TICK-START` line and empties it on every entry, so every
+# terminal line of the four verbs -- DONE, FAILED, SKIPPED, UNCHECKED -- can print `elapsed=Ns`, the
+# seconds THIS unit's turn actually took, or `elapsed=unknown` when no start was seen on this path.
+# The unknown arm is the trap #28 names: `TICK-START` is not written on every path -- a unit that
+# never reaches it (no branch, no worktree, the rc=6 tree-stop return) has no stamp -- so the field
+# must say `unknown` rather than print nothing, or the arm that once dispatched without claiming
+# becomes the arm that silently reports zero. The ceiling and the elapsed are two facts: the ceiling
+# sentence says what the tick was GIVEN and this field says what it TOOK; #28 measured the hand-off
+# re-deriving the second by hand while the only `Ns` string on a terminal line was the first.
+# shellcheck disable=SC2154  # assigned by `factory_tick` in factory.sh, which sources this file;
+# the linter analyses common.sh alone. Same shape as the cross-file notes above.
+factory_tick_elapsed() {
+	if [ -z "${FACTORY_TICK_STARTED:-}" ]; then
+		printf 'elapsed=unknown'
+		return 0
+	fi
+	printf 'elapsed=%ss' "$(( $(date -u +%s) - FACTORY_TICK_STARTED ))"
+}
+
 # Name whoever holds the supervisor's lock, for the `LOCK-SKIPPED` line a refused activation
 # journals (#380). Best-effort by construction: every part of it that cannot be read degrades
 # toward `unknown`, never toward a refusal, because a helper that fails in the refusal arm
@@ -6037,7 +6057,7 @@ factory_delivery_after_failure() {
 	if [ -z "$branch" ]; then
 		# The same sentence the exit=0 arm says for the same shape: nothing to check against, said
 		# once, and no gh call.
-		log_event "TICK-UNCHECKED $unit no branch to check a pull request against"
+		log_event "TICK-UNCHECKED $unit elapsed=$(factory_tick_elapsed) no branch to check a pull request against"
 		return 0
 	fi
 	# `cmd || rc=$?`, never `if ! cmd; then rc=$?`: inside the `then` branch of a NEGATED test `$?`
@@ -6052,7 +6072,7 @@ factory_delivery_after_failure() {
 		--jq '[(.[0].number // "" | tostring), (.[0].headRefOid // "" | .[0:7]), (.[0].mergeable // "")] | join("\u001f")' 2>/dev/null) || dl_read=$?
 	if [ "$dl_read" -ne 0 ]; then
 		# A read that failed is not a delivery that failed: say which of the two happened.
-		log_event "TICK-UNCHECKED $unit delivery could not be confirmed (gh exit=$dl_read)"
+		log_event "TICK-UNCHECKED $unit elapsed=$(factory_tick_elapsed) delivery could not be confirmed (gh exit=$dl_read)"
 		return 0
 	fi
 	IFS=$'\x1f' read -r dl_pr dl_oid dl_merge <<<"$dl_row"

@@ -7321,8 +7321,8 @@ proc_leg 'a non-ceiling death is named as one' "the fail family's exit=1 line sa
 # sentence differs. If the legs above can pass on this mutant, they were never pinning the sentence.
 proc_new stall-wording
 proc_mutate_factory \
-	'log_event "TICK-FAILED $unit exit=$status ($ceiling_note) see $(basename -- "$log") :: ${reason:-the tick wrote nothing}"' \
-	'	log_event "TICK-FAILED $unit exit=$status (124 means the ${FACTORY_TICK_TIMEOUT}s ceiling, MUTANT-383W) see $(basename -- "$log")"' ||
+	'log_event "TICK-FAILED $unit exit=$status ($ceiling_note) elapsed=$(factory_tick_elapsed) see $(basename -- "$log") :: ${reason:-the tick wrote nothing}"' \
+	'	log_event "TICK-FAILED $unit exit=$status (124 means the ${FACTORY_TICK_TIMEOUT}s ceiling, MUTANT-383W) elapsed=$(factory_tick_elapsed) see $(basename -- "$log")"' ||
 	proc_wording_planted=0
 proc_plant
 proc_tick_stalls=unclaimed:900
@@ -27515,8 +27515,8 @@ proc_leg 'a closed ticket costs the pass nothing' \
 cdec_unplant
 cdec_pass cdec-noread
 cdec_leg_unread() {
-	grep -qF -- 'TICK-UNCHECKED unclaimed:900 issue #900 could not be read (gh exit=' "$proc_journal" &&
-		grep -qF -- 'TICK-UNCHECKED unclaimed:901 issue #901 could not be read (gh exit=' "$proc_journal" &&
+	grep -qE -- 'TICK-UNCHECKED unclaimed:900 elapsed=[0-9]+s issue #900 could not be read \(gh exit=' "$proc_journal" &&
+		grep -qE -- 'TICK-UNCHECKED unclaimed:901 elapsed=[0-9]+s issue #901 could not be read \(gh exit=' "$proc_journal" &&
 		! grep -qE -- 'TICK-(CLOSED|UNDELIVERED)' "$proc_journal"
 }
 proc_leg 'a ticket that cannot be read is neither answer' \
@@ -27534,7 +27534,7 @@ cdec_state 900 MERGED 2026-11-12T04:02:42Z
 cdec_state 901 OPEN -
 cdec_pass cdec-merged
 cdec_leg_merged() {
-	grep -qF -- 'TICK-UNCHECKED unclaimed:900 issue #900 read back state=MERGED, which is neither answer' "$proc_journal" &&
+	grep -qE -- 'TICK-UNCHECKED unclaimed:900 elapsed=[0-9]+s issue #900 read back state=MERGED, which is neither answer' "$proc_journal" &&
 		! grep -qF -- 'TICK-CLOSED' "$proc_journal"
 }
 proc_leg 'a state word nobody asked about says so' \
@@ -27603,7 +27603,7 @@ cdec_ctl_field() {
 	cdec_state 901 OPEN -
 	proc_run cdec-ctl-field
 	cdec_shipped
-	{ grep -qF -- 'TICK-UNCHECKED unclaimed:900 issue #900 could not be read (gh exit=' "$proc_journal" &&
+	{ grep -qE -- 'TICK-UNCHECKED unclaimed:900 elapsed=[0-9]+s issue #900 could not be read \(gh exit=' "$proc_journal" &&
 		! grep -qF -- 'TICK-CLOSED' "$proc_journal"; } || {
 		printf '            a read asking a field this gh refuses still reached a verdict, which is\n' >&2
 		printf '            the silent blank the field list exists to prevent:\n' >&2
