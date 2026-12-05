@@ -66,3 +66,15 @@
   `/home/aibot/prj/at-risk/branch-rescue-salvage-dev-20261201-unreachable-4b52bf652.bundle`
   (2354 commits, verify exit 0). Its assessment is still owed by a future pass, now against the
   bundle.
+
+Note (5 Dec 2026): the "What is still owed" section above was written before the operator's 3 Dec
+instruction deleted the origin ref — the merge-or-close call was resolved by that deletion
+(recorded on issue #77). This pull request is the drop record the page waited for: content-safe
+(the tree takes main's; the only content delta against trunk is the ledger entry and this page),
+and merging it makes the six quarantine stash commits permanent ancestry on origin. The bytes stand
+in two at-risk bundles under `/home/aibot/prj/at-risk/` regardless (pre-rename `1344b5b72`,
+post-revert `12428988a`, both `git bundle verify` clean on 4 Dec). The sibling
+`rescue/salvage-dev-20261201` is gone the same way, adjudicated cherry-equivalent to trunk on 2
+Dec. The entry's id yielded twice (H-0449 → H-0459 → H-0462, each yield chained in the entry's Id
+bullet), and the zero-content-diff claim was re-measured against trunk `c0c31c7` at push time
+(`git merge-tree` clean, rc 0).
