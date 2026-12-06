@@ -145,11 +145,11 @@ documented in `factory/common.sh` and `docs/factory.md`.
 ```
 factory/            the supervisor: factory.sh (a pass), common.sh (every rule),
                     install.sh (agent front door), install-timer.sh (the unit
-                    writer), triage.sh, selftest.sh (~1090 legs)
+                    writer), triage.sh, selftest.sh (~1200 legs)
 .opencode/          the `factory` agent, its deny rules, and its skill
 docs/factory.md     operations manual
-DECISIONS.md        this harness's decision log (H- ids)
-factory/DECISIONS/  one file per entry (the log is migrating; both read)
+DECISIONS/          decision log, one file per entry (D- ids)
+factory/DECISIONS/  the harness's decision log, one file per entry (H- ids)
 scripts/            gates that run inside `make verify` (decision-log, close-verb,
                     shell and commit-verb checkers)
 ```
