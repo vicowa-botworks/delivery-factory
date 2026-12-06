@@ -245,12 +245,23 @@ exit 0
 STUB590
 printf '#!/bin/sh\nexit 0\n' >"$it590_stub/opencode"
 # `install.sh --verify` asks systemd what the machine holds, so the leg hands it a systemd: `cat`
-# answers with the planted unit body and every other verb answers nothing, which is the same silence
-# a unit that was never loaded answers. The rows that read those verbs are not this leg's subject.
+# answers with the planted unit body (the file on disk) and `show --value` with the property the
+# manager holds, both read out of the same body; every other verb answers nothing, which is the same
+# silence a unit that was never loaded answers. The rows that read those verbs are not this leg's subject.
 cat >"$it590_stub/systemctl" <<'STUB590'
 #!/bin/sh
+# `--user cat` answers with the planted unit body -- the file on disk. `--user show ... --value`
+# answers with the property the MANAGER holds, read back out of the same planted body: the two
+# readings the repair-hook row distinguishes (H-0466). Every other verb answers nothing, which is
+# the same silence a unit that was never loaded answers. The rows that read those verbs are not
+# this leg's subject.
 if [ "$1 $2" = "--user cat" ] && [ -n "${IT590_UNIT_DIR:-}" ] && [ -f "$IT590_UNIT_DIR/$3" ]; then
 	cat "$IT590_UNIT_DIR/$3"
+	exit 0
+fi
+if [ "$1 $2" = "--user show" ] && [ -n "${IT590_UNIT_DIR:-}" ] && [ -f "$IT590_UNIT_DIR/$3" ]; then
+	prop=$5
+	grep "^$prop=" "$IT590_UNIT_DIR/$3" | head -1 | sed "s/^$prop=//"
 	exit 0
 fi
 exit 0
@@ -344,7 +355,10 @@ it590_verify() {
 		printf '[Unit]\nDescription=plock fixture unit\n[Service]\n'
 		printf 'Environment=FACTORY_ROOT=%s\n' "$it590_work/target"
 		printf 'ExecStart=%s/factory/factory.sh\n' "$it590_harness"
-		[ "$want" = with-hook ] && printf 'ExecStartPost=%s/factory/harness-ff.sh\n' "$it590_harness"
+		# The dash is what `install-timer.sh` actually renders (H-0454): systemd's optional-command
+		# prefix. Planting the undashed form here would leave the row's stripping unexercised -- a
+		# mutant that stops stripping reads `pass` on the undashed fixture and only flips a real box.
+		[ "$want" = with-hook ] && printf 'ExecStartPost=-%s/factory/harness-ff.sh\n' "$it590_harness"
 		printf '[Install]\nWantedBy=default.target\n'
 	} >"$body"
 	cp -- "$body" "$it590_work/vunits/ffprobe.service" || return 1
@@ -399,3 +413,30 @@ it590_verify_warns_when_absent() {
 	return 0
 }
 claim_leg 'a unit with no post-exec reads un-armed' it590_verify_warns_when_absent
+
+# The fetch and the merge each carry the house bound (H-0454's start-deadline arithmetic): a wedged
+# git must not hold the unit's start job past TimeoutStartSec, and the refusal it produces names
+# rc=124, a number a person can chase. No behavioural leg can wedge a real git cheaply, so this
+# pins the two `timeout ... $FACTORY_FETCH_TIMEOUT` wrappers by text -- removing either bound, or
+# re-pointing either command off its bound, reddens it.
+it590_git_carries_the_bound() {
+	local f=$HERE/harness-ff.sh n
+	n=$(grep -cF 'timeout --signal=TERM --kill-after=5 "$FACTORY_FETCH_TIMEOUT"' "$f")
+	if [ "$n" -ne 2 ]; then
+		it590_say "harness-ff.sh carries $n bounded git calls; want 2 -- the fetch and the merge each"
+		it590_say "run under \`timeout ... \$FACTORY_FETCH_TIMEOUT\`, so a wedged git cannot hold the"
+		it590_say "unit's start job past TimeoutStartSec. A bound that is gone is the silence class"
+		it590_say "#21 was filed against: no journal line of ours, and the lock held for the ceiling."
+		return 1
+	fi
+	grep -qF 'ff_fetched=$(timeout' "$f" || {
+		it590_say 'the fetch is no longer the command the bound wraps'
+		return 1
+	}
+	grep -qF 'ff_moved=$(timeout' "$f" || {
+		it590_say 'the merge is no longer the command the bound wraps'
+		return 1
+	}
+	return 0
+}
+claim_leg 'the fetch and merge carry the house bound' it590_git_carries_the_bound
