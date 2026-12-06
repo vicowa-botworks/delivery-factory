@@ -767,7 +767,17 @@ because the pass already worked that queue arm by arm.
 
 What the sweep deliberately is **not**: it never ticks, dispatches, or merges against the harness.
 Full queue integration would let the supervisor ship the code that ships it, unattended — that is a
-governance decision, recorded as the losing option in H-0409, and merging stays a human act here.
+government decision, recorded as the losing option in H-0409, and merging stays a human act here.
+
+The sweep also carries the readiness census (#41): before the asks run it reads every open harness
+pull through `gh pr view` with the merge gate's own three fields — `reviewDecision`, `mergeable`,
+`mergeStateStatus` — and journals a `HARNESS-READY pr:<n> repo:<repo> approved=<submittedAt>` line
+for each pull that is `APPROVED` + `MERGEABLE` + `CLEAN`, the same literals the merge gate compares;
+the `HARNESS-POKE-SWEEP` summary gains `ready=<n>`. The read is deliberately the gate's shape and
+not a REST one: the list endpoint answers `mergeable` null for every pull and the single-PR GET
+carries no `reviewDecision` at all, so only `gh pr view` answers both halves of "ready" (#41). The
+census counts and journals — issue #41 makes the missing merge arm an escalation, not a PR, so
+nothing here merges.
 
 ### The ask, and what happens when there is not one
 

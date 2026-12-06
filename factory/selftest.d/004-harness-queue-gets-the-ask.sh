@@ -66,6 +66,10 @@ answer() { # answer <payload> -> through the caller's --jq, with --raw-field who
 		printf '%s\n' "$payload"
 	fi
 }
+# The census read's default payload (#41): a pull that is NOT ready, so a leg that does not name
+# HS_PRVIEW sweeps a queue whose ready count is zero. Field names are the GraphQL ones the census's
+# jq reads: reviewDecision, mergeable, mergeStateStatus, reviews.
+HS_PRVIEW_DEFAULT='{"reviewDecision":"REVIEW_REQUIRED","mergeable":"UNKNOWN","mergeStateStatus":"UNKNOWN","reviews":[]}'
 # POST first: a POST matches the requested_reviewers arm too.
 case "$*" in
 *'-X POST'*)
@@ -74,6 +78,13 @@ case "$*" in
 		exit 1
 	fi
 	answer '{"users":[],"teams":[]}' "$@"
+	exit 0
+	;;
+*'pr view'*)
+	# The census read (#41): the merge gate's own shape. The caller runs its own jq over the
+	# payload (it passes --json, never --jq), so `answer` prints it raw. Default is NOT ready, so
+	# a leg that does not name HS_PRVIEW sweeps a queue with nothing ready to merge.
+	answer "${HS_PRVIEW:-$HS_PRVIEW_DEFAULT}" "$@"
 	exit 0
 	;;
 *'/pulls?state=open'*)
@@ -135,7 +146,7 @@ hs_run() {
 		# assignment at all but a command name -- measured as `command not found` on this leg's
 		# first exercise. Exports first, the caller's overrides last.
 		export HS_CALLS=$calls HS_LIST=${HS_LIST:-} HS_REQUESTED=${HS_REQUESTED:-} \
-			HS_POST_FAIL=${HS_POST_FAIL:-0} \
+			HS_POST_FAIL=${HS_POST_FAIL:-0} HS_PRVIEW=${HS_PRVIEW:-} \
 			PATH="$hs_work/bin:$PATH" \
 			FACTORY_ROOT=$hs_work/target-tree FACTORY_HARNESS=$hs_harness \
 			FACTORY_REPO=example/repo FACTORY_OWNER=example FACTORY_NAME=repo \
@@ -325,3 +336,30 @@ hs_knob_off() {
 	hs_journal_has "$journal" 'HARNESS-POKE-OFF'
 }
 claim_leg "004: FACTORY_HARNESS_POKE=0 refuses loudly" hs_knob_off
+
+# 7. the readiness census (#41): a pull that is APPROVED + MERGEABLE + CLEAN -- the merge gate's
+#    own three literals -- journals a HARNESS-READY line carrying the approval's submittedAt and
+#    joins the summary as ready=<n>. The ask is held so this leg measures the census, not the poke;
+#    the census reads and journals and posts nothing (issue #41's hard stop: no merge arm).
+hs_census_counts_ready() {
+	local calls=$hs_work/c7 journal=$hs_work/j7 rc=0
+	# The ready polarity: APPROVED + MERGEABLE + CLEAN counts ready=1 and journals the approval.
+	HS_LIST='{"number":5}' \
+	HS_PRVIEW='{"reviewDecision":"APPROVED","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","reviews":[{"state":"APPROVED","submittedAt":"2026-11-30T02:00:32Z"}]}' \
+	HS_REQUESTED='{"users":[],"teams":[{"slug":"workers"}]}' \
+		hs_run "$calls" "$journal" || rc=$?
+	[ "$rc" -eq 0 ] || { hs_say "the census sweep returned $rc, not 0:"; sed 's/^/              /' "$journal" >&2; return 1; }
+	hs_calls_has "$calls" 'pr view 5 --repo harness/repo'
+	hs_journal_has "$journal" 'HARNESS-READY pr:5 repo:harness/repo approved=2026-11-30T02:00:32Z'
+	hs_journal_has "$journal" 'ready=1'
+	hs_calls_no_post_with "$calls" 'repos/harness/repo/pulls/5'
+	# The not-ready polarity: the same queue read through the default payload counts nothing and
+	# journals no HARNESS-READY -- a census that counted every pull would pass the run above alone.
+	local calls2=$hs_work/c7b journal2=$hs_work/j7b rc2=0
+	HS_LIST='{"number":5}' HS_REQUESTED='{"users":[],"teams":[{"slug":"workers"}]}' \
+		hs_run "$calls2" "$journal2" || rc2=$?
+	[ "$rc2" -eq 0 ] || { hs_say "the not-ready census sweep returned $rc2, not 0:"; sed 's/^/              /' "$journal2" >&2; return 1; }
+	hs_journal_silent "$journal2" 'HARNESS-READY'
+	hs_journal_has "$journal2" 'ready=0'
+}
+claim_leg "004: the census counts a ready pull and journals HARNESS-READY" hs_census_counts_ready
