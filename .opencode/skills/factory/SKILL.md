@@ -537,6 +537,27 @@ that caused it. There is no dismissal timestamp in any read available to a tick,
 names the push rather than the moment the approval died. `docs/factory.md` carries what the queue does
 with a dismissal and how long the silence after one lasts.
 
+### The ref you are about to push to is a fact about the API, not about the hand-off.
+
+Step 1's read and the read above both land on a pull request you already hold. The same read belongs
+to an earlier moment too: **before you push to a ref that an existing open pull request already has as
+its head** -- which is what a hand-off page naming a ref "safe to add to" means -- read that pull
+request at the instant you choose, not when the page was written:
+
+```bash
+gh pr list --state open --json number,headRefName,reviewDecision
+gh pr view "$N" --json reviewDecision,mergeStateStatus
+```
+
+If the pull request whose head is that ref answers `APPROVED`, do not add to it: cut a new ref stacked
+on its head and open your own pull request, and say on the hand-off which ref you chose and why. The
+spend a stale sentence causes is not recoverable by any unit verb -- the reviewer verbs are refused
+here (#23) and `gh pr edit --add-reviewer` is dead (H-0010) -- and the window is measured, not
+hypothetical: #30 records a ref that turned `APPROVED` 38 s after the tick that wrote "no standing
+approval" ended, eleven minutes before the wave that would obey it existed. So a hand-off's "safe to
+add to this ref" is a hint to check, never a permission: it is a statement about the minute it was
+written, and the state it describes moves while no wave runs.
+
 ## Before the ceiling: push, even if you are not finished
 
 A tick's last act is a pull request, so never end with commits that live only in a worktree. If the
