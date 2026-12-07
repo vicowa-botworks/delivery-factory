@@ -130,6 +130,18 @@ fix push until the reviewer re-reviews. Compare the review's `submitted_at` with
 The same read is owed a second time *after* you push, and Step 5 says why: the push can spend the
 approval the pull request already had, and nothing about the push itself reports that it did.
 
+The same rule reaches git refs, and this repository now carries its own measurement of the cost of
+breaking it: a claim about `origin/<ref>` -- "no ref carries X", "the branch is one commit ahead" --
+requires a fetch of that ref in that clone in the same breath, the way the pull-request read above is
+the first call and never the confirmation. A clone's `refs/remotes` only moves when something fetches
+there, and the supervisor's activation refresh does not reach every clone: measured on the
+parental-lockout box on 2026-11-30, the pass journalled 399 `REFRESH` lines and every one named the
+harness clone while zero named the target clone, so a unit read `origin/agent/split-tool-provenance`
+there 9 h 06 m stale and posted two false public claims about an entry the remote did carry (#46).
+The activation refresh now fetches the target clone too (`factory_refresh_activation`,
+`factory/factory.sh`), but the rule stays the unit's own, because no mechanism fetches for a tree
+handed to you that is neither of the two clones the pass knows.
+
 ## Step 2 — the gate is the deliverable
 
 `make verify` before you push, in your worktree, and quote its last line (`verify: OK`) in your
