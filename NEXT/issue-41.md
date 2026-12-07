@@ -93,3 +93,37 @@
 - The `HARNESS-READY` / `ready=<n>` journal vocabulary is new: a reader or a later leg
   grepping the supervisor journal for it finds it only from this branch onward, and the
   no-split box will never emit it.
+
+## Base sync 2026-12-07 (second wave on this branch): origin/main at `87ec9b9cb` merged in
+
+- Trunk moved again while the unit waited: PR #97 landed six commits past the previous
+  base-sync point (`180cea9`), bringing the activation-refresh fix (the target clone is
+  fetched too -- H-0469), the move of the #46 leg family out of the shared suite tail
+  into `factory/selftest.d/594-refresh-activation-target.sh`, the identity-scan repair,
+  and trunk's own re-aim wave over the log files.
+- `git merge origin/main` conflicted in 46 files, every one a `factory/DECISIONS/*.md`
+  entry and every one the same shape: both waves had re-aimed the same anchored
+  citations against different bases, so the two sides differ in citation digits alone.
+  No code conflict -- `factory/factory.sh`, `docs/factory.md`,
+  `.opencode/skills/factory/SKILL.md` and `factory/selftest.sh` auto-merged, and both
+  intents are in the merged tree (measured: the census's `HARNESS-READY` loop and the
+  refresh fix's target-clone fetch both sit in `factory/factory.sh`; the 004 leg's
+  census polarities and the 594 leg both run).
+- The resolution is mechanical, not a judgement call, so no decision entry rides the
+  merge and no checkpoint precedes it: every conflict block was verified
+  byte-identical between the two sides once citation digits are masked, and every
+  anchored citation re-aimed to the unique line of the merged tree where its quoted
+  fragment sits. The tie-break has one answer -- the gate's green -- and the gate gave
+  it: `scripts/check-decisions.py` rc 0 at the merge, 524 entries, 1540 citations,
+  0 refused outright, debt 363 unmoved (ratchet). The 222 stale-id citations are the
+  #393 report-first class, reported not refused, unchanged by this merge. Precedent
+  for a pure re-aim sync recorded this way: `9fbd30da0`.
+- Supersedes the review-state bullet above (measured 02:51Z): at 12:45Z PR #98 reads
+  `reviewDecision=APPROVED` (hermesvicowa, at head `06fe5c4`) and `mergeable=CONFLICTING`
+  -- the conflict this wave resolves. A push on this repository spends a standing
+  approval without touching either command's exit status (#269, measured), so the
+  post-push read-back is the verdict on whether the approval survived, and the
+  supervisor's poke owns any re-ask; neither is claimed here before it is measured.
+- What this wave did NOT deliver: nothing new -- the census shipped in the first wave
+  and is unchanged here. The optional `--status` arm and the no-split silence stay
+  owed exactly as the sections above list them.
