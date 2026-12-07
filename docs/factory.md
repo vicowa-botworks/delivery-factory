@@ -767,7 +767,7 @@ because the pass already worked that queue arm by arm.
 
 What the sweep deliberately is **not**: it never ticks, dispatches, or merges against the harness.
 Full queue integration would let the supervisor ship the code that ships it, unattended — that is a
-government decision, recorded as the losing option in H-0409, and merging stays a human act here.
+governance decision, recorded as the losing option in H-0409, and merging stays a human act here.
 
 The sweep also carries the readiness census (#41): before the asks run it reads every open harness
 pull through `gh pr view` with the merge gate's own three fields — `reviewDecision`, `mergeable`,
