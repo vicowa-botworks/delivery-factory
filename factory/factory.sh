@@ -2317,6 +2317,42 @@ factory_refresh_origin() {
 	return 0
 }
 
+# factory_refresh_activation -- the trees this activation fetches, each once, in this order: the
+# tree the code runs from, that repository's primary checkout when it is a different tree, and the
+# target clone when it is a third one (#46).
+#
+# The first two are H-0075 and #342: the harness tree is fetched before the supervisor's position is
+# read, and the primary checkout beside it when the harness runs from a linked worktree, so the
+# fast-forward never merges an `origin/main` from a clock that tree last saw. When the two names are
+# one directory -- the ordinary single-repository box -- the guard below keeps H-0075's count at one
+# fetch, because a second fetch of one tree buys nothing but a network call inside the pass's budget.
+#
+# The third is #46, measured on the parental-lockout box on 2026-11-30: the pass fetched the harness
+# clone and never the target clone -- 399 `REFRESH` journal lines, one path, zero target -- so a unit
+# reading `origin/<branch>` in the target repository read refs 9 h 06 m stale and made two false public
+# claims about a decision entry the remote did carry. The target clone is where the queue's own refs
+# live: it is the checkout `factory_target_checkout` answers when the queue's repository matches its
+# origin, and every unit tree cut for a row of that queue is a worktree of it, sharing its
+# `refs/remotes`. The pass compares and dispatches against those refs; a tree it never fetches is a
+# tree whose answer can be hours old while the journal says `REFRESH` about another one.
+#
+# The same function serves all three calls, so all three carry the same contract: bounded by
+# `FACTORY_FETCH_TIMEOUT`, advisory -- returns 0 whatever the fetch did -- and one journal line naming
+# the tree either way, which is what made "0 of 399" the measurement the ticket was filed against and
+# keeps the count at one fetch per tree per activation however many trees there are. On the ordinary
+# box all three names are one directory and the count stays at one: this arm costs nothing where there
+# is nothing second.
+factory_refresh_activation() {
+	factory_refresh_origin "$FACTORY_HARNESS"
+	if [ "$FACTORY_HARNESS" != "$(factory_main_checkout)" ]; then
+		factory_refresh_origin "$(factory_main_checkout)"
+	fi
+	if [ "$FACTORY_ROOT" != "$FACTORY_HARNESS" ] && [ "$FACTORY_ROOT" != "$(factory_main_checkout)" ]; then
+		factory_refresh_origin "$FACTORY_ROOT"
+	fi
+	return 0
+}
+
 # --------------------------------------------------------------------------- the pass
 
 # The death sentence of an activation. #419's measured incident is a pass that died for 98 minutes
@@ -2388,13 +2424,12 @@ factory_body() {
 	# one fetch covers both, because a second fetch of one tree buys nothing but a network call inside
 	# the pass's budget. The guard is what keeps H-0075's count at one fetch for the ordinary
 	# activation, and everything said above about the budget, the bound and the lock still holds for
-	# both fetches -- #331 hoisted the four self-report loops out of here, and the fetch stays put:
+	# every fetch the guard admits -- #331 hoisted the four self-report loops out of here, and the fetch
+	# stays put:
 	# a network call belongs inside the budget and inside the lock, and the position read itself may
-	# never fetch at all (`no_fetch_in_the_verdict`).
-	factory_refresh_origin "$FACTORY_HARNESS"
-	if [ "$FACTORY_HARNESS" != "$(factory_main_checkout)" ]; then
-		factory_refresh_origin "$(factory_main_checkout)"
-	fi
+	# never fetch at all (`no_fetch_in_the_verdict`). Which trees the call fetches -- and why the
+	# target clone joined the list in #46 -- is the contract at `factory_refresh_activation`.
+	factory_refresh_activation
 	# #346: the tree these very git commands run in was the one tree the pass never read. Once per
 	# activation, beside the refresh; advisory always-0 by design (H-0197), so it cannot halt a pass.
 	factory_main_tree_check "$(factory_main_checkout)"
