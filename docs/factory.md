@@ -3447,18 +3447,18 @@ never a rebase (#21's constraint), and re-run `install.sh --verify` until `repai
 The activation count that was waiting on all this is `supervisor.harness-streak`, which the next
 pass clears by itself at `behind=0`.
 
-One condition this section shipped blind, measured the same afternoon (`H-0454`). The pass takes
-`factory/run/lock` on descriptor 9, and an advisory lock is held by every process holding the descriptor
-open — so ONE descendant that outlives the pass keeps the whole queue out for its own lifetime, with no
-pass running to release it. The stop-window probe is exactly such a descendant: it is spawned to survive
-to the unit's stop, and the lock leaked into it. On this box, 4h44m after the activation that spawned it,
-pid 2162171 had fd `9 -> …/factory/run/lock`, `flock -n` against that file refused, and this hook printed
-`HARNESS-FF-REFUSED lock-held` while no supervisor ran anywhere. Nothing journalled the queue being shut
-out, because the refusal is the hook's and the queue never woke to notice it was refused. Both background
-spawns in `factory/factory.sh` now carry `9>&-`; `factory/selftest.d/592-run-lock-dies-with-the-pass.sh`
-pins that by text and proves the mechanism by behaviour. The hook's own claim is minted with
-`FACTORY_CLAIM_WINDOW` (300 s) instead of the mint's default of a tick's ceiling, so a repair killed by
-SIGKILL stops refusing its own tree — and every hand pull under that protocol — inside the length of its
-own work, and the rendered `TimeoutStartSec=` carries the hook's fetch-and-merge headroom because a
-post-exec runs inside the start job, under the start deadline. `run/lock` still fences supervisors and not
-an editor left open in the checkout, which is the limit `H-0458` states.
+One condition this section shipped blind, measured the same afternoon (`H-0454`). The pass takes `factory/run/lock` on
+descriptor 9, and an advisory lock is held by every process holding the descriptor open — so ONE descendant that outlives
+the pass keeps the whole queue out for its own lifetime, with no pass running to release it. The stop-window probe is
+exactly such a descendant: it is spawned to survive to the unit's stop, and the lock leaked into it. On this box, 4h44m
+after the activation that spawned it, pid 2162171 had fd `9 -> …/factory/run/lock`, `flock -n` against that file refused,
+and this hook printed `HARNESS-FF-REFUSED lock-held` while no supervisor ran anywhere. Nothing journalled the queue being
+shut out, because the refusal is the hook's and the queue never woke to notice it was refused. The probe's background
+spawn and the tick's foreground spawn in `factory/factory.sh` both carry `9>&-`;
+`factory/selftest.d/592-run-lock-dies-with-the-pass.sh` pins that by text and proves the mechanism by behaviour. The
+hook's own claim is minted with `FACTORY_CLAIM_WINDOW` (300 s) instead of the mint's default of a tick's ceiling, so a
+repair killed by SIGKILL stops refusing its own tree — and every hand pull under that protocol — inside the length of its
+own work, and the rendered `TimeoutStartSec=` carries the hook's fetch-and-merge headroom because a post-exec runs inside
+the start job, under the start deadline. A start job that FAILS skips the post-exec — systemd runs ExecStartPost only on
+a successful start — so a crash-looping pass never repairs itself, and the hand pull stays the floor for that case.
+`run/lock` still fences supervisors and not an editor left open in the checkout, which is the limit `H-0458` states.
