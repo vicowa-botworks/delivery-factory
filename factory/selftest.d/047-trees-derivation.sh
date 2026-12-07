@@ -38,7 +38,7 @@ if ! git init -q -b main "$td_fx/checkout" 2>/dev/null ||
 fi
 
 # td_probe <root> <cwd> [preset-FACTORY_TREES] -- source the shipped file with FACTORY_ROOT set and
-# FACTORY_TREES unset (the shape every ad-hoc caller and line 279's assignment consume), print the
+# FACTORY_TREES unset (the shape every ad-hoc caller and the source-time assignment consume), print the
 # resulting FACTORY_TREES. HOME is pinned so the home-box answer is the fixture's, not the box's.
 # shellcheck disable=SC2317  # reached from the legs below
 td_probe() {
