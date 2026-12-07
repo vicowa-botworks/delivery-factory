@@ -69,8 +69,10 @@ refsh_two_repo() { # <dir> -> 0 when the fixture is standing
 	git init -q "$d/harness" || return 1
 	git -C "$d/harness" config user.email fixture@invalid || return 1
 	git -C "$d/harness" config user.name fixture || return 1
-	git -C "$d/harness" commit -qm 'fixture: the harness clone' --allow-empty || return 1
+	git -C "$d/harness" commit -qm 'fixture: the harness tree' --allow-empty || return 1
 	git init -q --bare "$d/harness.git" || return 1
+	git --git-dir="$d/harness.git" config user.email fixture@invalid || return 1
+	git --git-dir="$d/harness.git" config user.name fixture || return 1
 	git -C "$d/harness" remote add origin "$d/harness.git" || return 1
 	git -C "$d/harness" push -q origin 'HEAD:refs/heads/trunk' || return 1
 	mkdir -p -- "$d/harness/factory" || return 1
