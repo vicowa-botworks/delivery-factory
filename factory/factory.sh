@@ -514,6 +514,13 @@ factory_request_review() {
 # dispatches, never merges against the harness. An unattended loop shipping the code that ships it
 # is a governance decision, not a queue convenience, and it stays open for whoever owns that call.
 #
+# The readiness census (#41): the sweep also counts what is ready to merge. For every open harness
+# pull it reads the merge gate's own three fields -- reviewDecision, mergeable, mergeStateStatus --
+# through `gh pr view`, and a pull that is APPROVED + MERGEABLE + CLEAN journals a `HARNESS-READY`
+# line carrying the approval's submittedAt; the summary line gains `ready=<n>`. It is a census, not
+# a merge: issue #41 makes the missing merge arm an escalation, not a PR, so this reads and journals
+# and merges nothing.
+#
 # Silence is the failure mode this function exists to end, so every path journals: a sweep of an
 # empty queue says `open=0`, a disabled sweep says which knob turned it off, and an unreadable
 # origin says which tree. The one exception is `hrepo == FACTORY_REPO` -- no split, the harness
@@ -525,7 +532,8 @@ factory_request_review() {
 # throttle the other's ask.
 factory_harness_review_sweep() { # -> 0 every ask landed (or there was nothing to ask) | 1 an ask failed
 	local hrepo target who arg label n held last age opens=""
-	local asked=0 held_n=0 throttled=0 failed=0
+	local asked=0 held_n=0 throttled=0 failed=0 ready_n=0
+	local state decision mergeable merge_state approved
 	if [ "$FACTORY_HARNESS_POKE" != "1" ]; then
 		log_event "HARNESS-POKE-OFF the harness queue was not swept: FACTORY_HARNESS_POKE=$FACTORY_HARNESS_POKE"
 		return 0
@@ -563,6 +571,24 @@ factory_harness_review_sweep() { # -> 0 every ask landed (or there was nothing t
 		log_event "HARNESS-POKE-FAILED repo:$hrepo the open-pull list could not be read; the harness queue went unswept"
 		return 1
 	}
+	# The readiness census (#41): count what is ready to merge before the asks run. This is the
+	# merge gate's own read -- `gh pr view` with the three fields factory_merge compares as the
+	# literals APPROVED / MERGEABLE / CLEAN -- because the REST list endpoint answers mergeable
+	# null for every pull and the single-PR GET carries no reviewDecision at all, so only this
+	# shape answers both "is it approved" and "can it merge". Read-only: the issue that asked for
+	# the census makes a merge arm an escalation, not a PR, so this counts and journals nothing else.
+	for n in $opens; do
+		if state=$(gh pr view "$n" --repo "$hrepo" --json reviewDecision,mergeable,mergeStateStatus,reviews 2>/dev/null); then
+			decision=$(printf '%s' "$state" | jq -r '.reviewDecision // ""')
+			mergeable=$(printf '%s' "$state" | jq -r '.mergeable // ""')
+			merge_state=$(printf '%s' "$state" | jq -r '.mergeStateStatus // ""')
+			if [ "$decision" = "APPROVED" ] && [ "$mergeable" = "MERGEABLE" ] && [ "$merge_state" = "CLEAN" ]; then
+				approved=$(printf '%s' "$state" | jq -r '[.reviews[]? | select(.state == "APPROVED") | .submittedAt] | max // ""')
+				log_event "HARNESS-READY pr:$n repo:$hrepo approved=$approved"
+				ready_n=$((ready_n + 1))
+			fi
+		fi
+	done
 	for n in $opens; do
 		# A request held by ANYBODY answers the pull: the sweep asks only where both lists are
 		# empty, which is the state the #209/#212/#214/#215 incident left. The read is cheap and
@@ -606,7 +632,7 @@ factory_harness_review_sweep() { # -> 0 every ask landed (or there was nothing t
 		log_event "HARNESS-POKE-FAILED pr:$n repo:$hrepo $label could not be requested (a team must exist in this organisation and an individual must be a member of the repository; FACTORY_REVIEWER_TEAM=<team slug> and FACTORY_REVIEWER=<login> are the overrides, and a team wants its SLUG)"
 		failed=$((failed + 1))
 	done
-	log_event "HARNESS-POKE-SWEEP repo:$hrepo open=$(printf '%s\n' "$opens" | grep -c . || true) asked=$asked held=$held_n throttled=$throttled failed=$failed dry=$DRY_RUN"
+	log_event "HARNESS-POKE-SWEEP repo:$hrepo open=$(printf '%s\n' "$opens" | grep -c . || true) asked=$asked held=$held_n throttled=$throttled failed=$failed ready=$ready_n dry=$DRY_RUN"
 	[ "$failed" -eq 0 ]
 }
 
