@@ -127,3 +127,9 @@
 - What this wave did NOT deliver: nothing new -- the census shipped in the first wave
   and is unchanged here. The optional `--status` arm and the no-split silence stay
   owed exactly as the sections above list them.
+- The post-push read-back, measured 2026-12-07T12:55Z at head `08e921e03`: the push
+  spent hermesvicowa's approval as #269 measured it would -- the review at `06fe5c4e3`
+  now reads `DISMISSED`, `reviewDecision=REVIEW_REQUIRED`, and the pull request is
+  `OPEN`/`MERGEABLE`/`BLOCKED` on review alone. The conflict this merge resolved is
+  gone from the PR's state; the re-ask is the supervisor's poke to
+  `FACTORY_REVIEWER_TEAM` (`vicowa-botworks/workers`), which the unit does not issue.
