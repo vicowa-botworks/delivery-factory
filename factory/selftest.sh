@@ -148,6 +148,16 @@ FACTORY_BASE=main
 
 pass=0
 fail=0
+# #32: the third verdict. A leg whose scanner died has reached no verdict at all -- not FAIL, because
+# FAIL says the tree is bad and here the question was never asked -- so it is counted apart and the
+# run exits non-zero on it: a dead scanner must never spend as a content verdict, in either direction.
+# shellcheck disable=SC2034  # read by claim_leg and the verdict tail below
+unknown=0
+# #32: set by leg_unknown, reset by claim_leg before it runs its command, read by claim_leg after.
+# A global rather than a return code because nine legs in this file already return 2 for a document
+# that is absent, and a scanner death must not read as any of those.
+# shellcheck disable=SC2034  # read by claim_leg below, assigned by leg_unknown
+leg_verdict=''
 reached_verdict=0
 work=$(mktemp -d "${TMPDIR:-/tmp}/plock-factoryselftest-XXXXXX")
 # Timestamp zero for the at-risk box. The leg that checks the suite never mirrored fixture dirt into
@@ -9428,12 +9438,40 @@ claim_query_asks_for_its_bound() { # claim_query_asks_for_its_bound <triage.sh> 
 claim_leg() { # claim_leg <label> command...
 	local label=$1
 	shift
+	leg_verdict=''
 	if "$@"; then
 		pass=$((pass + 1))
 		printf '  ok    %-40s %s\n' "$label" "$*"
+	elif [ "$leg_verdict" = unknown ]; then
+		# #32: the leg reached no verdict because its scanner died (leg_unknown ran). UNKN, not FAIL:
+		# the content question went unasked, and a verdict composed from a dead scanner is the defect.
+		unknown=$((unknown + 1))
+		printf '  UNKN  %-40s %s\n' "$label" "$*"
 	else
 		fail=$((fail + 1))
 		printf '  FAIL  %-40s %s\n' "$label" "$*"
+	fi
+	return 0
+}
+
+# #32: the two reporters a leg calls when its scanner died. The first says so on stderr; the second
+# sets the flag claim_leg reads, so the tally gains a third verdict instead of a fourth kind of FAIL.
+leg_unknown() { # <detail> -- the leg says UNKNOWN on stderr; claim_leg turns it into the UNKN row
+	printf '            UNKNOWN: %s\n' "$*" >&2
+	leg_verdict=unknown
+}
+
+# #32: the one way the scanner helpers below may be run from a leg. A scanner dies loudly (non-zero,
+# its own words on stderr) and the helper prints SCANNER-FAILED and empties stdout, so a dead scanner
+# can never compose a content verdict; what the CALLER owes is `|| return 2`, so the leg dies before
+# any of its own greps run and claim_leg counts the row UNKN. The scanner's own words are kept beside
+# the helper's sentence rather than discarded: the diagnosis is the scanner's, not the helper's.
+scan_into() { # scan_into <scanner> <file> -- stdout of the scan lands in SCAN_OUT, read only on rc 0
+	local helper=$1 file=$2 rc=0
+	SCAN_OUT=$("$helper" "$file") || rc=$?
+	if [ "$rc" -ne 0 ]; then
+		leg_unknown "$helper died on $file (rc=$rc); the SCANNER-FAILED line above carries the scanner's own words"
+		return 2
 	fi
 	return 0
 }
@@ -14947,7 +14985,28 @@ claim_leg 'a checkout with no commits is refused' install_no_commit_refuses
 # ok means the scan can see and not that it is blind. A function that ships with no call site is the
 # silence this file keeps being written against.
 pos_verdict_calls() { # <factory.sh> -> every call site, with the tree each one asks of
-	grep -oE 'factory_supervisor_(lines|position) "\$FACTORY_[A-Z]+"' "$1" 2>/dev/null | sort -u
+	# #32: fail closed. grep's exit 1 means "no match", a content answer; every other death -- a
+	# scanner that cannot run, a file that cannot be read -- prints SCANNER-FAILED and empties stdout,
+	# because an empty stdout that a caller reads as "no call site" is the defect this family had:
+	# the content verdict of a dead scanner.
+	local out rc=0 errf err
+	errf=${TMPDIR:-/tmp}/selftest-pos-verdict-calls-$$
+	out=$(grep -oE 'factory_supervisor_(lines|position) "\$FACTORY_[A-Z]+"' "$1" 2>"$errf") || rc=$?
+	err=$(<"$errf")
+	rm -f -- "$errf"
+	if [ "$rc" -gt 1 ]; then
+		printf 'SCANNER-FAILED pos_verdict_calls rc=%s %s\n' "$rc" "${err//$'\n'/ }" >&2
+		return 1
+	fi
+	if [ "$rc" -eq 1 ]; then
+		return 0
+	fi
+	out=$(printf '%s\n' "$out" | sort -u) || {
+		printf 'SCANNER-FAILED pos_verdict_calls rc=1 (sort died on %s)\n' "$1" >&2
+		return 1
+	}
+	printf '%s\n' "$out"
+	return 0
 }
 # The `--status)` arm, to the `;;` that CLOSES it -- not to the first `;;` anywhere. The two are not the
 # same text: the arm contains a `case` of its own, so the first `;;` is inside it, three tabs deep, and
@@ -14958,24 +15017,46 @@ pos_verdict_calls() { # <factory.sh> -> every call site, with the tree each one 
 # claims to check. The closing `;;` is found by indentation, which is what `gofmt`-like discipline buys
 # here: a nested arm is always deeper than the arm that owns it.
 status_arm() { # <factory.sh> -> the `--status)` arm, to the `;;` that closes it
-	awk '/^[[:space:]]*--status\)/{ f = 1; want = 1; print; next }
+	# #32: fail closed, and the awk program below is kept byte-identical on purpose -- what changes is
+	# only where its stderr goes. `2>/dev/null` spent a dead awk's exit status and its words together,
+	# so a scanner that could not run printed an empty arm and every `grep -qF` downstream read the
+	# emptiness as a content verdict (unit_call_sites went red on a tree whose only diff was two
+	# markdown files). rc 0 with empty stdout is a real answer here -- no `--status)` arm -- and stays
+	# one; only a death is refused, with SCANNER-FAILED and the scanner's own words.
+	local out rc=0 errf err
+	errf=${TMPDIR:-/tmp}/selftest-status-arm-$$
+	out=$(awk '/^[[:space:]]*--status\)/{ f = 1; want = 1; print; next }
 		f{
 			if (want && $0 ~ /[^ \t]/) { ind = $0; sub(/[^ \t].*$/, "", ind); want = 0 }
 			print
 		}
-		f && ind != "" && index($0, ind ";;") == 1 { exit }' "$1" 2>/dev/null
+		f && ind != "" && index($0, ind ";;") == 1 { exit }' "$1" 2>"$errf") || rc=$?
+	err=$(<"$errf")
+	rm -f -- "$errf"
+	if [ "$rc" -ne 0 ]; then
+		printf 'SCANNER-FAILED status_arm rc=%s %s\n' "$rc" "${err//$'\n'/ }" >&2
+		return 1
+	fi
+	if [ -n "$out" ]; then
+		printf '%s\n' "$out"
+	fi
+	return 0
 }
 
 # Both call sites, and the tree each asks of. The pass reports the code under it (`$FACTORY_HARNESS`);
 # `--status` answers for the same tree, because it is the same harness the person is standing in.
 pos_call_sites() {
 	local calls
-	calls=$(pos_verdict_calls "$HERE/factory.sh")
+	# #32: every scan through scan_into, so a dead scanner reaches the tally as UNKNOWN and no
+	# `grep -qxF` below can read a dead scanner's empty stdout as a content verdict.
+	scan_into pos_verdict_calls "$HERE/factory.sh" || return 2
+	calls=$SCAN_OUT
 	printf '%s\n' "$calls" | grep -qxF 'factory_supervisor_lines "$FACTORY_HARNESS"' || {
 		pos_say "nothing logs the sentences in the pass. What the file asks of:"; pos_say "$calls"; return 1; }
 	printf '%s\n' "$calls" | grep -qxF 'factory_supervisor_position "$FACTORY_HARNESS"' || {
 		pos_say "--status does not ask for the position of the harness tree. It asks of:"; pos_say "$calls"; return 1; }
-	status_arm "$HERE/factory.sh" | grep -qF 'code:' || {
+	scan_into status_arm "$HERE/factory.sh" || return 2
+	printf '%s\n' "$SCAN_OUT" | grep -qF 'code:' || {
 		pos_say '--status does not print the code: line'; return 1; }
 	# The control, planted outside the repository: the same two scans over a copy whose pass call is
 	# deleted and whose --status asks of FACTORY_ROOT instead. If the scan still says yes it sees
@@ -14984,7 +15065,8 @@ pos_call_sites() {
 	sed -e '/factory_supervisor_lines "\$FACTORY_HARNESS"/d' \
 		-e 's#factory_supervisor_position "\$FACTORY_HARNESS"#factory_supervisor_position "$FACTORY_ROOT"#' \
 		"$HERE/factory.sh" >"$work/poscalls/factory/factory.sh"
-	calls=$(pos_verdict_calls "$work/poscalls/factory/factory.sh")
+	scan_into pos_verdict_calls "$work/poscalls/factory/factory.sh" || return 2
+	calls=$SCAN_OUT
 	printf '%s\n' "$calls" | grep -qxF 'factory_supervisor_lines "$FACTORY_HARNESS"' && {
 		pos_say 'control failed: the scan still found the deleted pass call'; return 1; }
 	printf '%s\n' "$calls" | grep -qxF 'factory_supervisor_position "$FACTORY_ROOT"' || {
@@ -15216,11 +15298,34 @@ claim_leg 'the unit is found by its own record, then by repo, then by tree' unit
 # The same rule `pos_call_sites` applies to the halt verdict: a function that ships with no call site
 # is a silence, and the scan that says it is wired has to prove it can see it unwired.
 unit_verdict_calls() { # <factory.sh> -> every call site, with the tree each one asks of
-	grep -oE 'factory_unit_lines "\$FACTORY_[A-Z]+"' "$1" 2>/dev/null | sort -u
+	# #32: fail closed, same contract as pos_verdict_calls -- grep's exit 1 is a content answer, every
+	# other death prints SCANNER-FAILED and empties stdout. See the #32 note above pos_verdict_calls.
+	local out rc=0 errf err
+	errf=${TMPDIR:-/tmp}/selftest-unit-verdict-calls-$$
+	out=$(grep -oE 'factory_unit_lines "\$FACTORY_[A-Z]+"' "$1" 2>"$errf") || rc=$?
+	err=$(<"$errf")
+	rm -f -- "$errf"
+	if [ "$rc" -gt 1 ]; then
+		printf 'SCANNER-FAILED unit_verdict_calls rc=%s %s\n' "$rc" "${err//$'\n'/ }" >&2
+		return 1
+	fi
+	if [ "$rc" -eq 1 ]; then
+		return 0
+	fi
+	out=$(printf '%s\n' "$out" | sort -u) || {
+		printf 'SCANNER-FAILED unit_verdict_calls rc=1 (sort died on %s)\n' "$1" >&2
+		return 1
+	}
+	printf '%s\n' "$out"
+	return 0
 }
 unit_call_sites() {
 	local hits control=$work/unitcalls/factory.sh needle arm
-	hits=$(unit_verdict_calls "$HERE/factory.sh")
+	# #32: every scan through scan_into -- this is the leg the issue went red on: unit_verdict_calls
+	# and status_arm swallowed their scanners' stderr, so a dead scanner answered empty stdout and the
+	# `grep -qxF` below composed the content verdict of a question that was never asked.
+	scan_into unit_verdict_calls "$HERE/factory.sh" || return 2
+	hits=$SCAN_OUT
 	printf '%s\n' "$hits" | grep -qxF 'factory_unit_lines "$FACTORY_HARNESS"' || {
 		pos_say 'nothing logs the installed unit on a pass. What the file asks of:'; pos_say "$hits"; return 1; }
 	# One predicate per arm of the `--status` reporter, and this is the shape the leg had to take:
@@ -15233,7 +15338,8 @@ unit_call_sites() {
 		'none armed:none armed at' 'unreadable:cannot be read, so what the timer would exec is unknown' \
 		'foreign:which is not this harness'; do
 		needle=${arm#*:}
-		status_arm "$HERE/factory.sh" | grep -qF -- "$needle" || {
+		scan_into status_arm "$HERE/factory.sh" || return 2
+		printf '%s\n' "$SCAN_OUT" | grep -qF -- "$needle" || {
 			pos_say "--status has no ${arm%%:*} arm (${needle}), so the one command a person types"
 			pos_say 'cannot see which checkout the timer execs'
 			return 1; }
@@ -15243,10 +15349,12 @@ unit_call_sites() {
 		-e 's#unit:#unot:#g' "$HERE/factory.sh" >"$control"
 	cmp -s "$HERE/factory.sh" "$control" && {
 		pos_say 'the control edited nothing, so both assertions above prove nothing'; return 1; }
-	printf '%s\n' "$(unit_verdict_calls "$control")" |
+	scan_into unit_verdict_calls "$control" || return 2
+	printf '%s\n' "$SCAN_OUT" |
 		grep -qxF 'factory_unit_lines "$FACTORY_HARNESS"' && {
 		pos_say 'control failed: the scan still found the deleted pass call'; return 1; }
-	status_arm "$control" | grep -qF 'unit:' && {
+	scan_into status_arm "$control" || return 2
+	printf '%s\n' "$SCAN_OUT" | grep -qF 'unit:' && {
 		pos_say 'control failed: the --status scan still matches a copy that prints no unit: line'
 		return 1; }
 	# The per-arm control: for each arm, a copy with ONLY that arm's sentence taken out must stop
@@ -15261,7 +15369,8 @@ unit_call_sites() {
 			pos_say "control: nothing matched the ${arm%%:*} arm's phrase, so its assertion above"
 			pos_say 'was never tested against a copy that lacks it'
 			return 1; }
-		status_arm "$control" | grep -qF -- "$needle" && {
+		scan_into status_arm "$control" || return 2
+		printf '%s\n' "$SCAN_OUT" | grep -qF -- "$needle" && {
 			pos_say "control: the scan still sees the ${arm%%:*} arm after its sentence was deleted"
 			return 1; }
 	done
@@ -25435,7 +25544,10 @@ fp_leg_wired() { # `--status` prints the line, and the scan proves it reads CALL
 			{ p = $0 }
 			END { exit !f }'
 	}
-	status_arm "$HERE/factory.sh" | is_call || {
+	# #32: every scan through scan_into, so a dead scanner reaches the tally as UNKNOWN and the
+	# `is_call` predicate can never read a dead scanner's empty stdout as "the arm does not call".
+	scan_into status_arm "$HERE/factory.sh" || return 2
+	printf '%s\n' "$SCAN_OUT" | is_call || {
 		printf '\tthe --status arm does not call factory_log_footprint\n'
 		return 1
 	}
@@ -25447,7 +25559,8 @@ fp_leg_wired() { # `--status` prints the line, and the scan proves it reads CALL
 		printf '\tcontrol failed: deleting the call changed nothing, so the plant planted nothing\n'
 		return 1
 	}
-	status_arm "$dir/deleted.sh" | is_call && {
+	scan_into status_arm "$dir/deleted.sh" || return 2
+	printf '%s\n' "$SCAN_OUT" | is_call && {
 		printf '\tcontrol failed: the scan still found the deleted call\n'
 		return 1
 	}
@@ -25460,7 +25573,8 @@ fp_leg_wired() { # `--status` prints the line, and the scan proves it reads CALL
 		printf '\tcontrol failed: the comment plant did not land\n'
 		return 1
 	}
-	status_arm "$dir/commented.sh" | is_call && {
+	scan_into status_arm "$dir/commented.sh" || return 2
+	printf '%s\n' "$SCAN_OUT" | is_call && {
 		printf '\tcontrol failed: the scan reads a comment naming the function as a call\n'
 		return 1
 	}
@@ -30531,11 +30645,11 @@ run_selftest_d_legs
 # is safe where an absolute is not, because both ends of one move together. No `|| printf 'unknown'`
 # behind either substitution: a fallback nobody can make fail is a branch nobody has seen run, and a
 # blank field on this line is already the evidence that the command behind it failed.
-printf 'factory/selftest.sh: %d passed, %d failed  (fixture root %s on %s, git %s)\n' \
-	"$pass" "$fail" "$work" \
+printf 'factory/selftest.sh: %d passed, %d failed, %d unknown  (fixture root %s on %s, git %s)\n' \
+	"$pass" "$fail" "$unknown" "$work" \
 	"$(stat -f -c %T -- "$work")" \
 	"$(git --version | sed 's/^git version //')"
 reached_verdict=1
-if [ "$fail" -ne 0 ]; then
+if [ "$fail" -ne 0 ] || [ "$unknown" -ne 0 ]; then
 	exit 1
 fi
