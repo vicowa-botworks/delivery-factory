@@ -20747,7 +20747,7 @@ pass_fatal_failure_control() {
 }
 
 pass_one_fetch_per_activation() { # [file] -> 0 when one unrefspec'd fetch runs, once, before triage
-	local script=$refsh_script calls sites triage
+	local script=$refsh_script calls sites root_site roots triage
 	[ -z "${1:-}" ] || script=$1
 	calls=$(grep -cE '^[[:space:]]*[^#].*fetch --prune origin >' "$script" || true)
 	[ "${calls:-0}" -eq 1 ] || {
@@ -20763,14 +20763,30 @@ pass_one_fetch_per_activation() { # [file] -> 0 when one unrefspec'd fetch runs,
 	}
 	sites=$(grep -n 'factory_refresh_origin "\$(factory_main_checkout)"' "$script" |
 		head -n 1 | cut -d: -f1)
+	# #46: the target clone joined the same guard, so it gets the same two claims -- exactly one call
+	# site, and it sits ahead of the triage read like the others, because the queue is dispatched
+	# against the refs the refresh moved.
+	roots=$(grep -c 'factory_refresh_origin "\$FACTORY_ROOT"' "$script" || true)
+	[ "${roots:-0}" -eq 1 ] || {
+		pos_say "$roots call sites for the target refresh in $script -- the #46 arm wants"
+		pos_say 'exactly one, inside the activation guard, not per unit and not per verdict.'
+		return 1
+	}
+	root_site=$(grep -n 'factory_refresh_origin "\$FACTORY_ROOT"' "$script" |
+		head -n 1 | cut -d: -f1)
 	triage=$(grep -n 'rows=\$("\$FACTORY_DIR/triage.sh"' "$script" | head -n 1 | cut -d: -f1)
-	if [ -z "$sites" ] || [ -z "$triage" ]; then
+	if [ -z "$sites" ] || [ -z "$root_site" ] || [ -z "$triage" ]; then
 		pos_say 'no call site for factory_refresh_origin, or no triage read to be ahead of.'
 		return 1
 	fi
 	[ "$sites" -lt "$triage" ] || {
 		pos_say "the call is on line $sites and the queue is read on line $triage -- behind the"
 		pos_say 'read, the refresh only reports on the refs instead of dispatching against them.'
+		return 1
+	}
+	[ "$root_site" -lt "$triage" ] || {
+		pos_say "the target refresh is on line $root_site and the queue is read on line $triage --"
+		pos_say 'behind the read, #46 would report on the stale refs instead of fixing them.'
 		return 1
 	}
 	return 0

@@ -1783,7 +1783,11 @@ current by the time the allocator runs in a tick's shell. Since #342 the fetch b
 the pass is about to compare or repair: the tree the harness runs from is fetched before the
 supervisor's position is read, not only the primary checkout, or the fast-forward would be about to
 merge an `origin/main` from whichever clock that tree last saw (and one fetch serves both when they
-are the same directory, which they usually are). The command an operator types is still
+are the same directory, which they usually are). Since #46 the list has a third tree: the target
+clone, when it is neither of the other two -- the clone the queue's own unit trees are cut from, and
+the one the parental-lockout box measured 9 h 06 m stale while 399 `REFRESH` lines named only the
+harness, which is how two false public claims about an entry the remote carried got posted (#46). The
+command an operator types is still
 `git fetch --prune origin`, and the shape matters more than it looks: measured in a fixture,
 `git fetch --prune origin main` updates the trunk only, leaves the allocator on its stale answer, and
 still prints a line with `->` in it. A sibling's ids are on the branch it pushed.
@@ -2065,7 +2069,7 @@ answering in a shell that has never sourced the harness.
 | `FACTORY_TICK_TIMEOUT` | `2700` | one session's ceiling, seconds |
 | `FACTORY_TICK_KILL_AFTER` | `60` | the grace between TERM and SIGKILL when a tick is reaped, seconds (#383) — the number `TICK-FAILED` prints in its 137 sentence, which is why it is a constant and not a literal inside the `timeout` argument |
 | `FACTORY_BUDGET` | `5400` | one pass's ceiling, so activations cannot overlap |
-| `FACTORY_FETCH_TIMEOUT` | `120` | the ceiling on each `git fetch` an activation does (H-0075; #342 adds the harness tree beside the primary checkout, so a split arrangement fetches each); hit it and the pass dispatches on the refs it has, and says so |
+| `FACTORY_FETCH_TIMEOUT` | `120` | the ceiling on each `git fetch` an activation does (H-0075; #342 adds the harness tree beside the primary checkout and #46 the target clone beside both when it is a third tree, so a split arrangement fetches each); hit it and the pass dispatches on the refs it has, and says so |
 | `FACTORY_ID_MAX_AGE` | `300` | how old the refs behind a `next-decision-id.sh` answer may be before the read is called `REFRESH-BLIND` (#303). The age of a read, not a reservation: see the allocator section above |
 | `FACTORY_MAX_TICKS` | `3` | sessions one pass may start |
 | `FACTORY_HALT_RELEASES` | `2` | how many times one unit's machine-written halt may remove itself when the tree it names is provably past its cause (#341); see the section under "Stopping it" |
