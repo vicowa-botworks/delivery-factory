@@ -16,10 +16,21 @@
 - The citation debt: the +13 lines the fix added re-aimed the 78 anchored citations the gate's own
   moved-list named, every one at shift +13, in the effect commit; `POINTER_DEBT` measured 363 before
   and after, `scripts/check-decisions.py` rc=0 at 525 entries.
+- Delivered as PR #101, opened 2026-12-07 at merged head `7adb2b05c`. The branch first synced with
+  trunk's PR #100: twelve conflict hunks across ten per-entry decision logs, every one a
+  coordinate-digit war between this branch's +13 `factory/common.sh` re-aim and trunk's
+  `factory/selftest.sh` re-aim — each side's reading kept for the file it alone shifted, prose
+  byte-identical outside the digits on both sides of every hunk, and `scripts/merge-decisions.py`
+  refusing the shape by contract (its union world is the retired monoliths), so the residue came to
+  the model and the shipped gate certified it: rc=0 at the resolved tree, 526 entries, POINTER_DEBT
+  363. Clean-envelope suite at the merged head: 1206 passed, 0 failed, 0 unknown. Tick envelope:
+  1198 passed, 8 failed — all eight the known #99 leak inside the 005 leg file, the same set
+  measured pre-merge and by PR #100.
 
 ## Still owed
 
-- Merging is the supervisor's; this branch stops at the open pull request, per the unit rule.
+- Merging is the supervisor's; PR #101 is open at `7adb2b05c` and this branch stops here, per the
+  unit rule.
 - The live specimen `/home/rodney/prj/wt/wt` on the box is a person's act to remove: the issue itself
   says so and `rm -rf` is denied to units. Nothing on this branch touches it.
 - The sibling's `/tmp` refusal is deliberately NOT copied into the trees guard — a repository under
