@@ -29,9 +29,31 @@
 
 ## What is still owed
 
-- The full `make verify` verdict and the suite tally at the effect head: they are quoted in
-  the pull request body, not here, because an effect written before the gate runs is a
-  prophecy. If this page is read after the merge, the PR body carries the numbers.
+- Gate: reduced, disclosed -- every `make verify` component except `scripts/check-shell.sh`,
+  whose shellcheck 0.11.0 over the 1.68 MB `factory/selftest.sh` is measured to thrash this box
+  (#461; a run started at this head was killed after ~3.5 min with the scanner in D state at
+  1.3 GB RSS and 262,948 major page faults and climbing, 3.0 Gi available on a 6.7 Gi machine
+  with 3.8 Gi of swap already in use; check-shell.sh's own comment records a 4,848,504 KB peak
+  for this file, 30 Nov). The branch's only new shell file was checked directly instead:
+  `factory/selftest.d/032-scanner-fail-closed.sh`, shellcheck 0.11.0, rc=0. The rest at the
+  gated head `3900af198` (the merge; the page commit that follows touches no leg):
+  `bash -n` ok, `check-close-verb.py --self-test` ok,
+  `check-decisions.py` ok (525 entries, 1540 citations, 0 refused outright, debt 363 unmoved)
+  and `--self-test` ok, `merge-decisions.py --self-test` ok, `check-commit-verbs.sh` ok (6
+  messages, no claim outside the keyword set), and `factory/selftest.sh` in both envelopes:
+  clean env (every `FACTORY_*` stripped, #99's control) -- `1203 passed, 0 failed, 0 unknown`
+  (rc=0), reconciling leg-for-leg with the baseline's 1198 (1197 passed + the one leak
+  failure) plus PR #98's one new 004 leg (measured: 8 -> 9 leg calls, the only suite file #98
+  touched) plus this branch's four `032` legs; ambient tick env --
+  `1195 passed, 8 failed, 0 unknown` (rc=1), whose failures are all the
+  `005-agent-front-door` install family, one root cause: the tick shell exports
+  `FACTORY_HARNESS`, the suite door's rebind keeps the export attribute, and the 005 leg's
+  `h5_run` does not pin it, so install-timer's #249 check positions the real worktree
+  (measured: `/home/aibot/prj/wt/issue-32 is at 3900af198 on issue-32: 0 commits behind
+  origin/main, 6 ahead of it, 1 uncommitted`) instead of the fixture copy and refuses "a tree
+  that is not the trunk". Filed as #99; the fix belongs to the 005 leg and is orthogonal to
+  this ticket. The commit carrying this page touches no leg -- nothing reads `NEXT/` -- so the
+  verdict carries to the pushed head unchanged.
 - The other 17 `2>/dev/null` sites in `factory/selftest.sh`: the ticket scopes #32 to the
   helpers that produce the input a predicate reads, and the entry says so. A census of the
   rest -- which of them feed a verdict -- is its own ticket; none of the 17 feeds a scanner
@@ -51,3 +73,25 @@
 - The `unknown` counter and `leg_verdict` are globals read by `claim_leg` and the verdict
   tail; a leg that sets `leg_verdict` outside `leg_unknown` spends the UNKN row on something
   else.
+
+## Base sync 2026-12-07: origin/main at `10e9457b3` merged in (PR #98)
+
+- Trunk moved while this unit gated: PR #98 (issue-41's readiness census) landed --
+  `factory/factory.sh`, `docs/factory.md`, the 004 leg's census arms, and 64 decision-log
+  files re-aimed by that wave.
+- `git merge origin/main` conflicted in 11 files, every one a `factory/DECISIONS/*.md` entry
+  and every hunk the digit-drift family: both waves had re-aimed the same anchored citations
+  against different bases. No code conflict -- `factory/selftest.sh` is untouched by #98, so
+  the scanner repair's bytes are the merged suite's bytes; `factory/factory.sh` and
+  `docs/factory.md` are untouched by this branch, so #98's bytes are the merged files'.
+- The resolution is the sweep `a32a6d8f3` recorded: all 15 differing digits re-aimed by
+  looking each entry's own quoted fragment up in the merged file; the resolved files differ
+  from the pre-merge tip's versions in digits alone. What lost, measured against the merged
+  tree: taking this branch's side whole refuses 15 anchored citations at the gate, and taking
+  origin/main's side whole refuses 15 as well -- neither layout's digits are right for the
+  merged file. The gate gave the sweep's verdict: `scripts/check-decisions.py` rc 0 at the
+  merge, 525 entries, 1540 citations, 0 refused outright, debt 363 unmoved (ratchet). The
+  merge is mechanical, not a judgement call, so no decision entry rides it and no checkpoint
+  precedes it -- the same reading `9fbd30da0` and the issue-41 sync recorded.
+- The gate runs quoted above happened after this merge, at the merged head, so the numbers are
+  the delivered bytes' numbers.
