@@ -175,7 +175,7 @@ esac
 # Haskell binary whose peak RSS over the 30.5k-line `factory/selftest.sh` alone was
 # measured at 4,848,504 KB (30 Nov, above); one backgrounded lint on this 6-7 GB box
 # fills the swap and starves every process on it (measured again 7 Dec: a 2.0 GB D-state
-# shellcheck, 1,400,122 major faults, the supervisor's own teardown burning 51 minutes
+# lint process, 1,400,122 major faults, the supervisor's own teardown burning 51 minutes
 # behind it). The ceiling cannot be set inside the process -- the shipped 0.11.0 binary
 # refuses `+RTS -M` ("Most RTS options are disabled. Link with -rtsopts", rc=1, measured
 # 8 Dec) -- so it is set from outside, on a transient cgroup scope: MemoryMax at
