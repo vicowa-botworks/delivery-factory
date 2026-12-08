@@ -606,7 +606,21 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 	fi
 
 	if [ "$checks" = "fail" ]; then
-		rows+="$(emit pr "$number" checks_failing "a check concluded failure ($merge_state)" "$branch" "$issue")"$'\n'
+		# #58: a red row short-circuits here, before the approval arms, so the merge gate is never
+		# consulted -- but the red is not one shape. GitHub's BLOCKING state is BLOCKED (or DIRTY, or
+		# BEHIND): that red gates the merge and a tick is what clears it. mergeStateStatus=UNSTABLE is
+		# the one red GitHub does NOT gate on, so no merge waits on it; measured on the box, every red
+		# pull request carried it with mergeable=true while 16 approved pulls sat in awaiting_merge and
+		# this row sat in neither queue. The class stays `checks_failing` -- the field is the vocabulary
+		# and the detail carries the per-instance shape (H-0097, H-0007) -- and the detail names the
+		# field, which is the token the rank arm and the journal line branch on, the way
+		# `factory_auto_enqueue_offer` branches on `checks=pending`. The short-circuit itself is not
+		# reordered and the merge gate is not loosened: a red row still never reaches `merge_now`.
+		if [ "$merge_state" = "UNSTABLE" ]; then
+			rows+="$(emit pr "$number" checks_failing "a check concluded failure; mergeStateStatus=UNSTABLE -- GitHub does not gate the merge on this red (its blocking state is BLOCKED, DIRTY or BEHIND; decision=$decision)" "$branch" "$issue")"$'\n'
+		else
+			rows+="$(emit pr "$number" checks_failing "a check concluded failure ($merge_state)" "$branch" "$issue")"$'\n'
+		fi
 		continue
 	fi
 
