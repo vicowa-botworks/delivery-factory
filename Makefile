@@ -3,7 +3,7 @@
 # the whole gate. Extracted from parental-lockout at 2adea1bab529 (H-0406);
 # the product's build, package and install targets stayed with the product.
 
-.PHONY: verify selftest check-close-verb check-decisions check-shell
+.PHONY: verify selftest check-close-verb check-decisions check-shell check-denies
 
 .PHONY: verify
 verify:
@@ -14,6 +14,8 @@ verify:
 	python3 scripts/merge-decisions.py --self-test
 	bash scripts/check-shell.sh
 	bash scripts/check-commit-verbs.sh
+	python3 scripts/check-denies.py --self-test
+	python3 scripts/check-denies.py
 	bash factory/selftest.sh
 
 # The pieces individually, for a fast loop before the full gate.
@@ -30,3 +32,11 @@ check-decisions:
 
 check-shell:
 	bash scripts/check-shell.sh
+
+# The same skip-when-absent contract as check-shell, and the same reason: CI has no opencode, and a
+# gate that fails on a fresh clone is a gate people route around. `CHECK_DENIES_REQUIRED=1` is how a
+# box that does have it says the skip is not acceptable there. Carried into `verify` with the #56
+# port, so the witness this config's own header named is a gate and not a hope.
+check-denies:
+	python3 scripts/check-denies.py --self-test
+	python3 scripts/check-denies.py

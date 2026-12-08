@@ -211,6 +211,13 @@ chmod +x "$h5_bin/loginctl"
 # writer, the rulebook, and the entry point install-timer insists on), on its own origin, at its
 # trunk. A copy, not a symlink: install-timer's #249 check positions `$FACTORY_HARNESS` against
 # its origin, and the real worktree is dirty and branch-ahead by construction mid-suite.
+# `h5_run` pins the pair (`FACTORY_HARNESS`, `FACTORY_DIR`) to this fixture for the same reason:
+# under a tick the ambient `FACTORY_HARNESS` is exported (the unit's own Environment line), the
+# suite door re-binds it to the suite tree but the export survives the re-bind, and an unpinned
+# handoff lets install-timer position the SUITE tree instead -- a tree one commit ahead of its
+# trunk refuses, and every leg reading the rendered unit dies with that one refusal (issue #57,
+# measured 1 Dec on a clone whose origin/main lagged its content: 13 FAIL instead of 2). The pin
+# is what makes the fixture's answer its own; leg 3b below plants the leak and demands it.
 h5_up=$h5_work/harness-upstream
 # The identity scan (leg 000) reads every file under selftest.d/ and reddens ANY repository
 # creation without an identity within 3 lines -- including this bare upstream, which commits
@@ -254,6 +261,7 @@ h5_run() { # h5_run <stdout-file> <stderr-file> [VAR=VAL ...] [install.sh args .
 		H5_SYSCTL="$h5_work/sysd" H5_UNITS_DIR="$h5_units" \
 		FACTORY_UNITS_DIR="$h5_units" FACTORY_LOG="$h5_work/log" FACTORY_RUN="$h5_work/run" \
 		FACTORY_LEDGER="$h5_work/ledger" FACTORY_ROOT="$h5_target" \
+		FACTORY_HARNESS="$h5_harness" FACTORY_DIR="$h5_harness/factory" \
 		"${envs[@]}" "$h5_harness/factory/install.sh" "${args[@]}" >"$out" 2>"$err"
 	local rc=$?
 	set -e
@@ -322,6 +330,49 @@ h5_dry_run() {
 	h5_units_empty
 }
 claim_leg "005: a healthy dry run says ok and writes nothing" h5_dry_run
+
+# 3b. #57's ratchet: an ambient FACTORY_HARNESS must not be able to answer for the fixture. A tick
+# exports one (the installed unit's Environment line), the suite door re-binds it but never unset
+# it, and the export survives the re-bind -- so before `h5_run` pinned the pair, the front door's
+# handoff positioned whatever tree the ambient named. The decoy below is the exact shape #57 died
+# on: a tree one commit AHEAD of a resolvable origin/main, which install-timer refuses as "not the
+# trunk" (rc 1) whatever the content is worth. With the pin, the door answers for the fixture --
+# at its own trunk, harness-current pass, dry handoff done -- and the decoy never enters the story.
+h5_ambient_cannot_answer() {
+	h5_reset
+	local rc=0 decoy=$h5_work/decoy57 dup=$h5_work/decoy57-up
+	rm -rf -- "$decoy" "$dup"
+	git init -q --bare -b main "$dup" || { h5_say 'the decoy upstream refused'; return 1; }
+	# The identity scan is textual on purpose (H-0410, #360, #428): every init carries the line,
+	# bare or not -- the decoy upstream commits nothing and carries it anyway.
+	git -C "$dup" config user.email decoy@example.invalid
+	git clone -q "$dup" "$decoy" || { h5_say 'the decoy clone refused'; return 1; }
+	git -C "$decoy" config user.email decoy@example.invalid || return 1
+	git -C "$decoy" config user.name decoy || return 1
+	printf 'decoy harness\n' >"$decoy/README"
+	git -C "$decoy" add -A
+	git -C "$decoy" commit -q -m 'fixture: decoy at its trunk' || return 1
+	git -C "$decoy" push -q origin main || { h5_say 'the decoy push refused'; return 1; }
+	printf 'one commit the decoy has not pushed\n' >"$decoy/ahead.md"
+	git -C "$decoy" add -A
+	git -C "$decoy" commit -q -m 'fixture: decoy one ahead' || return 1
+	# A subshell, so the export cannot reach any later file sourced after this one.
+	(
+		export FACTORY_HARNESS="$decoy"
+		h5_run "$h5_work/out" "$h5_work/err" --json --target "$h5_target" \
+			--reviewer-team keepers --dry-run
+	) || rc=$?
+	[ "$rc" = 0 ] || {
+		h5_say "the ambient decoy answered for the front door (rc=$rc):"
+		sed 's/^/              /' "$h5_work/err" >&2
+		return 1
+	}
+	h5_json_has "$h5_work/out" '.ok == true' 'ok' || return 1
+	h5_json_has "$h5_work/out" '.checks["harness-current"] == "pass"' 'the fixture answered, not the decoy' || return 1
+	h5_json_has "$h5_work/out" '.checks["install-timer"] == "pass"' 'the handoff rendered for the fixture' || return 1
+	h5_units_empty
+}
+claim_leg "005: an ambient harness cannot answer for the fixture" h5_ambient_cannot_answer
 
 # 4. both reviewer knobs empty: refused at install, per H-0116's rule.
 h5_no_reviewer() {

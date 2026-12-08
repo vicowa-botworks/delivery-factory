@@ -72,8 +72,8 @@
 					// formality. The method-scoped allow (`gh api -X POST .../requested_reviewers`) that
 					// this denial also blocks was weighed at round five and is deliberately NOT added: no
 					// released gh has a --reviewer flag -- `pr edit` has only --add-assignee/--remove-
-					// assignee, `pr reopen` has --unready, `pr review` has --request-changes, `search prs`
-					// has --review-required -- so api is the only transport, and a whole-line allow for one
+					// assignee, `pr review` has --request-changes, `search prs` has --review-required --
+					// so api is the only transport, and a whole-line allow for one
 					// POST method is blind to the method: `* api -X POST*` would also admit
 					// -X POST .../merge, the exact call "* pr merge*" exists to stop, since --admin
 					// overrides a non-passing status check. It stays withheld because the one actor who
@@ -94,7 +94,26 @@
 					// measured on #217 (H-0010, 4 Nov) and on #307 (11 Nov, #310) -- and a whole-line
 					// glob is method-blind, so a carve-out for one POST admits -X POST .../merge with
 					// it. The actor that asks is still the ungated poke.
+					//
+					// Dated correction, 7 Dec (#56): the list above once read "`pr reopen` has
+					// --unready", and that clause is false -- `gh pr reopen --help` at gh 2.46.0 lists
+					// one flag, `-c, --comment`, and the flag that converts a pull request to draft is
+					// `gh pr ready --undo` (measured on #56's receipt; the `* pr ready*` denial below
+					// now stops it). The clause is dropped from the list rather than rewritten in
+					// place, and the settlement it was offered for does not move: neither of the two
+					// reasons the block above rests on depends on it.
 					"* pr review*": "deny",
+					// Drafting a pull request takes it out of the supervisor's merge path and can spend
+					// the `APPROVED` read it already carries: the receipt on parental-lockout #527
+					// (2026-11-30T12:14:17Z) measured the fall to REVIEW_REQUIRED, and a spent approval
+					// is not restorable by a tick. `gh pr ready --undo` is the live draft-conversion
+					// spelling (#56 measured `gh pr ready --help` at gh 2.46.0: `--undo  Convert a pull
+					// request to "draft"`), and `gh pr ready` without --undo is not a guaranteed
+					// restore -- the row re-enters the queue as checks_failing/address_review -- so the
+					// one pattern covers both directions. The `* ` form alone: no command line begins
+					// with `pr ready`, so the literal twin that systemctl and rm need does not apply
+					// here, the same reason `* pr merge*` and `* pr review*` carry no twin (#56).
+					"* pr ready*": "deny",
 					// A push of a branch is expected and is how a tick's work survives it. These are
 					// the push shapes that destroy other people's work. Each one is written with a
 					// leading `* ` because the pattern matches the whole command line, and a leading

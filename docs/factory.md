@@ -55,7 +55,7 @@ deliberately *not* suppressed: a dry run you cannot audit afterwards is a dry ru
 | `conflict` | `CONFLICTING/DIRTY` | supervisor: `git merge origin/main`, with the decision-log union tried first (#381: a both-logs conflict the shipped gate certifies is merged and pushed without a tick); a tick only if the merge still conflicts |
 | `address_review` | newest `CHANGES_REQUESTED` is newer than the head commit, **and its body carries an ask** | a tick, and the ask rides in its instruction |
 | `review_unreadable` | that same change request, with nothing in its body: empty, a bare path, an `@`-mention, or under 40 bytes | nothing: one throttled comment says what arrived, and the row waits |
-| `checks_failing` | a check concluded failure | a tick |
+| `checks_failing` | a check concluded failure; the detail names whether the red gates the merge -- `mergeStateStatus=UNSTABLE` is the one red GitHub does **not** gate on (its blocking state is BLOCKED, DIRTY or BEHIND), so that row ranks below the work the merge waits on and gets one `CHECKS-UNSTABLE` journal line (#58) | a tick |
 | `unclaimed` | open issue nothing claims -- no closing reference from an open pull request, and no claim verb in an open body. A merged body that named it and was refused rides along as a `[merged:PR#…]` marker | a tick |
 | `delivered` | an **issue**: a merged pull request claims it, it landed on `main`, the issue has said nothing since, and no earlier closure was rejected. A **branch** (#291): a merged pull request ran under that name into `main`, and the ref holds no content the trunk lacks. Either way the row names the pull request, **the branch that carried it**, the instant and the words | nothing: the supervisor logs it, and closes nothing |
 | `parked` | an **issue or pull request** carrying the escalation label -- the name comes from `FACTORY_ESCALATION_LABEL` (`factory/common.sh`) and is read through `factory/escalation-label.sh`, never spelled here; it **must be a label this repository carries**, because a name it does not have parks nothing (#311, settled 18 Nov as H-0250 after six days of a default that could never fire). It is the marker a unit applies when it reaches one of the four decisions that are not its to make (#313). `delivered` outranks it: a fix verifiably on the trunk is a delivery, not a wait | nothing: the supervisor logs the row and dispatches no tick |
@@ -768,6 +768,16 @@ because the pass already worked that queue arm by arm.
 What the sweep deliberately is **not**: it never ticks, dispatches, or merges against the harness.
 Full queue integration would let the supervisor ship the code that ships it, unattended — that is a
 governance decision, recorded as the losing option in H-0409, and merging stays a human act here.
+
+The sweep also carries the readiness census (#41): before the asks run it reads every open harness
+pull through `gh pr view` with the merge gate's own three fields — `reviewDecision`, `mergeable`,
+`mergeStateStatus` — and journals a `HARNESS-READY pr:<n> repo:<repo> approved=<submittedAt>` line
+for each pull that is `APPROVED` + `MERGEABLE` + `CLEAN`, the same literals the merge gate compares;
+the `HARNESS-POKE-SWEEP` summary gains `ready=<n>`. The read is deliberately the gate's shape and
+not a REST one: the list endpoint answers `mergeable` null for every pull and the single-PR GET
+carries no `reviewDecision` at all, so only `gh pr view` answers both halves of "ready" (#41). The
+census counts and journals — issue #41 makes the missing merge arm an escalation, not a PR, so
+nothing here merges.
 
 ### The ask, and what happens when there is not one
 
@@ -1783,7 +1793,11 @@ current by the time the allocator runs in a tick's shell. Since #342 the fetch b
 the pass is about to compare or repair: the tree the harness runs from is fetched before the
 supervisor's position is read, not only the primary checkout, or the fast-forward would be about to
 merge an `origin/main` from whichever clock that tree last saw (and one fetch serves both when they
-are the same directory, which they usually are). The command an operator types is still
+are the same directory, which they usually are). Since #46 the list has a third tree: the target
+clone, when it is neither of the other two -- the clone the queue's own unit trees are cut from, and
+the one the parental-lockout box measured 9 h 06 m stale while 399 `REFRESH` lines named only the
+harness, which is how two false public claims about an entry the remote carried got posted (#46). The
+command an operator types is still
 `git fetch --prune origin`, and the shape matters more than it looks: measured in a fixture,
 `git fetch --prune origin main` updates the trunk only, leaves the allocator on its stale answer, and
 still prints a line with `->` in it. A sibling's ids are on the branch it pushed.
@@ -2065,7 +2079,7 @@ answering in a shell that has never sourced the harness.
 | `FACTORY_TICK_TIMEOUT` | `2700` | one session's ceiling, seconds |
 | `FACTORY_TICK_KILL_AFTER` | `60` | the grace between TERM and SIGKILL when a tick is reaped, seconds (#383) — the number `TICK-FAILED` prints in its 137 sentence, which is why it is a constant and not a literal inside the `timeout` argument |
 | `FACTORY_BUDGET` | `5400` | one pass's ceiling, so activations cannot overlap |
-| `FACTORY_FETCH_TIMEOUT` | `120` | the ceiling on each `git fetch` an activation does (H-0075; #342 adds the harness tree beside the primary checkout, so a split arrangement fetches each); hit it and the pass dispatches on the refs it has, and says so |
+| `FACTORY_FETCH_TIMEOUT` | `120` | the ceiling on each `git fetch` an activation does (H-0075; #342 adds the harness tree beside the primary checkout and #46 the target clone beside both when it is a third tree, so a split arrangement fetches each); hit it and the pass dispatches on the refs it has, and says so |
 | `FACTORY_ID_MAX_AGE` | `300` | how old the refs behind a `next-decision-id.sh` answer may be before the read is called `REFRESH-BLIND` (#303). The age of a read, not a reservation: see the allocator section above |
 | `FACTORY_MAX_TICKS` | `3` | sessions one pass may start |
 | `FACTORY_HALT_RELEASES` | `2` | how many times one unit's machine-written halt may remove itself when the tree it names is provably past its cause (#341); see the section under "Stopping it" |

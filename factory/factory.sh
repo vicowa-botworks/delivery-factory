@@ -19,7 +19,8 @@
 #   unclaimed          implement               one tick (a refused merged claim rides in the
 #                                              instruction as `[merged:PR#…]`, never as a verdict)
 #   address_review     respond to review       one tick, WITH the ask in its prompt
-#   checks_failing     fix red checks          one tick
+#   checks_failing     fix red checks          one tick; an UNSTABLE red -- the one GitHub does not
+#                                              gate on -- ranks below the work the merge waits on (#58)
 #   branch_without_pr  assess stranded work    one tick
 #   review_unreadable  say the ask is missing  bash, throttled: no tick, ever (#242)
 #   delivered          report the issue        bash: one journal line, nothing closed (#235)
@@ -372,12 +373,41 @@ fi
 # `/requested_reviewers` list. So a red check or a conflict is worth the model before a fresh issue,
 # and an orphaned branch is worth it last -- it is work already done, so its deadline is the day
 # somebody deletes the branch, not today.
-factory_class_rank() {
+factory_class_rank() { # <class> [<detail>] -> 0 dispatch now | 1 dispatch when a slot is free | 2 never dispatch
+	local detail=${2-}
 	case "$1" in
-	checks_failing | conflict | address_review) printf '0\n' ;;
+	checks_failing)
+		# #58: `checks_failing` has two shapes and the detail is the row's own. A red that GATES the
+		# merge (GitHub's blocking state is BLOCKED, DIRTY or BEHIND) is rank 0 -- real work, a tick is
+		# what clears it. mergeStateStatus=UNSTABLE is the one red GitHub does not gate on, so no merge
+		# waits on it and a tick is not what clears it: rank 1, below the work the merge waits on. A
+		# bare call with no detail reads as the gating shape -- fail closed, the way this function has
+		# always ranked a class it does not know. The token branch is the detail-grep shape
+		# `factory_auto_enqueue_offer` uses for `checks=pending`: the field is the vocabulary, the
+		# detail carries the shape, and the machine arm reads the token.
+		case "$detail" in
+		*mergeStateStatus=UNSTABLE*) printf '1\n' ;;
+		*) printf '0\n' ;;
+		esac
+		;;
+	conflict | address_review) printf '0\n' ;;
 	branch_without_pr) printf '2\n' ;;
 	*) printf '1\n' ;;
 	esac
+}
+
+factory_checks_unstable_note() { # <unit> <key> <detail> -> journal the row once per pass when its detail is the UNSTABLE shape
+	# #58's sentence: the red that does not gate the merge is named in the journal whether or not this
+	# pass has a tick to spend on it -- the NEXT line is the dispatch's, and a row the tick cap defers
+	# never reaches it, so without this line the row is invisible in the journal and in the merge
+	# ledger alike, which is the half of #58 this fixes. The token is the one the rank arm branches on,
+	# so a row journalled here is a row ranked 1 by construction; every other detail is a no-op.
+	case "$3" in
+	*mergeStateStatus=UNSTABLE*)
+		log_event "CHECKS-UNSTABLE $1:$2 $3 -- the row ranks below the work that gates a merge, and the merge gate is unchanged"
+		;;
+	esac
+	return 0
 }
 
 # Refuse to open a pull request for a ref that is a backup by its own name.
@@ -514,6 +544,13 @@ factory_request_review() {
 # dispatches, never merges against the harness. An unattended loop shipping the code that ships it
 # is a governance decision, not a queue convenience, and it stays open for whoever owns that call.
 #
+# The readiness census (#41): the sweep also counts what is ready to merge. For every open harness
+# pull it reads the merge gate's own three fields -- reviewDecision, mergeable, mergeStateStatus --
+# through `gh pr view`, and a pull that is APPROVED + MERGEABLE + CLEAN journals a `HARNESS-READY`
+# line carrying the approval's submittedAt; the summary line gains `ready=<n>`. It is a census, not
+# a merge: issue #41 makes the missing merge arm an escalation, not a PR, so this reads and journals
+# and merges nothing.
+#
 # Silence is the failure mode this function exists to end, so every path journals: a sweep of an
 # empty queue says `open=0`, a disabled sweep says which knob turned it off, and an unreadable
 # origin says which tree. The one exception is `hrepo == FACTORY_REPO` -- no split, the harness
@@ -525,7 +562,8 @@ factory_request_review() {
 # throttle the other's ask.
 factory_harness_review_sweep() { # -> 0 every ask landed (or there was nothing to ask) | 1 an ask failed
 	local hrepo target who arg label n held last age opens=""
-	local asked=0 held_n=0 throttled=0 failed=0
+	local asked=0 held_n=0 throttled=0 failed=0 ready_n=0
+	local state decision mergeable merge_state approved
 	if [ "$FACTORY_HARNESS_POKE" != "1" ]; then
 		log_event "HARNESS-POKE-OFF the harness queue was not swept: FACTORY_HARNESS_POKE=$FACTORY_HARNESS_POKE"
 		return 0
@@ -563,6 +601,24 @@ factory_harness_review_sweep() { # -> 0 every ask landed (or there was nothing t
 		log_event "HARNESS-POKE-FAILED repo:$hrepo the open-pull list could not be read; the harness queue went unswept"
 		return 1
 	}
+	# The readiness census (#41): count what is ready to merge before the asks run. This is the
+	# merge gate's own read -- `gh pr view` with the three fields factory_merge compares as the
+	# literals APPROVED / MERGEABLE / CLEAN -- because the REST list endpoint answers mergeable
+	# null for every pull and the single-PR GET carries no reviewDecision at all, so only this
+	# shape answers both "is it approved" and "can it merge". Read-only: the issue that asked for
+	# the census makes a merge arm an escalation, not a PR, so this counts and journals nothing else.
+	for n in $opens; do
+		if state=$(gh pr view "$n" --repo "$hrepo" --json reviewDecision,mergeable,mergeStateStatus,reviews 2>/dev/null); then
+			decision=$(printf '%s' "$state" | jq -r '.reviewDecision // ""')
+			mergeable=$(printf '%s' "$state" | jq -r '.mergeable // ""')
+			merge_state=$(printf '%s' "$state" | jq -r '.mergeStateStatus // ""')
+			if [ "$decision" = "APPROVED" ] && [ "$mergeable" = "MERGEABLE" ] && [ "$merge_state" = "CLEAN" ]; then
+				approved=$(printf '%s' "$state" | jq -r '[.reviews[]? | select(.state == "APPROVED") | .submittedAt] | max // ""')
+				log_event "HARNESS-READY pr:$n repo:$hrepo approved=$approved"
+				ready_n=$((ready_n + 1))
+			fi
+		fi
+	done
 	for n in $opens; do
 		# A request held by ANYBODY answers the pull: the sweep asks only where both lists are
 		# empty, which is the state the #209/#212/#214/#215 incident left. The read is cheap and
@@ -606,7 +662,7 @@ factory_harness_review_sweep() { # -> 0 every ask landed (or there was nothing t
 		log_event "HARNESS-POKE-FAILED pr:$n repo:$hrepo $label could not be requested (a team must exist in this organisation and an individual must be a member of the repository; FACTORY_REVIEWER_TEAM=<team slug> and FACTORY_REVIEWER=<login> are the overrides, and a team wants its SLUG)"
 		failed=$((failed + 1))
 	done
-	log_event "HARNESS-POKE-SWEEP repo:$hrepo open=$(printf '%s\n' "$opens" | grep -c . || true) asked=$asked held=$held_n throttled=$throttled failed=$failed dry=$DRY_RUN"
+	log_event "HARNESS-POKE-SWEEP repo:$hrepo open=$(printf '%s\n' "$opens" | grep -c . || true) asked=$asked held=$held_n throttled=$throttled failed=$failed ready=$ready_n dry=$DRY_RUN"
 	[ "$failed" -eq 0 ]
 }
 
@@ -2291,6 +2347,42 @@ factory_refresh_origin() {
 	return 0
 }
 
+# factory_refresh_activation -- the trees this activation fetches, each once, in this order: the
+# tree the code runs from, that repository's primary checkout when it is a different tree, and the
+# target clone when it is a third one (#46).
+#
+# The first two are H-0075 and #342: the harness tree is fetched before the supervisor's position is
+# read, and the primary checkout beside it when the harness runs from a linked worktree, so the
+# fast-forward never merges an `origin/main` from a clock that tree last saw. When the two names are
+# one directory -- the ordinary single-repository box -- the guard below keeps H-0075's count at one
+# fetch, because a second fetch of one tree buys nothing but a network call inside the pass's budget.
+#
+# The third is #46, measured on the parental-lockout box on 2026-11-30: the pass fetched the harness
+# clone and never the target clone -- 399 `REFRESH` journal lines, one path, zero target -- so a unit
+# reading `origin/<branch>` in the target repository read refs 9 h 06 m stale and made two false public
+# claims about a decision entry the remote did carry. The target clone is where the queue's own refs
+# live: it is the checkout `factory_target_checkout` answers when the queue's repository matches its
+# origin, and every unit tree cut for a row of that queue is a worktree of it, sharing its
+# `refs/remotes`. The pass compares and dispatches against those refs; a tree it never fetches is a
+# tree whose answer can be hours old while the journal says `REFRESH` about another one.
+#
+# The same function serves all three calls, so all three carry the same contract: bounded by
+# `FACTORY_FETCH_TIMEOUT`, advisory -- returns 0 whatever the fetch did -- and one journal line naming
+# the tree either way, which is what made "0 of 399" the measurement the ticket was filed against and
+# keeps the count at one fetch per tree per activation however many trees there are. On the ordinary
+# box all three names are one directory and the count stays at one: this arm costs nothing where there
+# is nothing second.
+factory_refresh_activation() {
+	factory_refresh_origin "$FACTORY_HARNESS"
+	if [ "$FACTORY_HARNESS" != "$(factory_main_checkout)" ]; then
+		factory_refresh_origin "$(factory_main_checkout)"
+	fi
+	if [ "$FACTORY_ROOT" != "$FACTORY_HARNESS" ] && [ "$FACTORY_ROOT" != "$(factory_main_checkout)" ]; then
+		factory_refresh_origin "$FACTORY_ROOT"
+	fi
+	return 0
+}
+
 # --------------------------------------------------------------------------- the pass
 
 # The death sentence of an activation. #419's measured incident is a pass that died for 98 minutes
@@ -2362,13 +2454,12 @@ factory_body() {
 	# one fetch covers both, because a second fetch of one tree buys nothing but a network call inside
 	# the pass's budget. The guard is what keeps H-0075's count at one fetch for the ordinary
 	# activation, and everything said above about the budget, the bound and the lock still holds for
-	# both fetches -- #331 hoisted the four self-report loops out of here, and the fetch stays put:
+	# every fetch the guard admits -- #331 hoisted the four self-report loops out of here, and the fetch
+	# stays put:
 	# a network call belongs inside the budget and inside the lock, and the position read itself may
-	# never fetch at all (`no_fetch_in_the_verdict`).
-	factory_refresh_origin "$FACTORY_HARNESS"
-	if [ "$FACTORY_HARNESS" != "$(factory_main_checkout)" ]; then
-		factory_refresh_origin "$(factory_main_checkout)"
-	fi
+	# never fetch at all (`no_fetch_in_the_verdict`). Which trees the call fetches -- and why the
+	# target clone joined the list in #46 -- is the contract at `factory_refresh_activation`.
+	factory_refresh_activation
 	# #346: the tree these very git commands run in was the one tree the pass never read. Once per
 	# activation, beside the refresh; advisory always-0 by design (H-0197), so it cannot halt a pass.
 	factory_main_tree_check "$(factory_main_checkout)"
@@ -2520,6 +2611,11 @@ factory_body() {
 			factory_wait "$unit" "$key" "$class" "$detail"
 			;;
 		checks_failing | address_review | unclaimed | branch_without_pr)
+			# #58: the red that does not gate the merge is named in the journal here, once per pass,
+			# whether or not this pass has a tick to spend on it -- the NEXT line is the dispatch's, and
+			# a row the tick cap defers never reaches it. The helper no-ops on every detail but the
+			# UNSTABLE one, so the other three classes pass through untouched.
+			factory_checks_unstable_note "$unit" "$key" "$detail"
 			workable+="$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$class" "$key" "$detail" "$branch" "$issue" "$ask" "$unit")"$'\n'
 
 			;;
@@ -2653,7 +2749,7 @@ factory_body() {
 		# makes every age come back as "never seen", which silently turns oldest-first into
 		# first-row-first.
 		age2=$(factory_age_at "$rank_now" "$unit2:$(factory_slug "$key2")" first-seen)
-		rank2=$(factory_class_rank "$class2")
+		rank2=$(factory_class_rank "$class2" "$detail2")
 		# The ask travels with the row and is not a sort key: `sort -k1,1n -k2,2nr -k3,3n` reads the
 		# first three fields only, and the field is eighth so nothing a reviewer typed can move a unit
 		# up or down the queue by changing a byte count. It is the last field on purpose -- if it ever
