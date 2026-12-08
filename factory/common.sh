@@ -4823,6 +4823,81 @@ EOF
 	return 0
 }
 
+# factory_unit_regen_lines <UNIT_FILE>
+#   What the REGENERATION of an installed unit loses or changes, as the journal lines that name it:
+#   one sentence per assignment the overwrite does not carry over unchanged -- `UNIT-ENV-LOST` when
+#   a name the old unit carried is gone from the new one, `UNIT-ENV-CHANGED` when the name survives
+#   with a different value. The NEW unit's content arrives on stdin, so the caller asks BEFORE the
+#   write and the diff is of exactly the bytes being replaced.
+#
+#   #81's measurement: the reconcile arm regenerates the installed unit from the generator when the
+#   Environment name-set drifts, and the generator writes a fixed template, so operator tuning added
+#   to the installed file afterwards is destroyed on the next regeneration -- silently. Measured 3
+#   Dec: the tick ceilings were raised on the installed unit (FACTORY_TICK_TIMEOUT=14400,
+#   FACTORY_BUDGET=14460, TimeoutStartSec=28920, read back from systemd), the unit was rewritten at
+#   13:18:41Z by the arm after a harness fast-forward, and the next dispatch carried the literal
+#   2700 again -- a four-hour ruling silently back to 45 minutes, with no word anywhere in the
+#   journal naming the values lost. This function is the half that makes the loss visible at the
+#   moment it happens; the drop-in under the unit's .d/ directory and the generator's own ceiling
+#   inputs (#81 repairs 1-2) are the halves that keep it from happening.
+#
+#   The comparison covers every `Environment=NAME=VALUE` assignment and both `Timeout*Sec=`
+#   directives -- everything an operator can hand-tune in the file that the generator rewrites --
+#   and it names VALUES, not names: `UNIT-ENV-STALE` (#377) answers "which names are missing", this
+#   answers "what did the overwrite cost". Silence means exactly one thing: the overwrite carries
+#   every assignment the old unit carried, with the same values. The polarity keeps #228's: an
+#   unreadable old unit answers `UNIT-ENV-UNKNOWN`, because a failed read is not evidence of a
+#   clean overwrite, and an absent old unit -- the first install -- is silence by definition.
+factory_unit_regen_lines() {
+	local file=$1 new_raw='' new_a='' old_full='' old_raw='' line name oldval newval
+	# A unit that is not there at all is the first install: nothing to lose, and silence is the
+	# honest answer. Something that IS there and cannot be read is the other case -- #228's
+	# polarity, a failed read is not evidence of a clean overwrite. A directory at the unit's path
+	# is the house fixture for "there and unreadable" (root ignores a chmod mode, and a leg that
+	# only goes red for a non-root read would read green in a container).
+	[ -e "$file" ] || return 0
+	new_raw=$(cat 2>/dev/null) || new_raw=''
+	# Both sides are normalized into the same space -- `NAME=VALUE` for the Environment
+	# assignments, `TimeoutXSec=VALUE` for the two deadlines -- because comparing the raw new
+	# unit against the stripped old lines would read every moved value as a missing name.
+	new_a=$(printf '%s\n' "$new_raw" | awk '
+		/^[[:space:]]*Environment[[:space:]]*=/ { sub(/^[[:space:]]*Environment[[:space:]]*=/, ""); print; next }
+		/^[[:space:]]*Timeout(Start|Stop)Sec[[:space:]]*=/ { sub(/^[[:space:]]*/, ""); print }
+	') || new_a=''
+	# The old side is read with cat, not awk-on-the-file: GNU awk opens a directory and reads
+	# nothing from it (rc 0), so an unreadable unit would answer silence -- the exact false clean
+	# this arm exists to refuse. cat fails (rc 1) on a directory and on a permission-denied file,
+	# which is the readability test the UNKNOWN sentence needs. Both sides are then normalized by
+	# the same awk, so a moved value compares like with like.
+	old_full=$(cat "$file" 2>/dev/null) || {
+		printf 'UNIT-ENV-UNKNOWN unit=%s -- the installed unit cannot be read for the regeneration comparison, so what the overwrite lost is unknown; silence here is not evidence of a clean overwrite (#81)\n' "$file"
+		return 0
+	}
+	old_raw=$(printf '%s\n' "$old_full" | awk '
+		/^[[:space:]]*Environment[[:space:]]*=/ { sub(/^[[:space:]]*Environment[[:space:]]*=/, ""); print; next }
+		/^[[:space:]]*Timeout(Start|Stop)Sec[[:space:]]*=/ { sub(/^[[:space:]]*/, ""); print }
+	')
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		name=${line%%=*}
+		oldval=${line#*=}
+		if printf '%s\n' "$new_a" | grep -qxF -- "$line"; then
+			continue
+		fi
+		if ! printf '%s\n' "$new_a" | N="$name" awk 'index($0, ENVIRON["N"] "=") == 1 { found = 1; exit } END { exit !found }'; then
+			printf 'UNIT-ENV-LOST unit=%s name=%s value=%s -- the regenerated unit no longer carries this assignment, and before #81 the loss left no word in the journal: only the next dispatch answering from the script default gives it away; the durable home for hand tuning is a systemd drop-in under the unit'"'"'s .d/ directory, which regeneration leaves alone\n' \
+				"$file" "$name" "$oldval"
+			continue
+		fi
+		newval=$(printf '%s\n' "$new_a" | N="$name" awk 'index($0, ENVIRON["N"] "=") == 1 { print substr($0, length(ENVIRON["N"]) + 2); exit }')
+		printf 'UNIT-ENV-CHANGED unit=%s name=%s old=%s new=%s -- the regenerated unit carries this assignment with a different value, so the old value left the file with no word in the journal (#81); the durable home for hand tuning is a systemd drop-in under the unit'"'"'s .d/ directory, which regeneration leaves alone\n' \
+			"$file" "$name" "$oldval" "$newval"
+	done <<EOF
+$old_raw
+EOF
+	return 0
+}
+
 # factory_unit_lines <this-tree> [UNIT_FILE] [GENERATOR_FILE]
 #   The pass's sentences about the installed unit: one per fact, so a journal grep is the whole query,
 #   exactly as `factory_supervisor_lines` does it. Same polarity too -- it reports and never halts.
