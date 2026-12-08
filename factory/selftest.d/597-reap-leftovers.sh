@@ -179,12 +179,12 @@ rp597_sweep_spares_the_live() {
 		kill "$victim" "$young" 2>/dev/null
 		return 1
 	fi
-	if ! rp597_dead "$victim"; then
+	if rp597_dead "$victim"; then
 		rp_say 'a live claim with a living holder -- its process was reaped anyway'
 		kill "$gone" "$young" 2>/dev/null
 		return 1
 	fi
-	if ! rp597_dead "$young"; then
+	if rp597_dead "$young"; then
 		rp_say 'a future deadline -- its process was reaped anyway'
 		kill "$victim" "$gone" 2>/dev/null
 		return 1
