@@ -214,7 +214,9 @@ cs022_ceiling_line() {
 	local d=$cs_work/ceiling stub out printed lo hi avail
 	stub=$(cs_stub_ok "$d") || return 1
 	out=$(SHELLCHECK="$stub" SHELLCHECK_SLOT_DIR="$d/slots" bash "$CHECK_SHELL" 2>&1) || {
-		cs_say 'the clean run went red:'; sed 's/^/              /' <<<"$out" >&2
+		cs_say 'the clean run went red:'
+		# shellcheck disable=SC2001  # prefixing every line of a variable is what sed is for here
+		sed 's/^/              /' <<<"$out" >&2
 		return 1
 	}
 	if command -v systemd-run >/dev/null 2>&1 && [ -r /proc/meminfo ] &&
