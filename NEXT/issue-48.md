@@ -17,6 +17,13 @@ queue cannot hold an approval." The deliverable is the diagnosis, not a diff.
 - The queue did hold: after the last dismissal the reviewer pushed a real trunk sync (head `e0c5688`,
   content byte-identical), the approval survived, and auto-merge landed #22. A re-sweep on 2026-12-07
   finds the misnamed `agent/*` refs gone and no open PR carrying the phenomenon.
+- The answer is posted on the issue — comment
+  https://github.com/vicowa-botworks/delivery-factory/issues/48#issuecomment-7500045264
+  (2026-12-07T23:55:53Z) — and #48 is dispositioned completed: closed as completed with the
+  read-back `state=CLOSED closedAt=2026-12-07T23:55:59Z`, `gh issue reopen 48` named on the issue.
+  The same read also excludes the draft round-trip hypothesis left on the issue by the
+  2026-11-30T14:38:07Z comment: the 43-event timeline carries zero `converted_to_draft` /
+  `ready_for_review` events, and every dismissal carries the human actor and the typed message.
 
 ## What it did not ship, and what is still owed
 
@@ -28,6 +35,16 @@ queue cannot hold an approval." The deliverable is the diagnosis, not a diff.
   the row is closed is the supervisor's / maintainer's call once the pull request is reviewed and
   merged, and the issue's premise ("the queue cannot hold an approval") deserves a human confirming the
   queue recovered. `gh issue reopen` is the whole reason that ending is permitted.
+  - Superseded 2026-12-07 by the second pass on this branch, which closed #48 as completed after
+    posting the measurement. Both legs of the deferral dissolved: the queue recovery is measured, not
+    a matter of confirmation (#22 `MERGED` with `reviewDecision=APPROVED`, merged
+    2026-11-30T15:04:27Z, the 15:04:23Z approval standing), and agent disposition of an answered,
+    machine-filed question with an evidence comment first is this project's recorded pattern
+    (`issue-close`/`issue-reopen`, tested live — the old comment-and-let-a-human-decide constraint is
+    retired). The close is reversible and `gh issue reopen 48` is named on the issue; a dismissal by a
+    different actor or with a different message reopens the diagnosis (H-0473's control). If this
+    branch is ever refused, the answer survives on the issue itself — the comment carries the whole
+    measurement, and only the decision entry would be lost from the remote.
 - The root-cause measurement is posted on the issue as a comment and lives durably in H-0473. If a
   second PR ever shows approvals dismissed by an actor that is NOT `virtualcodewarrior`, or with a
   different dismissal message, H-0473's "What would change this entry" names the reopened diagnosis.
