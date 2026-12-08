@@ -458,3 +458,33 @@ swp_477_wiring() {
 	return 0
 }
 claim_leg 'stop-window probe: spawned once, by the pass' swp_477_wiring
+
+# (k) The sleeper dies with the probe, not at its own 24-hour expiry. Measured 8 Dec on
+# the box that runs the timer: 24 `sleep 86400` children of dead probes, reparented to
+# systemd --user, 4.5+ hours old, each carrying a tick's claim marker for a claim file
+# that had been released -- the handler recorded `sleeper=<pid>` and walked away. The
+# record keeps the line (a reader matching the stop window wants the pid); the process
+# must not outlive the handler that recorded it, or the fixture leaks into the box for a
+# day at a time.
+swp_477_sleeper_dies() {
+	local d=$sw_work/sleeper rec='' slp='' n=0
+	mkdir -p -- "$d" || return 1
+	printf '999999\n' >"$sw_work/procs-list-sleeper" || return 1
+	rec=$(swp_probe_stop "$d" "$sw_work/procs-list-sleeper" | tail -n 1) || return 1
+	slp=$(sed -n 's/^sleeper=\([0-9]*\)$/\1/p' "$rec" | head -n 1)
+	[ -n "$slp" ] || {
+		sw_say 'the record carries no sleeper= line -- the handler forgot the pid it must kill:'
+		sw_say "$(cat "$rec" 2>/dev/null)"
+		return 1
+	}
+	# the sleeper is gone: the handler killed it on the way out. A zombie reparents to
+	# init and is reaped within milliseconds; the bound is generous for a loaded box.
+	while [ -d "/proc/$slp" ] && [ "$n" -lt 50 ]; do sleep 0.1; n=$((n + 1)); done
+	if [ -d "/proc/$slp" ]; then
+		sw_say "the probe's sleeper $slp outlived the handler after 5 s -- it would sleep 24 h"
+		kill -9 "$slp" 2>/dev/null
+		return 1
+	fi
+	return 0
+}
+claim_leg 'stop-window probe: the sleeper dies with it' swp_477_sleeper_dies

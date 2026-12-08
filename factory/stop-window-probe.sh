@@ -147,6 +147,19 @@ swp_stop() {
 			printf 'sample=no\n'
 		fi
 	} >"$swp_rec.tmp" 2>/dev/null
+	# The sleeper dies here, not at its own 24 h expiry. Measured 8 Dec: 24
+	# `sleep 86400` children of dead probes, reparented to systemd --user, 4.5+ h
+	# old -- the handler recorded `sleeper=<pid>` and walked away, and every probe
+	# that was not TERMed cleanly left its sleeper behind (the fixture probes leg
+	# 477 spawns are the bulk of them; each carries its tick's claim marker, which
+	# is what makes `factory_reap_sweep` able to retire the backlog). The record
+	# keeps the `sleeper=` line above -- a reader matching the stop window wants
+	# the pid -- and the kill is best-effort: a sleeper already reaped by its own
+	# expiry is not an error, and a kill that lands after the record is written
+	# cannot change the record.
+	if [ -n "$swp_sleeper" ]; then
+		kill -- "$swp_sleeper" 2>/dev/null || true
+	fi
 	if mv -f -- "$swp_rec.tmp" "$swp_rec" 2>/dev/null; then
 		rm -f -- "$swp_alive" 2>/dev/null
 		exit 0
