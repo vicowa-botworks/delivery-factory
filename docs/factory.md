@@ -935,6 +935,15 @@ Environment=FACTORY_REVIEWER_TEAM=workers
 # WorkingDirectory. A unit exports a cwd and no PWD, so without this line every tick opens a session
 # in the background server's home directory and dies on `Agent not found: "factory"`.
 Environment=PWD=/home/rodney/prj/parental-lockout
+# The tick's own ceilings (#81): the pass reads FACTORY_TICK_TIMEOUT and FACTORY_BUDGET from its
+# environment, and the unit's environment is what the unit gives it. The generator resolves both
+# from its own environment at install time, so re-installing from a tuned shell keeps the tuning;
+# hand edits to this file are not the durable home -- a drop-in under
+# <name>.service.d/ survives regeneration, and the overwrite journals whatever it loses
+# (UNIT-ENV-LOST / UNIT-ENV-CHANGED). TimeoutStartSec below follows FACTORY_BUDGET by its own
+# derivation.
+Environment=FACTORY_TICK_TIMEOUT=2700
+Environment=FACTORY_BUDGET=5400
 # Two numbers, because they bound two different moments. They used to be the same one, and that
 # coupling is what the paragraph after this block is about.
 # TimeoutStartSec is here because a oneshot has NO start timeout at all: systemd.service(5) says the
@@ -1434,6 +1443,31 @@ state (#228's polarity, the same rule `UNIT-UNREADABLE` carries), and the uninst
 unreadable arms print no set verdict at all -- their own sentence is the honest one, and comparing an
 expected set against a file that is absent, hand-written, or unreadable manufactures drift out of the
 inability to see.
+
+The regeneration that repairs that drift is also where hand tuning dies, and #81 measured it: the
+tick ceilings were raised on the installed unit on 3 Dec (`FACTORY_TICK_TIMEOUT=14400`,
+`FACTORY_BUDGET=14460`, `TimeoutStartSec=28920`, read back from systemd), the unit was regenerated
+from the generator at 13:18:41Z after a harness fast-forward, and the next dispatch carried the
+literal 2700 again -- a four-hour ruling silently back to 45 minutes, with no word in the journal
+naming the values lost. Three repairs, all shipped:
+
+- **The drop-in is the durable mechanism.** A regeneration rewrites the unit file and cannot touch
+  a drop-in: ceilings belong in `~/.config/systemd/user/<name>.service.d/` (this box has been
+  re-pinned that way since 3 Dec, `ceilings.conf`), and they survive every reinstall. Do not `sed`
+  the unit file -- the edit is generator-owned, and the reconciliation above exists precisely to
+  put it back.
+- **The generator takes the ceiling pair as install-time inputs.** The unit now carries
+  `Environment=FACTORY_TICK_TIMEOUT=` and `Environment=FACTORY_BUDGET=`, resolved by the generator
+  from its own environment with the current defaults (2700/5400), so a re-install from a tuned
+  shell keeps the tuning; `TimeoutStartSec` follows `FACTORY_BUDGET` by its own derivation, so the
+  trio's third member travels with the second. A generator that adds lines makes an install older
+  than itself `UNIT-ENV-STALE` until it is re-run -- and that re-run is where the next item bites.
+- **The overwrite is journalled.** Before every write `install-timer.sh` compares the installed
+  unit against what it is about to write (`factory_unit_regen_lines`, `factory/common.sh`) and
+  journals one line per assignment the overwrite does not carry over unchanged: `UNIT-ENV-LOST`
+  for a name that vanishes, `UNIT-ENV-CHANGED` for a value that moves, each naming the value --
+  the loss of a value is the thing that used to be invisible. Silence there means the overwrite
+  changed nothing.
 
 What the check deliberately does **not** do:
 

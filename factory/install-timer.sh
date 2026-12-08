@@ -443,6 +443,8 @@ render() {
 		-e "s#@AGENT@#$(sed_replacement "$FACTORY_AGENT")#g" \
 		-e "s#@HALT_EXIT@#$(sed_replacement "$FACTORY_EXIT_HALT")#g" \
 		-e "s#@RERUN_EXIT@#$(sed_replacement "$FACTORY_EXIT_RERUN")#g" \
+		-e "s#@TICK_TIMEOUT@#$(sed_replacement "$FACTORY_TICK_TIMEOUT")#g" \
+		-e "s#@BUDGET@#$(sed_replacement "$FACTORY_BUDGET")#g" \
 		-e "s#@TASKS_MAX@#$(sed_replacement "$TASKS_MAX")#g" \
 		-e "s#@MEM_HIGH@#$(sed_replacement "$MEM_HIGH")#g" \
 		-e "s#@MEM_MAX@#$(sed_replacement "$MEM_MAX")#g"
@@ -499,6 +501,21 @@ Environment=FACTORY_SERVICE_UNIT=@NAME@.service
 # defined out there. factory.sh sets the same variable at the call site too, so a pass started from a
 # terminal is correct as well; this line is the half a person can see in systemctl cat.
 Environment=PWD=@HARNESS@
+# The tick's own ceilings (#81). common.sh resolves FACTORY_TICK_TIMEOUT and FACTORY_BUDGET from
+# the environment -- and the unit's environment IS the environment the pass runs in -- so a unit
+# that carries no line for them answers the script default at every dispatch, whatever the operator
+# raised by hand afterwards. Measured 3 Dec: the ceilings were raised on the installed unit at
+# 03:1xZ (14400/14460, read back from systemd), the unit was regenerated at 13:18:41Z after a
+# harness fast-forward, and the next dispatch carried the literal 2700 again -- a four-hour ruling
+# silently back to 45 minutes. The generator resolves both from ITS environment at install time
+# with the current defaults, so a re-install from a tuned shell carries the tuning; hand edits to
+# the installed file itself are not a durable home, and the durable ones are a systemd drop-in
+# under <name>.service.d/ -- which regeneration leaves alone -- and this pair of lines. What an
+# overwrite still loses is journalled at the write (#81, UNIT-ENV-LOST / UNIT-ENV-CHANGED).
+# TimeoutStartSec below follows FACTORY_BUDGET by its own derivation, so the third member of the
+# ceiling trio travels with the second.
+Environment=FACTORY_TICK_TIMEOUT=@TICK_TIMEOUT@
+Environment=FACTORY_BUDGET=@BUDGET@
 # Two numbers, because they bound two different moments. Until 8 Nov they were one token, and that
 # coupling is why the queue went silent for 1 h 07 min while every status command said it was fine --
 # `docs/factory.md` carries the measurement and the reasoning; the short version is below.
@@ -679,8 +696,21 @@ if [ "$DRY_RUN" = "1" ]; then
 fi
 
 mkdir -p -- "$UNITS"
+# What the overwrite costs, read BEFORE the write: the old unit is on disk until the line below
+# replaces it, and this is the only moment the journal can see both sides (#81). The helper answers
+# nothing when the overwrite carries every assignment unchanged, so a reinstall from the same
+# environment is silent, and the lines it does answer are journalled here rather than lost the way
+# the 3 Dec ceilings were.
+regen_env=$(factory_unit_regen_lines "$SERVICE" <<<"$service_unit") || regen_env=''
 printf '%s\n' "$service_unit" >"$SERVICE"
 printf '%s\n' "$timer_unit" >"$TIMER"
+if [ -n "$regen_env" ]; then
+	while IFS= read -r regen_line; do
+		if [ -n "$regen_line" ]; then
+			log_event "$regen_line"
+		fi
+	done <<<"$regen_env"
+fi
 systemctl_user daemon-reload
 # `enable --now` is a no-op on a timer that is already running, and a running timer keeps the settings
 # it was started with -- daemon-reload re-reads the files, it does not re-arm a timer that is holding no
