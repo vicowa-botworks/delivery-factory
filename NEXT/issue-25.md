@@ -114,3 +114,30 @@ objects in the shared store. The branch ref and worktree were recreated from `df
 fresh claim (`human:issue-25-recovery`, journal `TREE-CLAIM`), the tree verified clean at the
 recovered head, and the unit resumed from the gate. No work was lost; the reap itself is unexplained
 and is owed to whoever owns the supervisor's inventory pass.
+## Assessment note — 2026-12-08Z, the stranded-branch tick (`branch_without_pr:issue-25`)
+
+- The supervisor's triage reported this branch as `branch_without_pr`: commits ahead of `main`,
+  no open pull request, the work already written. This tick's dispatch: assess against the
+  gate, then open the pull request; say so in the body if the work should be dropped instead.
+- Assessment: the judging fix itself already rides `main` through PR #84 (issue #25 reads back
+  from the API as closed at 2026-12-04T04:19:06Z); PR #89, the duplicate the reclaim produced,
+  is closed. What the branch adds over `main` is exactly this page and
+  `factory/DECISIONS/H-0465.md` — the reconciliation that keeps both waves' intents. Verdict:
+  keep, not drop — the recovered wave's hand-off content (the retype probe at `80e8c18c8`, the
+  ticket probe row's rc-0 disclosure, the leg-590 pair, the per-row-naming caveat, the `--log`
+  narrowing constraint) exists nowhere else; `main` carries only the original page.
+- Sync: `origin/main` (`edea4486f`) merged into the branch clean at `4c98fdf24` — no conflicts;
+  `main` touches neither of the two files. The diff against `main` remains the two files above.
+- Gate at `4c98fdf24` (clean envelope, all ambient `FACTORY_*` unset, #99's methodology): the
+  full `make verify` canary ran green through its fifth step (`check-decisions`: 1553 citations,
+  361 debt, 0 refused; both self-tests green) and died at `check-shell`'s solo lint of the
+  `factory/selftest.sh` monolith — `Error 137`, the measured box class (#461; the script's own
+  header records the 4.85 GB peak). The check-shell clause then ran as its derivation minus that
+  untouched file: 52 scripts, rc=0. `check-commit-verbs`, `check-denies` ×2 green.
+  `bash factory/selftest.sh`: **1217 passed, 0 failed, 0 unknown**, rc=0.
+- The pull request is opened from `issue-25`; this note rides as a docs-only commit after the
+  gate run (the gate head is `4c98fdf24`), and leg 597's shape verdict is re-proven against a
+  fixture of the live pages plus this note. Merging belongs to the supervisor; this unit stops
+  at the open pull request.
+- Still owed: nothing this branch can close. The named-but-unjudgeable rows and the rc-0-on-
+  invented-token trade are unchanged from the sections above — recorded limits, not open work.
