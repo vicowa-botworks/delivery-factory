@@ -148,10 +148,10 @@ handed to you that is neither of the two clones the pass knows.
 final output. Never `go test ./...` as a substitute: the review loop, CI and the local reviewer all
 call `make verify` and nothing else, and a tick that passes a weaker gate has shipped a red PR.
 
-`make check-mutations` is a separate, minutes-long target and is not in `verify`. If you touched a
-package that has mutants, run `scripts/check-mutations.py` after the edit -- it finds a retired
-mutant in seconds instead of twelve minutes into a battery. Never run it concurrently with
-`make verify` in the same tree: it mutates the working tree in place.
+`make check-mutations` is not a target and `scripts/check-mutations.py` is not a file: no mutation
+directory exists anywhere in this tree either. The paragraph that named them was phantom, measured
+absent at #76 and cut. What `verify` does add beyond the build and the tests is the deny-list
+reader, `scripts/check-denies.py` (#217 round four); `make check-denies` runs it on its own.
 
 ## Step 3 — a question is an error you resolve, not a stop
 
@@ -629,10 +629,10 @@ directory` with rc 127. What reads the hand-off in this repository is `bash fact
 last clause of `make verify`, which sources the leg `factory/selftest.d/023-next-per-wave.sh`: that leg
 pins `NEXT.md` to an index of at most 20 lines naming `NEXT/`, pins two waves writing distinct pages to
 merge with zero conflicts, and pins two rewrites of one page to collide — the shape of the defect, not a
-page's prose. Nothing here reads a wave page's shape: a missing `# ` heading, zero `## ` sections and a
-bullet above the first heading all reach `main` green, so the rules above are convention, enforced by
-the reviewer, until #76 decides whether this repository grows a machine reader — porting the product's
-gate is that issue's option 2, and it stays a person's call.
+page's prose. The shape is read now -- leg 597, `factory/selftest.d/597-next-page-shape.sh`,
+refuses a missing `# ` heading, fewer than two `## ` sections and a bullet above the first heading;
+that is #76's option 1, chosen under H-0478. Porting the product's gate is that issue's option 2,
+and it stays a person's call.
 
 What no reader here does, so do not trust one further than it reaches: none of them reads the API, so
 none can tell you the issue your page calls open was finished two days ago. Staleness is still a
