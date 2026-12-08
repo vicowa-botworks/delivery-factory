@@ -19,7 +19,8 @@
 #   unclaimed          implement               one tick (a refused merged claim rides in the
 #                                              instruction as `[merged:PR#…]`, never as a verdict)
 #   address_review     respond to review       one tick, WITH the ask in its prompt
-#   checks_failing     fix red checks          one tick
+#   checks_failing     fix red checks          one tick; an UNSTABLE red -- the one GitHub does not
+#                                              gate on -- ranks below the work the merge waits on (#58)
 #   branch_without_pr  assess stranded work    one tick
 #   review_unreadable  say the ask is missing  bash, throttled: no tick, ever (#242)
 #   delivered          report the issue        bash: one journal line, nothing closed (#235)
@@ -372,12 +373,41 @@ fi
 # `/requested_reviewers` list. So a red check or a conflict is worth the model before a fresh issue,
 # and an orphaned branch is worth it last -- it is work already done, so its deadline is the day
 # somebody deletes the branch, not today.
-factory_class_rank() {
+factory_class_rank() { # <class> [<detail>] -> 0 dispatch now | 1 dispatch when a slot is free | 2 never dispatch
+	local detail=${2-}
 	case "$1" in
-	checks_failing | conflict | address_review) printf '0\n' ;;
+	checks_failing)
+		# #58: `checks_failing` has two shapes and the detail is the row's own. A red that GATES the
+		# merge (GitHub's blocking state is BLOCKED, DIRTY or BEHIND) is rank 0 -- real work, a tick is
+		# what clears it. mergeStateStatus=UNSTABLE is the one red GitHub does not gate on, so no merge
+		# waits on it and a tick is not what clears it: rank 1, below the work the merge waits on. A
+		# bare call with no detail reads as the gating shape -- fail closed, the way this function has
+		# always ranked a class it does not know. The token branch is the detail-grep shape
+		# `factory_auto_enqueue_offer` uses for `checks=pending`: the field is the vocabulary, the
+		# detail carries the shape, and the machine arm reads the token.
+		case "$detail" in
+		*mergeStateStatus=UNSTABLE*) printf '1\n' ;;
+		*) printf '0\n' ;;
+		esac
+		;;
+	conflict | address_review) printf '0\n' ;;
 	branch_without_pr) printf '2\n' ;;
 	*) printf '1\n' ;;
 	esac
+}
+
+factory_checks_unstable_note() { # <unit> <key> <detail> -> journal the row once per pass when its detail is the UNSTABLE shape
+	# #58's sentence: the red that does not gate the merge is named in the journal whether or not this
+	# pass has a tick to spend on it -- the NEXT line is the dispatch's, and a row the tick cap defers
+	# never reaches it, so without this line the row is invisible in the journal and in the merge
+	# ledger alike, which is the half of #58 this fixes. The token is the one the rank arm branches on,
+	# so a row journalled here is a row ranked 1 by construction; every other detail is a no-op.
+	case "$3" in
+	*mergeStateStatus=UNSTABLE*)
+		log_event "CHECKS-UNSTABLE $1:$2 $3 -- the row ranks below the work that gates a merge, and the merge gate is unchanged"
+		;;
+	esac
+	return 0
 }
 
 # Refuse to open a pull request for a ref that is a backup by its own name.
@@ -2581,6 +2611,11 @@ factory_body() {
 			factory_wait "$unit" "$key" "$class" "$detail"
 			;;
 		checks_failing | address_review | unclaimed | branch_without_pr)
+			# #58: the red that does not gate the merge is named in the journal here, once per pass,
+			# whether or not this pass has a tick to spend on it -- the NEXT line is the dispatch's, and
+			# a row the tick cap defers never reaches it. The helper no-ops on every detail but the
+			# UNSTABLE one, so the other three classes pass through untouched.
+			factory_checks_unstable_note "$unit" "$key" "$detail"
 			workable+="$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$class" "$key" "$detail" "$branch" "$issue" "$ask" "$unit")"$'\n'
 
 			;;
@@ -2714,7 +2749,7 @@ factory_body() {
 		# makes every age come back as "never seen", which silently turns oldest-first into
 		# first-row-first.
 		age2=$(factory_age_at "$rank_now" "$unit2:$(factory_slug "$key2")" first-seen)
-		rank2=$(factory_class_rank "$class2")
+		rank2=$(factory_class_rank "$class2" "$detail2")
 		# The ask travels with the row and is not a sort key: `sort -k1,1n -k2,2nr -k3,3n` reads the
 		# first three fields only, and the field is eighth so nothing a reviewer typed can move a unit
 		# up or down the queue by changing a byte count. It is the last field on purpose -- if it ever
