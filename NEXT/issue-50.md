@@ -48,3 +48,34 @@
 - `NEXT.md` stays the written-once index; this page is this wave's hand-off.
 - Do not run `scripts/check-shell.sh` on this box while anything else is loading it — the solo
   shellcheck of `factory/selftest.sh` starves the machine (measured, above).
+
+## Dated note — 8 Dec: the base-sync merge of origin/main, and its gate at 9aac4203e
+
+PR #103 came back CONFLICTING/DIRTY. The supervisor's `git merge origin/main` in this worktree
+conflicted, and the conflict unit resolved it: 12 hunks across 10 per-entry decision logs, every
+one a coordinate-digit war between this branch's +11 `factory/selftest.sh` re-aim and main's +13
+`factory/common.sh` re-aim (PR #101, issue-47 trees-guard). Resolution is the union of both
+re-aims — the only shape `check-decisions.py` accepts — recorded on the merge commit
+`9aac4203e` (parents 3a77d4866 + 037f08f8c), no decision entry, per the precedent that settled
+the same shape at 7adb2b05c. The union algorithm reproduces git's auto-merge byte-for-byte on
+every non-conflicted touched path; the merge adds no shell bytes: `factory/selftest.sh` is
+byte-identical to a4a1859d6, `factory/common.sh` and the 047 leg byte-identical to origin/main,
+the 595 leg byte-identical to a4a1859d6.
+
+Gate at 9aac4203e, every number measured on this box at this head:
+
+- `check-decisions.py`: 527 entries, 1544 citations, 0 refused, POINTER_DEBT 363 — the ratchet
+  matches exactly (main's H-0472 joins this branch's H-0474).
+- Clean-env suite (the #99 control envelope, every `FACTORY_*`/`TRIGGER_UNIT` export stripped):
+  **1210 passed, 0 failed, 0 unknown**, rc=0 — the a4a1859d6 tally of 1207 plus the three 047
+  legs main brings; all four 595 legs and all three 047 legs green.
+- Tick-env suite: **1202 passed, 8 failed**, rc=1 — the same 8 `005:` install-timer legs, #99's
+  signature verbatim (the a4a1859d6 baseline was 1199/8; the +3 are the 047 legs, green here too).
+- check-shell: the full step stays withheld per the thrasher measured above; the derivation minus
+  `factory/selftest.sh` is 51 files, rc=0, clean (shellcheck 0.11.0), and the +11 insertion itself
+  was linted clean via its extracted `cleanup()` fixture at a4a1859d6.
+
+The numbers above this note (526 entries, 50 files, 1207/0, 1199/8) were the measurements at
+a4a1859d6 and stand as written; this note supersedes them for the merged head. What is still owed
+is unchanged and unchanged by the merge: the `005` legs are #99's, the solo `selftest.sh` lint is
+the box's, and the signal-death leg remains out of scope.
