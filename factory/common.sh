@@ -261,7 +261,7 @@ FACTORY_PUSH_TIMEOUT=${FACTORY_PUSH_TIMEOUT:-120}
 # ever prune. `--absolute-git-dir` answers the shared `.git`, whose parent directory names the primary
 # checkout even when the caller is standing in a linked worktree.
 factory_trees_default() {
-	local gitdir primary
+	local gitdir primary derived
 	# `--git-common-dir`, not `--absolute-git-dir`: from a linked worktree the latter answers
 	# `…/.git/worktrees/<name>`, which does not end in `/.git`, so the case below fell through and the
 	# nesting this exists to prevent came back unchanged. The common directory is the primary checkout's
@@ -271,9 +271,22 @@ factory_trees_default() {
 			sed -e "s#^\.\./\.\.#${FACTORY_ROOT}#" || printf '')
 	case "$gitdir" in
 	*/.git) primary=${gitdir%/.git} ;;
+	# #47: FACTORY_ROOT names no repository -- gone, never a repo, or relative and unresolvable --
+	# and both git arms above have answered nothing. This fall-through used to trust the path verbatim
+	# and derive from it: `/home/rodney/prj/wt/gone-unit` answered `/home/rodney/prj/wt/wt`, a nest
+	# inside the trees directory, and a relative root answered `wt/wt`, a relative path a caller then
+	# lays down wherever it stands (`mkdir -p -- "$FACTORY_TREES"` in `factory_worktree`). Fail closed
+	# to the home box, the shape the sibling guard below already takes.
+	'') printf '%s\n' "$HOME/prj/wt"; return 0 ;;
 	*) primary=$FACTORY_ROOT ;;
 	esac
-	printf '%s\n' "$(dirname -- "$primary")/wt"
+	derived=$(dirname -- "$primary")/wt
+	# The answer must never be relative: the legacy sed arm above can hand a relative root through
+	# when git lacks `--path-format`. Refuse the class, home box again -- the sibling's case shape.
+	case ${derived%/} in
+	'' | . | .. | ./* | ../*) printf '%s\n' "$HOME/prj/wt" ;;
+	*) printf '%s\n' "$derived" ;;
+	esac
 }
 
 FACTORY_TREES=${FACTORY_TREES:-$(factory_trees_default)}
