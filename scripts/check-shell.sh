@@ -170,6 +170,122 @@ case "$big" in '' | *[!0-9]* | 0)
   printf 'check-shell: SHELLCHECK_BIG_BYTES=%s is not a positive byte count.\n' "$big" >&2
   exit 1 ;;
 esac
+
+# Memory governance -- the #461 shape, from the side that creates it. shellcheck is a
+# Haskell binary whose peak RSS over the 30.5k-line `factory/selftest.sh` alone was
+# measured at 4,848,504 KB (30 Nov, above); one backgrounded lint on this 6-7 GB box
+# fills the swap and starves every process on it (measured again 7 Dec: a 2.0 GB D-state
+# shellcheck, 1,400,122 major faults, the supervisor's own teardown burning 51 minutes
+# behind it). The ceiling cannot be set inside the process -- the shipped 0.11.0 binary
+# refuses `+RTS -M` ("Most RTS options are disabled. Link with -rtsopts", rc=1, measured
+# 8 Dec) -- so it is set from outside, on a transient cgroup scope: MemoryMax at
+# SHELLCHECK_MEM_FRACTION (default 33) percent of MemAvailable as read at launch, and
+# MemorySwapMax=0 so the run cannot fill the swap instead of dying. A lint the ceiling
+# kills exits 137; that is a loud skip, not a pass and not a red verdict -- the step says
+# the file was NOT linted and what would lint it here, and SHELLCHECK_REQUIRED=1 turns
+# the skip into the failure it is. Concurrency is the other half of the same shape: at
+# most SHELLCHECK_SLOTS (default 2) solo big-file lints at once box-wide, so two ticks on
+# one box cannot multiply the ceiling; slot exhaustion after SHELLCHECK_SLOT_WAIT
+# (default 300 s) is the same loud skip. No systemd-run (a CI runner, macOS) or
+# MemAvailable unreadable: no ceiling, and the line below says so rather than implying
+# one. The skip semantics are the same either way, because a linter killed by a signal
+# never linted the file -- and a batch of small files stays uncapped and unslotted: the
+# measured hazard is the solo call over the one big file, and the count-batching above
+# is what keeps the rest modest.
+mem_fraction=${SHELLCHECK_MEM_FRACTION:-33}
+case "$mem_fraction" in '' | *[!0-9]*)
+  printf 'check-shell: SHELLCHECK_MEM_FRACTION=%s is not a percentage, so the ceiling cannot run.\n' "$mem_fraction" >&2
+  exit 1 ;;
+esac
+scope_args=()
+ceiling_note='no ceiling (no systemd-run --user scope, or SHELLCHECK_MEM_FRACTION=0, or MemAvailable unreadable)'
+if command -v systemd-run >/dev/null 2>&1 && [ "$mem_fraction" != 0 ] && [ -r /proc/meminfo ]; then
+  avail_kb=$(awk '/^MemAvailable:/{print $2}' /proc/meminfo)
+  case "$avail_kb" in
+  '' | *[!0-9]*) ;;
+  *)
+    cap_bytes=$((avail_kb * 1024 * mem_fraction / 100))
+    if [ "$cap_bytes" -gt 0 ]; then
+      scope_args=(-p "MemoryMax=$cap_bytes" -p MemorySwapMax=0)
+      ceiling_note="MemoryMax=$((cap_bytes / 1048576))MiB ($mem_fraction% of MemAvailable $((avail_kb / 1024))MiB at launch), MemorySwapMax=0"
+    fi ;;
+  esac
+fi
+slots=${SHELLCHECK_SLOTS:-2}
+case "$slots" in '' | *[!0-9]* | 0)
+  printf 'check-shell: SHELLCHECK_SLOTS=%s is not a positive count, so the concurrency bound cannot run.\n' "$slots" >&2
+  exit 1 ;;
+esac
+slot_wait=${SHELLCHECK_SLOT_WAIT:-300}
+case "$slot_wait" in '' | *[!0-9]*)
+  printf 'check-shell: SHELLCHECK_SLOT_WAIT=%s is not a count of seconds.\n' "$slot_wait" >&2
+  exit 1 ;;
+esac
+slot_dir=${SHELLCHECK_SLOT_DIR:-${TMPDIR:-/tmp}/check-shell-slots-$(id -u)}
+printf 'check-shell: ceiling: %s; slots: %s (wait %ss)\n' "$ceiling_note" "$slots" "$slot_wait"
+
+# slot_take -- hold one of the $slots lock files, or wait up to $slot_wait seconds for
+# one and then refuse. The fd number lives in the global `slot_fd` (a function-local
+# would vanish at return while the fd stayed open); every failure path closes what it
+# opened, because an fd left open is a slot left held for the rest of the run.
+slot_fd=''
+slot_take() {
+  local i f waited=0
+  mkdir -p -- "$slot_dir" 2>/dev/null || return 1
+  while :; do
+    for ((i = 0; i < slots; i++)); do
+      f="$slot_dir/$i.lock"
+      exec {slot_fd}>"$f" 2>/dev/null || continue
+      if flock -n "$slot_fd"; then return 0; fi
+      exec {slot_fd}>&- 2>/dev/null || true
+      slot_fd=''
+    done
+    [ "$waited" -lt "$slot_wait" ] || return 1
+    sleep 5
+    waited=$((waited + 5))
+  done
+}
+slot_release() {
+  if [ -n "$slot_fd" ]; then
+    exec {slot_fd}>&- 2>/dev/null || true
+  fi
+  slot_fd=''
+}
+
+# run_big -- one solo big-file lint: slotted, capped, and a signal death a skip. The
+# skip is loud because a lint that did not finish is not a lint verdict, in either
+# direction: under the ceiling, 137 is the ceiling doing its job (the cgroup's OOM kill,
+# measured on this box: a 200 MB touch under MemoryMax=50M exits 137, and the box keeps
+# breathing); without it, the box's own OOM killer reached first. Either way the file
+# was NOT linted, and the step says so with the knob that would change the answer.
+big_skipped=0
+run_big() {
+  local f=$1 lrc=0
+  if ! slot_take; then
+    printf 'check-shell: SKIP -- %s was NOT linted: all %s lint slots are held and the %ss wait expired.\n' \
+      "$f" "$slots" "$slot_wait"
+    printf '  Other big-file lints are running on this box; this step will not queue behind them forever.\n'
+    big_skipped=$((big_skipped + 1))
+    return 0
+  fi
+  if [ "${#scope_args[@]}" -gt 0 ]; then
+    systemd-run --user --scope -q "${scope_args[@]}" -- "$SHELLCHECK" "$f" || lrc=$?
+  else
+    "$SHELLCHECK" "$f" || lrc=$?
+  fi
+  slot_release
+  if [ "$lrc" -ge 128 ]; then
+    printf 'check-shell: SKIP -- shellcheck on %s was killed by signal %s (rc=%s); the file was NOT linted.\n' \
+      "$f" "$((lrc - 128))" "$lrc"
+    printf '  Ceiling in force: %s\n' "$ceiling_note"
+    printf '  Free memory or raise SHELLCHECK_MEM_FRACTION to lint it here; SHELLCHECK_REQUIRED=1 makes this the failure it is.\n'
+    big_skipped=$((big_skipped + 1))
+    return 0
+  fi
+  if [ "$lrc" -ne 0 ]; then rc=$lrc; fi
+  return 0
+}
+
 rc=0
 pending=()
 run_pending() {
@@ -180,11 +296,20 @@ run_pending() {
 for f in "${files[@]}"; do
   if [ "$(stat -c %s "$f")" -ge "$big" ]; then
     run_pending
-    "$SHELLCHECK" "$f" || rc=$?
+    run_big "$f"
   else
     pending+=("$f")
     if [ "${#pending[@]}" -ge "$batch" ]; then run_pending; fi
   fi
 done
 run_pending
+if [ "$big_skipped" -gt 0 ]; then
+  if [ -n "$SHELLCHECK_REQUIRED" ]; then
+    printf 'check-shell: %s file(s) were NOT linted (killed or slot-starved) and SHELLCHECK_REQUIRED is set, so this is a failure rather than a skip.\n' \
+      "$big_skipped" >&2
+    exit 1
+  fi
+  printf 'check-shell: %s of %s scripts were linted; %s were NOT (named above). A skip is not a pass.\n' \
+    "$(( ${#files[@]} - big_skipped ))" "${#files[@]}" "$big_skipped"
+fi
 exit "$rc"

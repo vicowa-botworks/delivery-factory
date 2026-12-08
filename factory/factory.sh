@@ -360,6 +360,16 @@ if [ "$DRY_RUN" != "1" ]; then
 	find "$FACTORY_RUN/claim" -maxdepth 1 -name '*.claim' -mmin \
 		"$(((FACTORY_TICK_TIMEOUT + FACTORY_TICK_KILL_AFTER + FACTORY_CLAIM_SLACK + 900) / 60))" \
 		-delete 2>/dev/null || true
+	# The census of leftover PROCESSES, beside the census of leftover files and claims:
+	# every process carrying a claim marker for a claim that is gone, or expired with its
+	# holder dead, is a job no pass will ever finish -- measured 8 Dec, 24 `sleep 86400`
+	# fixture sleepers 4.5+ h old, reparented to systemd --user, from probes whose handler
+	# recorded `sleeper=` and walked away. The per-tick reaper in `factory_tick` is the
+	# precise instrument for a tick this pass watched end; this is the backlog it could not
+	# have run for -- processes of passes that died before their hook, and of the leak this
+	# same change fixes at the source in the probe. A live claim is never a target, and
+	# neither is the pass's own ancestry (both guards live in the function).
+	factory_reap_sweep || true
 fi
 
 # --------------------------------------------------------------------------- handlers
@@ -1925,6 +1935,19 @@ is open or updated. Merging belongs to the supervisor and is denied to you.$scra
 	case "$scratch" in
 	"${TMPDIR:-/tmp}"/plock-*) rm -rf -- "$scratch" ;;
 	esac
+
+	# The reaper, above both exits below: the tick's timeout has returned, so its process
+	# group is gone by contract -- but a job the unit backgrounded itself (`make verify &`)
+	# is reparented, not killed, and measured 7 Dec it ran 4h53m past its tick's death at
+	# 2.0 GB RSS in D state with the swap full, starving every process on the box (#461).
+	# The marker the dispatch exports (`FACTORY_TICK_CLAIM`, on the timeout line above)
+	# survives reparenting because the environment is inherited across setsid and reparent
+	# alike, while group membership is not: everything still carrying it is this tick's
+	# leftover, and it dies here -- TERM, a bounded grace, KILL, each kill journalled --
+	# before the claim file is released, so a reader sees the reap beside the tick it
+	# belongs to. The reaper never touches this pass's own ancestry, and a marker naming a
+	# different claim is not this tick's to reap.
+	factory_reap_leftovers "$claim_file" "$unit" || true
 
 	# The quarantine streak is settled here, after the session has run, because this is the first moment
 	# the question has an answer: did work appear in this tree again? It used to sit three lines below
