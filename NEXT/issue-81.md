@@ -9,9 +9,11 @@
   journal naming the values lost. `install-timer.sh` is the sole writer of the installed unit and the
   pass only reports drift (`UNIT-ENV-STALE`), so the repair lands at the write, not in a second reader.
 - `factory/install-timer.sh` now renders `Environment=FACTORY_TICK_TIMEOUT=` and
-  `Environment=FACTORY_BUDGET=` from its own environment — the `@TICK_TIMEOUT@`/`@BUDGET@`
-  substitutions resolve from the same `factory_tick_timeout`/`factory_budget` the pass reads — so a
-  regeneration carries the ceiling pair instead of destroying it.
+  `Environment=FACTORY_BUDGET=` from its own environment — it sources `common.sh` first, so the
+  `@TICK_TIMEOUT@`/`@BUDGET@` substitutions resolve the same `$FACTORY_TICK_TIMEOUT` and
+  `$FACTORY_BUDGET` the pass reads, through `common.sh`'s environment resolution at
+  `factory/common.sh:220` and `factory/common.sh:238` — so a regeneration carries the ceiling pair
+  instead of destroying it.
 - The write path journals what the overwrite costs: `factory_unit_regen_lines` in
   `factory/common.sh` normalizes both sides into the same space and answers one journal line per
   assignment the overwrite does not carry over unchanged — LOST, CHANGED or UNKNOWN. #228's polarity
@@ -27,6 +29,13 @@
   (the second option) needs a marker convention the file cannot express; drift-only leaves the
   measured loss invisible. The 81 anchored citations the line shifts moved across 52 entry files were
   re-aimed in the same commit (debt 361 unchanged, measured green).
+- The base-sync merge of `origin/main` (`7c6a8fc02`: PR #103 issue-50, PR #110 issue-25) at
+  `8ee34305e` resolves the seven per-entry citation-reaim conflicts per-citation by file ownership:
+  since the merge base main moved only `factory/selftest.sh` (+11) and this branch moved only
+  `factory/common.sh` (+75) and `docs/factory.md` (+34), every hunk's citations name a file exactly
+  one side moved, and the merged tree carries that side's bytes — census-proven byte-identical on
+  both sides. Decision `H-0484`; checkpoint `d25e471a5` taken before the merge, per the issue-50
+  precedent (`H-0480`).
 
 ## What is still owed, all of it, none silent
 
@@ -35,18 +44,17 @@
   an assignment shape the helper does not normalize would pass unjournaled, and widening
   `factory_unit_regen_lines`' name-set is the edit that reopens it (H-0481, "What would change this
   entry").
-- The gate was measured at `87ecb475d` (this branch's merge head after the sync onto origin/main
-  `edea4486f`); this hand-off page itself rode in the working tree for the run — leg 597 reads
-  `NEXT/` live — and was committed afterwards as `4e82f0116`, a docs-only delta. Clean envelope —
-  all ambient `FACTORY_*` unset, the #99 methodology, #104's
-  precedent: suite 1223 passed / 0 failed / 0 unknown, rc=0, fixture root on tmpfs; every `make verify`
-  clause rc=0. The arithmetic: 1216 at this branch's dispatch base `b62f7302c` (the count the
-  issue-57 page measured) + 1 (leg 597, via #107) + 6 (leg 598) = 1223; the diff against
-  origin/main names exactly one suite file, `598`, and `factory/selftest.sh` is untouched.
-  The check-shell clause ran as its derivation minus `factory/selftest.sh` — 53
-  scripts, batches of 8, rc=0 — because the solo lint of that 1.68 MB file is the
-  measured box-thrasher on shellcheck 0.11.0 (the script's own header records the 4.85 GB peak); the
-  file is untouched by this branch.
+- The gate was measured at `8ee34305e` (the base-sync merge head onto origin/main `7c6a8fc02`);
+  clean envelope — all ambient `FACTORY_*` unset, the #99 methodology, #104's precedent: suite
+  1227 passed / 0 failed / 0 unknown, rc=0, fixture root on tmpfs, git 2.53.0; every `make verify`
+  clause rc=0. The arithmetic: 1223 at `87ecb475d` (this branch's previous merge head) + 4 (leg
+  595, the zero-exit-incomplete leg main's sync carried; its trap fix in `factory/selftest.sh` adds
+  no claims) = 1227. The check-shell clause ran as its derivation minus `factory/selftest.sh` — 54
+  scripts, batches of 8, rc=0 — because the solo lint of that 1.69 MB file is the measured
+  box-thrasher on shellcheck 0.11.0 (the script's own header records the 4.85 GB peak); the merge
+  carries main's `selftest.sh` byte-identical, so the file is still untouched by this branch. This
+  page is again a docs-only delta committed after the gate: leg 597 reads `NEXT/` live, and the
+  previous page rode the `87ecb475d` run in the working tree before being committed as `4e82f0116`.
 - The live box: the installed unit still carries the hand-pinned values until its next regeneration.
   After this lands, that regeneration emits the pair and journals any further loss instead of
   silently destroying it; the `ceilings.conf` drop-in (3 Dec) remains the mechanism for ceilings.
