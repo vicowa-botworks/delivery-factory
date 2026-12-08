@@ -79,3 +79,43 @@ The numbers above this note (526 entries, 50 files, 1207/0, 1199/8) were the mea
 a4a1859d6 and stand as written; this note supersedes them for the merged head. What is still owed
 is unchanged and unchanged by the merge: the `005` legs are #99's, the solo `selftest.sh` lint is
 the box's, and the signal-death leg remains out of scope.
+
+## Dated note — 8 Dec: the second base-sync merge (origin/main b62f730) and its gate at 661aa7311
+
+PR #103 came back CONFLICTING/DIRTY again: main had advanced four pull requests since the last
+sync (#102, #104, #105, #106 — 14 commits from base 037f08f). The conflict unit merged
+`origin/main` (`b62f730`) into `issue-50` at merge commit `661aa7311` (parents `b508bdc99` +
+`b62f7302c`): nine hunks across nine per-entry decision logs, every one the same coordinate-digit
+war as the 12-hunk sync above — this branch's +11 `factory/selftest.sh` re-aim against main's
+`factory/factory.sh`/`factory/triage.sh` re-aims. Resolution is per-citation by file ownership:
+each citation takes the digits of the side that owns the merged tree's version of the cited file,
+and both cheap orders were run and refused — `--ours` answers rc 1 from `check-decisions.py` with
+25 unopenable pointers, `--theirs` with 23. Two wrinkles a stranger should know: `origin/main`
+moved mid-tick (PR #106 landed between the unit's first fetch and its merge — the first attempt
+targeted the stale `2c3273978`, was aborted and redone against the re-fetched tip), and main's
+new `H-0477` cites the suite at main's coordinates — the gate's pointer-opening measured the
+anchor at 16047 against the cited 16036, and the merge re-aims it. The zero-loss census over
+every path either parent touched answers rc 0. Decision `factory/DECISIONS/H-0480.md` — the
+allocator first answered `H-0479`, but a sibling ref (`04a8a3657`, unmerged) carried that id by
+the pre-commit re-read, so the entry yielded per the guide. Checkpoint `b508bdc99`, pre-merge.
+
+Gate at 661aa7311, every number measured on this box at this head:
+
+- `check-decisions.py`: 532 entries, 1551 citations, 361 debts, 0 refused — the ratchet matched.
+- Suite, tick env: **1220 passed, 0 failed, 0 unknown**, rc=0 (fixture root on tmpfs, git
+  2.53.0). Reconciles leg-for-leg against the 1210-leg baseline at 9aac4203e: +9 legs from the
+  `596` file (PR #105) and +1 new leg in the `005` extension (PR #106). The eight `005:` failures
+  are gone — main's `48d00cb3d` (H-0477) pins `h5_run`'s harness pair to the fixture, and #99
+  reads CLOSED at 2026-12-08T14:50:11Z. The "still owed" line above that says the `005` legs are
+  #99's is superseded by this note: the family is fixed on main and this merge carries it.
+- check-shell: the full step stays withheld for the measured thrasher — the solo lint of the
+  1.68MB suite peaks at 4.85GB RSS against this box's 4.1GB available, and the cgroup-scope fix
+  (`04a8a3657`) is unmerged. check-shell's exact derivation minus that one file: 52 files, rc=0.
+  The merged suite and the `595` leg are byte-identical to `a4a1859d6`, where the +11 insertion
+  was linted clean via its extracted `cleanup()` fixture.
+- Every other verify step green: `bash -n factory/*.sh`, check-close-verb (23 fixtures),
+  check-decisions self-test (108 must-fail / 82 must-pass), merge-decisions (45 ok),
+  check-commit-verbs, check-denies (24 rules / 42 commands, opencode v2.4.5).
+
+Still owed after this note, none silent: the signal-death leg remains out of scope (unchanged),
+and the solo `selftest.sh` lint remains this box's thrasher until `04a8a3657` merges.
