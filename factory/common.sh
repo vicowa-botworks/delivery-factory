@@ -2222,6 +2222,135 @@ factory_claim_release_active() {
 	return 0
 }
 
+# The reaper for everything a tick left alive. The tick's `timeout` signals its process
+# group, and that is honest about the client and the server `--standalone` makes it own;
+# what it cannot reach is a job the unit backgrounds itself: `make verify &` is reparented
+# to systemd, not killed, and measured 7 Dec one such gate (an issue-47 unit's full check
+# shell, pid 283427) ran 4h53m past its tick's death at 2.0 GB RSS in D state with
+# 1,400,122 major faults and the swap 100% full -- every process on the box starving
+# (#461), the supervisor's own teardown burning the last 51 minutes of its budget waiting
+# on a process tree that no signal would take. The marker survives reparenting because the
+# environment is inherited across setsid and reparent alike, while group membership is not:
+# the dispatch exports `FACTORY_TICK_CLAIM=<claim path>` (factory.sh's timeout line) and
+# every process the tick spawned carries it. So once the tick's timeout has returned,
+# anything still carrying that exact marker is a leftover by contract -- TERM it, wait a
+# bounded grace, KILL what is left, and journal every kill. The pass's own ancestry is
+# never a target, a marker naming a different claim is not this tick's to reap, and an
+# unreadable environ is silence, not a match.
+#
+#		LEFTOVER-REAPED pid=<pid> unit=<unit> comm=<comm> rss=<kB>kB phase=TERM|KILL claim=<path>
+#
+# is printed per kill. `FACTORY_REAP_GRACE` (default 10 s) bounds the wait between the two
+# phases; a leg sets it to 1.
+# usage: factory_reap_leftovers CLAIM_PATH UNIT -> 0 always; the tick's verdict is the tick's
+factory_reap_leftovers() {
+	local claim=${1:-} unit=${2:--} pid envf val comm rss='' survivors='' reaped=0
+	local anc=" $PPID " p rest
+	[ -n "$claim" ] || return 0
+	[ -d /proc ] || return 0
+	# the pass's own ancestry: this shell and every ppid above it, read from the status
+	# file's `PPid:` line rather than the stat's field 4 -- a comm may contain spaces and
+	# would shift the field count.
+	p=$PPID
+	while [ -n "$p" ] && [ "$p" != 0 ] && [ -d "/proc/$p" ]; do
+		anc="$anc$p "
+		rest=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$p/status" 2>/dev/null) || break
+		[ -n "$rest" ] || break
+		p=$rest
+	done
+	for envf in /proc/[0-9]*/environ; do
+		pid=${envf#/proc/}
+		pid=${pid%/environ}
+		case "$anc" in *" $pid "*) continue ;; esac
+		val=$(tr '\0' '\n' <"$envf" 2>/dev/null | sed -n 's/^FACTORY_TICK_CLAIM=//p' | head -1) || continue
+		[ -n "$val" ] || continue
+		[ "$val" = "$claim" ] || continue
+		comm=$(cat "/proc/$pid/comm" 2>/dev/null) || comm=''
+		rss=$(sed -n 's/^VmRSS:[[:space:]]*\([0-9]*\).*/\1/p' "/proc/$pid/status" 2>/dev/null) || rss=''
+		kill -TERM -- "$pid" 2>/dev/null || continue
+		log_event "LEFTOVER-REAPED pid=$pid unit=$unit comm=${comm:-?} rss=${rss:-?}kB phase=TERM claim=$claim -- the tick's timeout returned, so this process backgrounded itself out of the group the signals reach (#461)"
+		survivors="$survivors $pid"
+		reaped=1
+	done
+	[ "$reaped" = 1 ] || return 0
+	sleep "${FACTORY_REAP_GRACE:-10}"
+	for pid in $survivors; do
+		[ -d "/proc/$pid" ] || continue
+		comm=$(cat "/proc/$pid/comm" 2>/dev/null) || comm=''
+		kill -KILL -- "$pid" 2>/dev/null || continue
+		log_event "LEFTOVER-REAPED pid=$pid unit=$unit comm=${comm:-?} phase=KILL claim=$claim -- survived the ${FACTORY_REAP_GRACE:-10}s TERM grace"
+	done
+	return 0
+}
+
+# The pass-start census of leftovers no per-tick reaper will ever see: processes carrying
+# a claim marker for a claim that is GONE from disk, or present with its holder pid dead
+# and its deadline past. Measured 8 Dec: 24 `sleep 86400` children of dead stop-window
+# probes, reparented to systemd --user, 4.5+ h old, each carrying a tick's claim marker
+# for a claim file that had been released -- the probe handler recorded `sleeper=<pid>`
+# and walked away, and every fixture probe the suite's 477 leg spawns leaked one. The
+# per-tick reaper is the precise instrument for a tick this pass watched end; this is the
+# backlog from passes that died before their hook, from ticks of retired harnesses, and
+# from the leak this same change fixes at the source. A live claim is never a target:
+# holder alive, or deadline yet to come, and the process is left alone whatever its
+# marker says. An unreadable claim directory is not free -- the sweep simply matches
+# nothing in it, and a marker whose file cannot be parsed falls to the gone-or-dead test
+# on the path alone.
+#
+#		LEFTOVER-SWEEPED pid=<pid> comm=<comm> claim=<path>
+#
+# is printed per kill, and one summary line when anything went.
+# usage: factory_reap_sweep -> 0 always; the pass's work is the pass's own answer
+factory_reap_sweep() {
+	local envf pid val claim holder deadline now comm survivors='' n=0
+	local anc=" $PPID " p rest run=${FACTORY_RUN%/}
+	[ -d /proc ] || return 0
+	p=$PPID
+	while [ -n "$p" ] && [ "$p" != 0 ] && [ -d "/proc/$p" ]; do
+		anc="$anc$p "
+		rest=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$p/status" 2>/dev/null) || break
+		[ -n "$rest" ] || break
+		p=$rest
+	done
+	now=$(date +%s)
+	for envf in /proc/[0-9]*/environ; do
+		pid=${envf#/proc/}
+		pid=${pid%/environ}
+		case "$anc" in *" $pid "*) continue ;; esac
+		val=$(tr '\0' '\n' <"$envf" 2>/dev/null | sed -n 's/^FACTORY_TICK_CLAIM=//p' | head -1) || continue
+		[ -n "$val" ] || continue
+		# The sweep is scoped to this run's claim directory: a marker from another
+		# harness's run dir is that harness's dead letter to retire, not this pass's
+		# licence to kill. The guard is also what makes the sweep leg hermetic -- it
+		# points FACTORY_RUN at a fixture, so the only markers in reach are its own.
+		case "$val" in
+		"$run"/claim/*) ;;
+		*) continue ;;
+		esac
+		if [ -e "$val" ]; then
+			holder=$(sed -n 's/^pid=//p' "$val" 2>/dev/null | head -1)
+			deadline=$(sed -n 's/^deadline=//p' "$val" 2>/dev/null | head -1)
+			# holder alive: a tick may be running under this claim right now
+			if [ -n "$holder" ] && [ -d "/proc/$holder" ]; then continue; fi
+			# deadline yet to come: the mint bounded the writer's life and the bound has not run
+			if [ -n "$deadline" ] && [ "$now" -lt "$deadline" ]; then continue; fi
+		fi
+		comm=$(cat "/proc/$pid/comm" 2>/dev/null) || comm=''
+		kill -TERM -- "$pid" 2>/dev/null || continue
+		log_event "LEFTOVER-SWEEPED pid=$pid comm=${comm:-?} claim=$val -- the claim this process carries is gone, or expired with a dead holder; no pass will ever finish this tick"
+		survivors="$survivors $pid"
+		n=$((n + 1))
+	done
+	[ "$n" -gt 0 ] || return 0
+	sleep "${FACTORY_REAP_GRACE:-10}"
+	for pid in $survivors; do
+		[ -d "/proc/$pid" ] || continue
+		kill -KILL -- "$pid" 2>/dev/null || continue
+	done
+	log_event "LEFTOVER-SWEEP n=$n -- the claim directory's dead letters, retired at pass start"
+	return 0
+}
+
 # The census of every worktree this repository can see (#348), printed as journal lines.
 #
 # The cleanup at merge time is keyed to `$FACTORY_TREES/<slug of the merged branch>` and to nothing
