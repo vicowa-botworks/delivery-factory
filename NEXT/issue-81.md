@@ -36,9 +36,14 @@
   `factory_unit_regen_lines`' name-set is the edit that reopens it (H-0481, "What would change this
   entry").
 - The gate was measured at `87ecb475d` (this branch's merge head after the sync onto origin/main
-  `edea4486f`), clean envelope — all ambient `FACTORY_*` unset, the #99 methodology, #104's
+  `edea4486f`); this hand-off page itself rode in the working tree for the run — leg 597 reads
+  `NEXT/` live — and was committed afterwards as `4e82f0116`, a docs-only delta. Clean envelope —
+  all ambient `FACTORY_*` unset, the #99 methodology, #104's
   precedent: suite 1223 passed / 0 failed / 0 unknown, rc=0, fixture root on tmpfs; every `make verify`
-  clause rc=0. The check-shell clause ran as its derivation minus `factory/selftest.sh` — 53
+  clause rc=0. The arithmetic: 1216 at this branch's dispatch base `b62f7302c` (the count the
+  issue-57 page measured) + 1 (leg 597, via #107) + 6 (leg 598) = 1223; the diff against
+  origin/main names exactly one suite file, `598`, and `factory/selftest.sh` is untouched.
+  The check-shell clause ran as its derivation minus `factory/selftest.sh` — 53
   scripts, batches of 8, rc=0 — because the solo lint of that 1.68 MB file is the
   measured box-thrasher on shellcheck 0.11.0 (the script's own header records the 4.85 GB peak); the
   file is untouched by this branch.
