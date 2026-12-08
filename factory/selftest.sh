@@ -188,6 +188,17 @@ cleanup() {
 	fi
 	chmod -R u+rwX "$work" 2>/dev/null || true
 	rm -rf -- "$work"
+	# #50: the notice above is visibility; this is the status. A death whose status happens to be 0 --
+	# a sourced leg file ending in `exit 0`, measured twice on 30 Nov -- passed through untouched, and
+	# `make verify` read the incomplete run green. Bash honours an `exit` inside the trap and does not
+	# re-enter it; a death that already propagated keeps its observed status, so only the zero case
+	# changes. The fixture legs in 595-zero-exit-incomplete.sh pin both halves.
+	if [ "$reached_verdict" != 1 ]; then
+		if [ "$rc" -eq 0 ]; then
+			exit 1
+		fi
+		exit "$rc"
+	fi
 }
 trap cleanup EXIT INT TERM
 
