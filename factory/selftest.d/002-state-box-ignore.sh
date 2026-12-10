@@ -8,6 +8,12 @@
 # read the checkout clean while the box is being written, exactly as it does in the product checkout the
 # box moved out of (`vicowa-botworks/parental-lockout`, lines 65 to 68 of its own `.gitignore`, #216).
 #
+# #112 moved the DEFAULT box off this tree: the four knobs now resolve under the per-target state home
+# `$FACTORY_STATE_DIR/<repo>/`, keyed by the resolved target, so the default box is no longer beside the
+# code. The four rules below are what protects the LEGACY and explicitly-set beside-the-code box -- the
+# upgrade path (#112's third criterion) and an operator's own `FACTORY_LOG=...`. Leg 2 reads where the
+# defaults actually land; legs 3 and 4 keep the beside-the-code case honest.
+#
 # The defect (#2, live on the machine that runs the timer from 26 Nov 20:55Z): the harness `.gitignore`
 # was written before the box arrived and still asserted the opposite, so every activation journalled
 #   SUPERVISOR-AT 3fafef6 dirty=1378 main=3fafef6 behind=0
@@ -130,13 +136,14 @@ sbox_rules_shipped() {
 	fi
 }
 
-# Leg 2. The two ends meet: the paths `common.sh` resolves for a reader standing in the TARGET are paths
-# the rules cover. Sourced the way `split_state_box_beside_the_code` sources it, with every knob unset, so
-# what is read is the shipped default and not this suite's environment. Both plants are real checkouts
-# because the split discriminates on git-ness, and because a `$work` under a stray repository would
-# otherwise answer with somebody else's tree.
-sbox_box_under_the_rules() {
-	local code=$sbox_work/code tgt=$sbox_work/target out p rel missing=''
+# Leg 2. Where the box ACTUALLY lands (#112): the paths `common.sh` resolves for a reader standing in the
+# TARGET are now the per-target state home under `$FACTORY_STATE_DIR`, keyed by the resolved target -- NOT
+# the four beside-the-code paths the rules cover. Sourced the way `split_state_box_beside_the_code` sources
+# it, with every knob unset, so what is read is the shipped default and not this suite's environment. Both
+# plants are real checkouts because the split discriminates on git-ness, and because a `$work` under a
+# stray repository would otherwise answer with somebody else's tree.
+sbox_box_in_the_state_home() {
+	local code=$sbox_work/code tgt=$sbox_work/target out p sd=${FACTORY_STATE_DIR:-}
 	mkdir -p "$code/factory" "$tgt" || return 1
 	git init -q -b main "$code" || return 1
 	git -C "$code" config user.email state-box@example.invalid
@@ -144,6 +151,10 @@ sbox_box_under_the_rules() {
 	cp "$HERE/escalation-label.sh" "$code/factory/" || return 1
 	git init -q -b main "$tgt" || return 1
 	git -C "$tgt" config user.email state-box@example.invalid
+	if [ -z "$sd" ]; then
+		sbox_say 'FACTORY_STATE_DIR is unset; the per-target box cannot be judged (#112)'
+		return 1
+	fi
 	if ! out=$(cd -- "$tgt" && env -u FACTORY_DIR -u FACTORY_ROOT -u FACTORY_HARNESS \
 		-u FACTORY_TREES -u FACTORY_LOG -u FACTORY_LEDGER -u FACTORY_RUN -u FACTORY_HALT \
 		-u FACTORY_AT_RISK \
@@ -154,24 +165,19 @@ sbox_box_under_the_rules() {
 		return 1
 	fi
 	while IFS= read -r p; do
-		rel=${p#"$code"/}
-		if [ "$rel" = "$p" ]; then
-			sbox_say "a default resolved outside the code tree, so this leg cannot judge it: $p"
+		case "$p" in
+		"$sd"/*) : ;;
+		*) sbox_say "a default resolved outside the per-target state home, so #112's move did not land: $p"
+			return 1 ;;
+		esac
+		# The box is keyed by the target but lives OUTSIDE every tree: none of the four may resolve
+		# back inside the code tree, or the hygiene gate this leg exists for is the wrong gate again.
+		if [ "${p#"$code"/}" != "$p" ]; then
+			sbox_say 'a default resolved back inside the code tree; the box is keyed by the target'
+			sbox_say "but lives in the per-target state home, off every tree: $p"
 			return 1
 		fi
-		# The defaults answer the directory itself (`$code/factory/log`), not a path inside it, so the
-		# bare prefix is the case the shipped rules actually have to cover.
-		case "$rel" in
-		factory/log | factory/log/* | factory/ledger | factory/ledger/* | factory/run | \
-			factory/run/* | factory/HALT) : ;;
-		*) missing="$missing$rel " ;;
-		esac
 	done <<<"$out"
-	if [ -n "$missing" ]; then
-		sbox_say "the box moved where the four rules do not reach: $missing"
-		sbox_say 'the rules and the defaults are one contract; move them together (#2).'
-		return 1
-	fi
 }
 
 # Leg 3. The failure, in a fixture, asked of the gate that produced it: the box appears in a checkout
@@ -327,6 +333,6 @@ sbox_stripped_rules_make_dirt() {
 }
 
 claim_leg 'the four ignore rules ship in the harness' sbox_rules_shipped
-claim_leg 'the box the defaults resolve is under them' sbox_box_under_the_rules
+claim_leg 'the box the defaults resolve is in the state home' sbox_box_in_the_state_home
 claim_leg 'the state box the harness holds is not dirt' sbox_state_box_is_not_dirt
 claim_leg 'control: stripped rules make the box dirt' sbox_stripped_rules_make_dirt

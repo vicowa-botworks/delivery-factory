@@ -3520,6 +3520,34 @@ own work, and the rendered `TimeoutStartSec=` carries the hook's fetch-and-merge
 the start job, under the start deadline. A start job that FAILS skips the post-exec — systemd runs ExecStartPost only on
 a successful start — so a crash-looping pass never repairs itself, and the hand pull stays the floor for that case.
 `run/lock` still fences supervisors and not an editor left open in the checkout, which is the limit `H-0458` states.
+
+## The state box belongs to the target, not the checkout (#112; `H-0491`)
+
+The journal, the ledger, the run directory, the worktree claims and the HALT file are one box, and
+beside the code one harness checkout supervises one target's state: arming a second target from the
+same checkout shares one ledger, one lock and one halt — issue `#7` in two repositories writes the
+same ledger file, and a halt raised for either stops both. The box now lives outside every tree, at
+`$FACTORY_STATE_DIR/<repo>/` — `~/.local/state/factory/<repo>/` by default, honouring
+`XDG_STATE_HOME` — keyed by the same repository identity (`factory_repo_key`) the worktree-origin
+check and the target cache answer "same repository?" with, under the same slug expression the cache
+and the project brief use. Two checkouts of one repository share one box; two repositories never
+share one, so a halt raised for one target stops only that target.
+
+The four knobs — `FACTORY_LOG`, `FACTORY_LEDGER`, `FACTORY_RUN`, `FACTORY_HALT` — stay the knobs: a
+knob set in the environment keeps exactly the answer it was set to, and the installed unit exports
+none of them, so a pass needs no operator action. What changed is the default of the knobs nobody
+set, and the default resolves component by component: the per-target component wins when it exists;
+else the legacy component beside the code wins when the repository the code's own checkout names is
+the repository the target resolves to; else the per-target path wins and the component appears on
+first write. An install upgrading from beside-the-code therefore loses nothing — the journal keeps
+flowing where it was written, the lock keeps fencing, and a standing HALT keeps halting — until
+whoever owns them moves them on purpose; a box this target does not own is never adopted, and a box
+that names no repository (the fixture shape) keeps the legacy default exactly. No migration runs at
+source time, and that is the design: an auto-move is the one repair that can lose a journal
+mid-flight, out from under whatever is reading the old paths. `factory/selftest.d/600-per-target-state.sh`
+pins both ends — two targets armed from one harness checkout resolve disjoint boxes and a halt
+raised for one stops only that one, while an owned legacy box keeps its paths and a foreign one is
+left alone — belt control included.
 ## The instance dashboard: one read-only view of every instance and every queue (#115)
 
 `factory/dashboard.sh` answers, in one table or in `--json`, the question an operator

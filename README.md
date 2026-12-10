@@ -96,25 +96,23 @@ prints every option.
 Everything hangs off one distinction, the two trees:
 
 - **the harness tree** — `$FACTORY_HARNESS`, a checkout of *this* repository.
-  It holds the code that runs, the agent configuration (`.opencode/`) the
-  coding harness resolves from its working directory, and the supervisor's
-  state box — journal, issue ledger, run lock, worktree claims, `HALT` marker
-  — because each defaults to a path beside the code that writes it. Override
-  any of them (`FACTORY_LOG`, `FACTORY_LEDGER`, `FACTORY_RUN`, `FACTORY_HALT`)
-  to move one.
+  It holds the code that runs and the agent configuration (`.opencode/`) the
+  coding harness resolves from its working directory. Override any state knob
+  (`FACTORY_LOG`, `FACTORY_LEDGER`, `FACTORY_RUN`, `FACTORY_HALT`) to move one.
 - **the target tree** — `$FACTORY_ROOT`, a checkout of the repository being
   delivered against. Per-unit working trees live beside it
   (`$FACTORY_TREES`, default `../wt` of the target's primary checkout).
 
-One consequence follows from where the state box sits: one harness checkout
-supervises one target's state. Arming a second target from the same checkout
-shares one ledger, one lock and one halt between two repositories — issue
-`#7` in one and `#7` in the other write the same ledger file, and a halt
-raised for either stops both. Per-target state is the next phase (below); the
-one piece of it that exists today is the project brief (#114) — kept outside
-every tree at `$FACTORY_STATE_DIR/<repo>/brief.md`, read per target at
-dispatch time. Until the phase lands: one checkout per target, or point the
-four knobs at per-target paths.
+The supervisor's state box — journal, issue ledger, run lock, worktree claims,
+`HALT` marker — lives outside both trees, in the per-target state home
+`$FACTORY_STATE_DIR/<repo>/` (default `~/.local/state/factory/<repo>/`), keyed
+by the target's repository. Two checkouts of one repository share one box; two
+repositories never share one, so a halt raised for one target stops only that
+target. The project's own context brief (#114) lives in the same home, read
+per target at dispatch time. A box that already sits beside the code — an
+install upgrading from before this change — keeps its paths until the
+per-target home has its own components, and a knob set in the environment
+always keeps exactly the answer it was set to.
 
 The harness repository is **not** a target by default. Pointing the factory
 at its own source is a decision an operator makes explicitly
@@ -220,14 +218,16 @@ true.
 
 ### Where this is going
 
-The extraction (phase 1), the harness/target split (phase 2), the
-per-project context brief (#114) and the repository watchlist (#113) are done.
-The rest of the next phase — still the plan, not implemented: per-target
-clones and state under `~/.local/state/factory/<repo>/` (#112). The brief's
-home is already that directory — `$FACTORY_STATE_DIR/<repo>/brief.md`, keyed
-by the repository's identity and read at dispatch time into every tick of that
-target; missing or empty, it changes nothing observable. The watchlist is
-per-checkout until that phase lands (`factory/watchlist`, gitignored): one
-checkout supervises one target, and "watched" means an entry in that
-checkout's store — or, with no store at all, a timer armed against it, which
-is what the quick start above does.
+The extraction (phase 1), the harness/target split (phase 2), the per-target
+state box (#112), the repository watchlist (#113) and the per-project context
+brief (#114) are done. The state box — journal, ledger, run lock, worktree
+claims and the HALT marker — lives under `~/.local/state/factory/<repo>/`,
+keyed by the target, outside every tree. The brief's home is already that
+directory — `$FACTORY_STATE_DIR/<repo>/brief.md`, keyed by the repository's
+identity and read at dispatch time into every tick of that target; missing or
+empty, it changes nothing observable. The watchlist is a per-checkout store
+(`factory/watchlist`, gitignored), one repository per line — forge, canonical
+url, reviewer team, budget, enabled — managed by the `factory watch` /
+`unwatch` verbs: one checkout supervises one target, and "watched" means an
+entry in that checkout's store — or, with no store at all, a timer armed
+against it, which is what the quick start above does.
