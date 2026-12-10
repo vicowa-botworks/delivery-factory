@@ -44,12 +44,14 @@ DASH_SELF=${FACTORY_DASHBOARD_SELF_CHECKOUT:-$(cd -- "$DASH_DIR/.." && pwd)}
 DASH_REGISTRY=${FACTORY_DASHBOARD_REGISTRY:-$DASH_DIR/dashboard-registry.conf}
 DASH_UNITS_DIR=${FACTORY_DASHBOARD_UNITS_DIR:-${XDG_CONFIG_HOME:-${HOME:-/var/tmp}/.config}/systemd/user}
 DASH_FETCH_TIMEOUT=${FACTORY_DASHBOARD_FETCH_TIMEOUT:-20}
+DASH_GIT_HOST=${FACTORY_DASHBOARD_GIT_HOST:-github.com}
 DASH_API=${FACTORY_DASHBOARD_API:-https://api.github.com}
 DASH_TRUNK=${FACTORY_DASHBOARD_TRUNK:-main}
 
 # Flags, parsed by dashboard_main. The defaults are the read path's own: measure now, no writes.
 DASH_JSON=0
 DASH_NO_FETCH=0
+DASH_PUBLISH=0
 
 # --------------------------------------------------------------------------- small helpers
 
@@ -120,7 +122,9 @@ dashboard_budget_verdict() { # <remaining> <needed> -> "poll" | "refuse"
 # One entry per line: <name> <kind> <locator>. Whole-line # comments and blank lines are ignored;
 # anything else is refused with its line number -- a registry line the dashboard cannot read is a
 # line the operator believes, so it must not pass silently. Kinds: `local` (locator = a harness
-# checkout path on this box, or @self@ for the checkout the script runs from).
+# checkout path on this box, or @self@ for the checkout the script runs from) and `remote`
+# (locator = <owner/name>[@<ref>], the repo and ref under refs/heads/ holding the published
+# snapshot; the ref defaults to h-status-<name>).
 dashboard_registry_read() { # path -> "<name>\t<kind>\t<locator>" per entry; rc 1 on any refusal
 	local path=$1 line n=0 name kind locator rest
 	[ -f "$path" ] || {
@@ -146,8 +150,19 @@ dashboard_registry_read() { # path -> "<name>\t<kind>\t<locator>" per entry; rc 
 		fi
 		case $kind in
 		local) ;;
+		remote)
+			# The locator is <repo>[@<ref>]: the repo the snapshot lives on -- owner/name on
+			# the configured host, a git URL, or a path -- and, optionally, the ref under
+			# refs/heads/ holding it. The ref defaults to h-status-<name>, the namespace this
+			# tool publishes under.
+			if ! dashboard_parse_locator "$locator" "$name"; then
+				printf 'dashboard: %s:%d: remote locator %s names no repo this dashboard can fetch (want owner/name, a git URL, or a path), optionally @ref\n' \
+					"$path" "$n" "$locator" >&2
+				return 1
+			fi
+			;;
 		*)
-			printf 'dashboard: %s:%d: unknown kind %s (want local)\n' "$path" "$n" "$kind" >&2
+			printf 'dashboard: %s:%d: unknown kind %s (want local or remote)\n' "$path" "$n" "$kind" >&2
 			return 1
 			;;
 		esac
@@ -198,7 +213,7 @@ dashboard_local_snapshot() { # <name> <checkout-path> -> one JSON object on stdo
 	# state is asked of the manager; a box without systemctl answers unknown, and a checkout
 	# with no unit answers none-armed. The service is named only on a match -- a loop variable
 	# that survives the loop unmatched lets every checkout read some other instance's unit,
-	# which is how the publish-path fixture saw the live box's FACTORY_ROOT as its own project.
+	# which is how the fixture saw the live box's FACTORY_ROOT.
 	for f in "$DASH_UNITS_DIR"/*.timer; do
 		[ -e "$f" ] || continue
 		candidate=${f%.timer}.service
@@ -558,6 +573,312 @@ PY
 	fi
 }
 
+# --------------------------------------------------------------------------- the remote probe
+#
+# A remote instance is read through the ref it publishes: a throwaway repo is initialised in the
+# scratch, the status ref is fetched into FETCH_HEAD (an explicit refspec creates no remote-tracking
+# ref anywhere, so the harness checkout's branch inventory never sees it), and the snapshot at the
+# tip is rendered as-of its publish. The row carries the age of the snapshot and says where it came
+# from; a published row is never presented as live, and an unreachable ref is an error row, not an
+# empty one.
+
+# The locator's repo half, resolved to a fetchable git URL: `owner/name` becomes
+# https://$DASH_GIT_HOST/owner/name.git; a URL or path (file://, http(s)://, ssh://, git@host:path,
+# /absolute, ./relative) is used as it stands. Anything else is nothing.
+dashboard_remote_url() { # target -> fetch URL on stdout, rc 1 when the shape is unknown
+	local t=$1
+	if [[ $t =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+		printf 'https://%s/%s.git\n' "$DASH_GIT_HOST" "$t"
+		return 0
+	fi
+	case $t in
+	file://* | http://* | https://* | git://* | ssh://*)
+		printf '%s\n' "$t"
+		return 0
+		;;
+	esac
+	case $t in
+	/* | ./* | ../* | '~'*)
+		printf '%s\n' "$t"
+		return 0
+		;;
+	esac
+	case $t in
+	*@*:*) # scp-like: git@host:owner/name.git
+		printf '%s\n' "$t"
+		return 0
+		;;
+	esac
+	return 1
+}
+
+# Split <target>[@<ref>] into globals DASH_LOC_TARGET / DASH_LOC_REF. The ref is the part after
+# the LAST @ only when git accepts it as a ref name -- an scp-like URL's own @ (git@host:path) is
+# not a ref separator, and "git@host:o/r.git" must stay whole. The ref defaults to h-status-<name>.
+dashboard_parse_locator() { # <locator> <instance-name> -> rc 0 when target + ref are usable
+	local loc=$1 name=$2 cand_target cand_ref
+	DASH_LOC_REF="h-status-$name"
+	DASH_LOC_TARGET=$loc
+	case $loc in
+	*@*)
+		cand_target=${loc%@*}
+		cand_ref=${loc##*@}
+		if [ -n "$cand_target" ] && [ -n "$cand_ref" ] &&
+			git check-ref-format "refs/heads/$cand_ref" 2>/dev/null; then
+			DASH_LOC_TARGET=$cand_target
+			DASH_LOC_REF=$cand_ref
+		fi
+		;;
+	esac
+	dashboard_remote_url "$DASH_LOC_TARGET" >/dev/null || return 1
+	return 0
+}
+
+dashboard_remote_snapshot() { # <name> <locator> -> one JSON object on stdout
+	local name=$1 locator=$2
+	if ! dashboard_parse_locator "$locator" "$name"; then
+		printf '{"instance":"%s","kind":"remote","repo":"%s","source":"published","error":"locator %s names no repo this dashboard can fetch (want owner/name, a git URL, or a path)"}\n' \
+			"$name" "$locator" "$locator"
+		return 0
+	fi
+	local loc_repo=$DASH_LOC_TARGET loc_ref=$DASH_LOC_REF fetch_url
+	fetch_url=$(dashboard_remote_url "$loc_repo")
+
+	local work rdir snap='' err='' row=''
+	work=$(mktemp -d)
+	rdir="$work/repo"
+	mkdir -p "$rdir"
+	git -C "$rdir" init --quiet
+	git -C "$rdir" remote add origin "$fetch_url"
+	if ! timeout "$DASH_FETCH_TIMEOUT" git -C "$rdir" fetch --quiet origin \
+		"refs/heads/$loc_ref" >/dev/null 2>&1; then
+		err="status ref refs/heads/$loc_ref not reachable on $loc_repo (never published, or the fetch was refused)"
+	elif ! snap=$(git -C "$rdir" show FETCH_HEAD:factory-status.json 2>/dev/null) || [ -z "$snap" ]; then
+		err="status ref refs/heads/$loc_ref is reachable but its tip carries no factory-status.json"
+	fi
+
+	row=$(DASH_RS_NAME="$name" DASH_RS_REPO="$loc_repo" DASH_RS_REF="$loc_ref" \
+		DASH_RS_SNAP="$snap" DASH_RS_ERR="$err" DASH_RS_NOW=$(date -u +%s) \
+		python3 - <<'PY' || true
+import calendar
+import json
+import os
+import time
+
+E = os.environ
+name, repo, ref = E['DASH_RS_NAME'], E['DASH_RS_REPO'], E['DASH_RS_REF']
+err, snap_text = E.get('DASH_RS_ERR', ''), E.get('DASH_RS_SNAP', '')
+
+if err or not snap_text:
+    print(json.dumps({'instance': name, 'kind': 'remote', 'repo': repo,
+                      'source': 'published', 'error': err or 'unparsable snapshot'},
+                     sort_keys=True))
+    raise SystemExit(0)
+
+try:
+    snap = json.loads(snap_text)
+except ValueError:
+    print(json.dumps({'instance': name, 'kind': 'remote', 'repo': repo,
+                      'source': 'published', 'error': 'snapshot at the tip is not JSON'},
+                     sort_keys=True))
+    raise SystemExit(0)
+
+inst = (snap.get('instances') or [{}])[0]
+generated = snap.get('generated_at') or ''
+age = None
+try:
+    age = max(0, int(E['DASH_RS_NOW']) -
+              calendar.timegm(time.strptime(generated, '%Y-%m-%dT%H:%M:%SZ')))
+except ValueError:
+    age = None
+
+row = {
+    'instance': name,
+    'kind': 'remote',
+    'repo': inst.get('repo') or repo,
+    'source': 'published',
+    'ref': 'refs/heads/' + ref,
+    'published_at': generated or None,
+    'published_age_s': age,
+    'host': inst.get('host'),
+    'publisher': snap.get('publisher'),
+    'halt': inst.get('halt'),
+    'pass_running': inst.get('pass_running'),
+    'lock_holder': inst.get('lock_holder'),
+    'timer': inst.get('timer'),
+    'head': inst.get('head'),
+    'origin_main': inst.get('origin_main'),
+    'behind_origin_main': inst.get('behind_origin_main'),
+    'origin_state': 'published',
+    'last_tick': inst.get('last_tick'),
+    'mem_available_kb': inst.get('mem_available_kb'),
+    'swap_free_kb': inst.get('swap_free_kb'),
+    'swap_total_kb': inst.get('swap_total_kb'),
+    'published_projects': snap.get('projects') or [],
+}
+print(json.dumps(row, sort_keys=True))
+PY
+	)
+
+	if [ -z "$row" ]; then
+		printf '{"instance":"%s","kind":"remote","repo":"%s","source":"published","error":"the row could not be built"}\n' \
+			"$name" "$loc_repo"
+	else
+		printf '%s\n' "$row"
+	fi
+	rm -rf -- "$work"
+}
+
+# --------------------------------------------------------------------------- the publish path
+#
+# The one write the dashboard reaches: a JSON snapshot of THIS box's view -- the local instance row
+# and the project rows polled at publish time -- committed to refs/heads/h-status-<instance-name>
+# and pushed. The ref is append-only: every publish chains a commit on the ref's current tip, and
+# the push is never a force, so a race between two publishers loses honestly and the next cadence
+# wins. The first publish creates the ref with an orphan commit; there is no trunk history on it,
+# because the ref carries snapshots and nothing else.
+#
+# The push is git-first: `git push` works wherever credentials exist and on a fixture's local bare
+# origin. On a box with no credential -- measured on this one, where raw push fails and the broker
+# is the only door -- the fallback is `abox push`, whose allowlist covers refs/heads/h-*. Neither
+# door available, or both refused: an error naming both, rc non-zero, and nothing half-published.
+
+dashboard_publish() {
+	local name='' rname rkind rlocator entries checkout_real url repo ref work rdir
+	checkout_real=$(cd -- "$DASH_SELF" && pwd -P)
+
+	# The instance name: the registry entry whose locator resolves to this checkout, else the
+	# checkout's own basename -- a box publishing a checkout the registry does not name still
+	# gets a ref, and the name it gets is the one a reader would guess.
+	if entries=$(dashboard_registry_read "$DASH_REGISTRY" 2>/dev/null); then
+		while IFS=$'\t' read -r rname rkind rlocator; do
+			[ "$rkind" = 'local' ] || continue
+			[ "$rlocator" = '@self@' ] && rlocator=$DASH_SELF
+			if [ "$(cd -- "$rlocator" 2>/dev/null && pwd -P)" = "$checkout_real" ]; then
+				name=$rname
+				break
+			fi
+		done <<<"$entries"
+	fi
+	[ -n "$name" ] || name=$(basename -- "$checkout_real")
+
+	url=$(git -C "$DASH_SELF" remote get-url origin 2>/dev/null) || url=''
+	if [ -z "$url" ]; then
+		printf 'dashboard: publish: %s has no origin url to publish to\n' "$DASH_SELF" >&2
+		return 1
+	fi
+	ref="h-status-$name"
+	if ! git check-ref-format "refs/heads/$ref" 2>/dev/null; then
+		printf 'dashboard: publish: %s is not a ref name git accepts\n' "$ref" >&2
+		return 1
+	fi
+
+	# Measure this box's view: the local row, then the project rows for the repo it watches.
+	work=$(mktemp -d)
+	local row projects_json='' gen_at
+	row=$(dashboard_local_snapshot "$name" "$DASH_SELF") || {
+		rm -rf -- "$work"
+		return 1
+	}
+	gen_at=$(date -u +%FT%TZ)
+	local poll_repo
+	poll_repo=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("repo") or "")' "$row" 2>/dev/null || true)
+	if [ -n "$poll_repo" ]; then
+		projects_json=$(dashboard_project_snapshot "$poll_repo" "$work") || projects_json=''
+	fi
+
+	snap_file="$work/factory-status.json"
+	DASH_PUB_HOST=$(hostname 2>/dev/null || true) DASH_PUB_CHECKOUT="$checkout_real" \
+		DASH_PUB_NAME="$name" DASH_PUB_GEN="$gen_at" DASH_PUB_ROW="$row" \
+		DASH_PUB_PROJECTS="$projects_json" python3 - <<'PY' >"$snap_file" || true
+import json
+import os
+
+E = os.environ
+row = json.loads(E['DASH_PUB_ROW'])
+try:
+    projects = json.loads(E['DASH_PUB_PROJECTS']) if E['DASH_PUB_PROJECTS'] else []
+except ValueError:
+    projects = []
+if isinstance(projects, dict):
+    projects = [projects]
+snap = {
+    'generated_at': E['DASH_PUB_GEN'],
+    'publisher': {'host': E.get('DASH_PUB_HOST') or None,
+                  'checkout': E['DASH_PUB_CHECKOUT'],
+                  'instance': E['DASH_PUB_NAME']},
+    'instances': [row],
+    'projects': projects,
+}
+print(json.dumps(snap, sort_keys=True))
+PY
+	if [ ! -s "$snap_file" ]; then
+		printf 'dashboard: publish: the snapshot could not be built\n' >&2
+		rm -rf -- "$work"
+		return 1
+	fi
+
+	# The scratch repo: chain on the ref's current tip when it exists, orphan when it does not.
+	rdir="$work/repo"
+	mkdir -p "$rdir"
+	git -C "$rdir" init --quiet
+	git -C "$rdir" remote add origin "$url"
+	if timeout "$DASH_FETCH_TIMEOUT" git -C "$rdir" fetch --quiet origin \
+		"refs/heads/$ref" >/dev/null 2>&1; then
+		git -C "$rdir" switch --quiet -c "$ref" FETCH_HEAD || {
+			printf 'dashboard: publish: could not branch from the ref tip\n' >&2
+			rm -rf -- "$work"
+			return 1
+		}
+	else
+		git -C "$rdir" switch --quiet --orphan "$ref" ||
+			git -C "$rdir" checkout --quiet --orphan "$ref" || {
+				printf 'dashboard: publish: could not create the status branch\n' >&2
+				rm -rf -- "$work"
+				return 1
+			}
+	fi
+
+	# The commit carries the checkout's identity when it has one; the scratch repo inherits the
+	# box's global config otherwise.
+	local gname gemail
+	gname=$(git -C "$DASH_SELF" config user.name 2>/dev/null) || gname=''
+	gemail=$(git -C "$DASH_SELF" config user.email 2>/dev/null) || gemail=''
+	[ -n "$gname" ] && git -C "$rdir" config user.name "$gname"
+	[ -n "$gemail" ] && git -C "$rdir" config user.email "$gemail"
+
+	cp -- "$snap_file" "$rdir/factory-status.json"
+	git -C "$rdir" add factory-status.json
+	if ! git -C "$rdir" commit --quiet -m "status: $name @ $gen_at"; then
+		printf 'dashboard: publish: the snapshot commit failed (no git identity?)\n' >&2
+		rm -rf -- "$work"
+		return 1
+	fi
+
+	# Push: git first, broker second. Never a force -- a ref that moved under us is a refusal to
+	# report, not a rewrite to win. The broker door needs the origin to shape as owner/name, so
+	# that question is asked only on the path that needs the answer.
+	local pushed='' repo=''
+	if git -C "$rdir" push --quiet origin "$ref" 2>/dev/null; then
+		pushed=git
+	elif command -v abox >/dev/null 2>&1; then
+		repo=$(dashboard_repo_from_url "$url")
+		if dashboard_valid_repo "$repo" &&
+			abox push --repo "$repo" --ref "heads/$ref" --cwd "$rdir" >/dev/null 2>&1; then
+			pushed=abox
+		fi
+	fi
+	if [ -z "$pushed" ]; then
+		printf 'dashboard: publish: git push failed, and the broker door needs an owner/name origin and an abox that took the ref; nothing was published\n' >&2
+		rm -rf -- "$work"
+		return 1
+	fi
+	printf 'dashboard: published %s to refs/heads/%s on %s via %s (%s)\n' \
+		"$name" "$ref" "$url" "$pushed" "$(git -C "$rdir" rev-parse --short HEAD)"
+	rm -rf -- "$work"
+	return 0
+}
+
 # --------------------------------------------------------------------------- rendering
 
 dashboard_render() { # <instances-ndjson> <projects-ndjson> <mode: table|json> -> stdout
@@ -589,6 +910,11 @@ def human_kb(v):
         if kb < 1024 or unit == 'T':
             return ('%d%s' % (kb, unit)) if unit == 'K' else ('%.1f%s' % (kb, unit))
         kb /= 1024
+
+
+def fmt(v):
+    # A measured nothing is a dash, never the word None printed into a cell.
+    return '?' if v is None else str(v)
 
 
 def age_s(a):
@@ -646,7 +972,12 @@ for i in instances:
     if repo and repo in by_repo:
         p = by_repo[repo]
         q = p.get('open_issues')
-        queue = q if isinstance(q, int) and q >= 0 else p.get('source', '?')
+        if isinstance(q, int) and q >= 0:
+            queue = q
+        elif p.get('error'):
+            queue = 'error'
+        else:
+            queue = p.get('source', '?')
     health = 'mem %s swap %s' % (human_kb(i.get('mem_available_kb')),
                                  human_kb(i.get('swap_free_kb')))
     extra = []
@@ -671,8 +1002,8 @@ else:
         if p.get('error'):
             src += ' (%s)' % p['error']
         out.append('  %-38s %-12s %6s %4s  %-20s rem=%s' % (
-            p.get('repo', '?')[:38], src[:12], p.get('open_issues'), p.get('open_prs'),
-            p.get('last_activity') or '?', p.get('rate_remaining')))
+            p.get('repo', '?')[:38], src[:12], fmt(p.get('open_issues')), fmt(p.get('open_prs')),
+            p.get('last_activity') or '?', fmt(p.get('rate_remaining'))))
 out.append('')
 
 prs = [(p.get('repo', '?'), r) for p in projects for r in p.get('pull_requests') or []]
@@ -703,9 +1034,11 @@ usage: factory/dashboard.sh [flags]
   --registry PATH   the instance registry (default: factory/dashboard-registry.conf
                     beside this script, or FACTORY_DASHBOARD_REGISTRY)
   --no-fetch        do not fetch origins; HEAD-vs-origin reads the last-known refs, labelled
+  --publish         the one write: snapshot THIS checkout's view to refs/heads/h-status-<name>
+                    and push it (git first, the broker's push as the fallback)
   -h, --help        this text
 
-Read-only. See the header of this file for the rate budget.
+Read-only apart from --publish. See the header of this file for the rate budget.
 EOF
 }
 
@@ -719,6 +1052,7 @@ dashboard_main() {
 		case $1 in
 		--json) DASH_JSON=1 ;;
 		--no-fetch) DASH_NO_FETCH=1 ;;
+		--publish) DASH_PUBLISH=1 ;;
 		--registry)
 			shift
 			[ $# -gt 0 ] || {
@@ -740,6 +1074,11 @@ dashboard_main() {
 		shift
 	done
 
+	if [ "$DASH_PUBLISH" = 1 ]; then
+		dashboard_publish
+		return $?
+	fi
+
 	local instances_file="$tmp/instances.ndjson" projects_file="$tmp/projects.ndjson"
 	: >"$instances_file"
 
@@ -759,6 +1098,9 @@ dashboard_main() {
 			fi
 			dashboard_local_snapshot "$name" "$locator" >>"$instances_file"
 			;;
+		remote)
+			dashboard_remote_snapshot "$name" "$locator" >>"$instances_file"
+			;;
 		*)
 			printf 'dashboard: registry entry %s: kind %s has no probe in this build\n' \
 				"$name" "$kind" >&2
@@ -767,7 +1109,8 @@ dashboard_main() {
 		esac
 	done <<<"$entries"
 
-	# The projects: every repo the instances derived, deduplicated, polled once each.
+	# The projects: every repo a LOCAL instance derived, deduplicated, polled once each. A remote
+	# instance's repo is not polled from here -- its rows come from its snapshot below.
 	local repos=() seen=' '
 	while IFS= read -r line; do
 		[ -n "$line" ] || continue
@@ -786,17 +1129,63 @@ for line in open(sys.argv[1]):
     if not line:
         continue
     try:
-        r = json.loads(line).get("repo")
+        r = json.loads(line)
     except ValueError:
         r = None
-    if r:
-        print(r)
+    if r and r.get("kind") != "remote":
+        repo = r.get("repo")
+        if repo:
+            print(repo)
 ' "$instances_file")
 
 	: >"$projects_file"
 	for repo in ${repos[@]+"${repos[@]}"}; do
 		dashboard_project_snapshot "$repo" "$tmp" >>"$projects_file"
 	done
+
+	# Published project rows: a repo no local instance derived is rendered from the remote
+	# instance's snapshot, relabelled published -- the freshest measurement this box can reach
+	# for it, carrying the snapshot's own age.
+	local remote_file="$tmp/remote-projects.ndjson"
+	: >"$remote_file"
+	python3 - "$instances_file" "$projects_file" >"$remote_file" <<'PY'
+import json
+import sys
+
+inst_path, proj_path = sys.argv[1], sys.argv[2]
+local = set()
+for line in open(proj_path):
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        r = json.loads(line)
+    except ValueError:
+        continue
+    if r.get('repo'):
+        local.add(r['repo'])
+for line in open(inst_path):
+    line = line.strip()
+    if not line:
+        continue
+    try:
+        row = json.loads(line)
+    except ValueError:
+        continue
+    if row.get('kind') != 'remote':
+        continue
+    for p in row.get('published_projects') or []:
+        repo = p.get('repo')
+        if not repo or repo in local:
+            continue
+        local.add(repo)
+        p = dict(p)
+        p['source'] = 'published'
+        p['published_at'] = row.get('published_at')
+        p['published_age_s'] = row.get('published_age_s')
+        print(json.dumps(p, sort_keys=True))
+PY
+	cat -- "$remote_file" >>"$projects_file"
 
 	if [ "$DASH_JSON" = 1 ]; then
 		dashboard_render "$instances_file" "$projects_file" json
