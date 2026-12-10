@@ -16,11 +16,13 @@
 # says so with its age; it is never presented as live.
 #
 # Rate budget: the anonymous API is 60 requests/hour per IP, shared by every process on
-# the box. One full poll of one project costs 2 + open-PRs requests (issues list, one PRs list,
-# one single-PR GET per open PR). Every response carries X-RateLimit-Remaining; the dashboard
-# reads it, refuses a fresh poll the budget cannot pay for, and falls back to the labelled cache
-# under factory/run/dashboard-cache (TTL 600 s) or to an honest "never polled" row. Cached rows
-# are always labelled with their age; no cache is ever presented as live.
+# the box -- the budget is per-box, not per-checkout, so the dashboard's ledger is too: a run
+# tracks X-RateLimit-Remaining across every project it polls, refuses a poll the budget cannot pay
+# for, and falls back to the labelled cache under the state home (~/.local/state/factory/
+# dashboard-cache, or FACTORY_DASHBOARD_CACHE_DIR) -- machine state, one per box, outside every
+# tree -- or to an honest "never polled" row. TTL 600 s bounds how old a fallback row may be while
+# still answering as a queue answer; cached rows are always labelled with their age and are never
+# presented as live.
 #
 # Read-only: the only write this file reaches is --publish, one snapshot commit on
 # refs/heads/h-status-<name>, append-only, never force. No merge, no review ask, and no other
@@ -45,6 +47,9 @@ DASH_REGISTRY=${FACTORY_DASHBOARD_REGISTRY:-$DASH_DIR/dashboard-registry.conf}
 DASH_UNITS_DIR=${FACTORY_DASHBOARD_UNITS_DIR:-${XDG_CONFIG_HOME:-${HOME:-/var/tmp}/.config}/systemd/user}
 DASH_FETCH_TIMEOUT=${FACTORY_DASHBOARD_FETCH_TIMEOUT:-20}
 DASH_GIT_HOST=${FACTORY_DASHBOARD_GIT_HOST:-github.com}
+DASH_STATE_HOME=${FACTORY_DASHBOARD_STATE_DIR:-${XDG_STATE_HOME:-${HOME:-/var/tmp}/.local/state}/factory}
+DASH_CACHE_DIR=${FACTORY_DASHBOARD_CACHE_DIR:-$DASH_STATE_HOME/dashboard-cache}
+DASH_CACHE_TTL=${FACTORY_DASHBOARD_CACHE_TTL:-600}
 DASH_API=${FACTORY_DASHBOARD_API:-https://api.github.com}
 DASH_TRUNK=${FACTORY_DASHBOARD_TRUNK:-main}
 
@@ -52,6 +57,8 @@ DASH_TRUNK=${FACTORY_DASHBOARD_TRUNK:-main}
 DASH_JSON=0
 DASH_NO_FETCH=0
 DASH_PUBLISH=0
+DASH_CACHE_ONLY=0
+DASH_FRESH=0
 
 # --------------------------------------------------------------------------- small helpers
 
@@ -115,6 +122,110 @@ dashboard_budget_verdict() { # <remaining> <needed> -> "poll" | "refuse"
 	else
 		printf 'refuse\n'
 	fi
+}
+
+# --------------------------------------------------------------------------- the rate cache
+#
+# The budget is per-IP, so the ledger is per-box: one cache directory under the state home, shared
+# by every checkout of every instance on this box, outside every tree (a probe that writes into a
+# checkout can leave untracked dirt there -- #415's class -- and a per-checkout cache would make
+# every checkout pay the same shared budget and fall back alone). The file holds the polled_at
+# epoch and the snapshot row; a row served from it is labelled `cache` with its age in seconds and
+# never `fresh`.
+#
+# The TTL (600 s by default) bounds the DEFAULT path's fallback: a cache older than the TTL does
+# not answer as a queue answer, it answers as an error naming its age. --cache-only serves whatever
+# the cache holds at any age, labelled -- the operator asked for the cache and the label is the
+# honesty. --fresh never reads the cache at all.
+
+DASH_CACHE_ERR=''
+DASH_CACHE_DATA=''
+DASH_CACHE_AGE=0
+DASH_RATE_LAST=''
+
+dashboard_cache_path() { # <repo> -> the cache file's path
+	printf '%s/%s.json' "$DASH_CACHE_DIR" "${1//\//-}"
+}
+
+# Sets DASH_CACHE_DATA / DASH_CACHE_AGE -- or DASH_CACHE_ERR -- in the CALLER's shell: the state
+# is read by the code that decides what to answer, and a fallback called inside a command
+# substitution would set it where nobody reads. rc 0 when the cache can serve <repo>; rc 1 when it
+# cannot, with the reason in DASH_CACHE_ERR: `absent` (no file), `unreadable` (file without a
+# snapshot), or `stale <age>s (past the <ttl>s TTL)` -- the last only when <ttl> is passed as $2.
+dashboard_cache_state() { # <repo> [ttl]
+	local repo=$1 mode=${2:-} file polled age data
+	DASH_CACHE_ERR=''
+	file=$(dashboard_cache_path "$repo")
+	if [ ! -f "$file" ]; then
+		DASH_CACHE_ERR='absent'
+		return 1
+	fi
+	polled=$(python3 -c '
+import json
+import sys
+try:
+    print(int(json.load(open(sys.argv[1])).get("polled_at", 0)))
+except Exception:
+    print(0)
+' "$file" 2>/dev/null) || polled=0
+	age=$(( $(date -u +%s) - ${polled:-0} ))
+	[ "$age" -lt 0 ] && age=0
+	if [ "$mode" = ttl ] && [ "$age" -gt "$DASH_CACHE_TTL" ]; then
+		DASH_CACHE_ERR="stale ${age}s (past the ${DASH_CACHE_TTL}s TTL)"
+		return 1
+	fi
+	data=$(python3 -c '
+import json
+import sys
+try:
+    print(json.dumps(json.load(open(sys.argv[1])).get("data") or {}))
+except Exception:
+    print("")
+' "$file" 2>/dev/null) || data=''
+	if [ -z "$data" ] || [ "$data" = '{}' ]; then
+		DASH_CACHE_ERR='unreadable'
+		return 1
+	fi
+	DASH_CACHE_DATA=$data
+	DASH_CACHE_AGE=$age
+	return 0
+}
+
+# Builds the labelled row from the state dashboard_cache_state last set. The data is in hand;
+# there is nothing left to fail.
+dashboard_cache_emit() { # <repo>
+	DASH_CF_REPO=$1 DASH_CF_AGE=$DASH_CACHE_AGE DASH_CF_DATA=$DASH_CACHE_DATA python3 - <<'PY' || true
+import json
+import os
+
+E = os.environ
+row = json.loads(E['DASH_CF_DATA'])
+row['repo'] = row.get('repo') or E['DASH_CF_REPO']
+row['source'] = 'cache'
+row['cache_age_s'] = int(E['DASH_CF_AGE'])
+print(json.dumps(row, sort_keys=True))
+PY
+}
+
+# Writes a project row into the cache under its repo. A failed write (read-only state home, no
+# space) is silent by design: the poll's own row still answers, and the cache is an optimisation
+# the budget can live without.
+dashboard_cache_write() { # <repo> <row-json-file> -> rc 0 always unless the file is unreadable
+	local repo=$1 rowfile=$2 dest
+	[ -s "$rowfile" ] || return 1
+	dest=$(dashboard_cache_path "$repo")
+	mkdir -p -- "$DASH_CACHE_DIR" 2>/dev/null || return 1
+	DASH_CW_AT=$(date -u +%s) python3 - "$rowfile" "$dest" <<'PY' || true
+import json
+import os
+import sys
+
+src, dest = sys.argv[1], sys.argv[2]
+row = json.load(open(src))
+print(json.dumps({'repo': row.get('repo'),
+                  'polled_at': int(os.environ['DASH_CW_AT']),
+                  'data': row}, sort_keys=True), file=open(dest, 'w'))
+PY
 }
 
 # --------------------------------------------------------------------------- the registry
@@ -371,6 +482,9 @@ dashboard_api_get() { # <url> <body-out-file> -> rc 0 on HTTP 200; DASH_HTTP/DAS
 	DASH_HTTP=${code:-0}
 	DASH_RATE_REMAINING=$(grep -im1 '^x-ratelimit-remaining:' "$hdr" | tr -dc '0-9' || true)
 	DASH_RATE_RESET=$(grep -im1 '^x-ratelimit-reset:' "$hdr" | tr -dc '0-9' || true)
+	# The run-wide ledger: every response's remaining count, kept across projects, is the number
+	# the pre-poll budget guard reads.
+	[ -n "$DASH_RATE_REMAINING" ] && DASH_RATE_LAST=$DASH_RATE_REMAINING
 	rm -f -- "$hdr"
 	[ "$DASH_HTTP" = 200 ]
 }
@@ -390,12 +504,84 @@ if v is not None:
 ' "$1" "$2" 2>/dev/null || true
 }
 
+# One shape for the project row on every path -- fresh, partial, error -- so the row's field set
+# never depends on which path built it. Reads the DASH_* fields set at the call.
+dashboard_project_emit() {
+	python3 - <<'PY' || true
+import json
+import os
+
+E = os.environ
+
+
+def g(k, d=''):
+    return E.get('DASH_' + k, d)
+
+
+def gi(k):
+    v = g(k).strip()
+    return int(v) if v.lstrip('-').isdigit() else None
+
+
+merged = {}
+try:
+    merged = json.loads(g('PRS_JSON')) if g('PRS_JSON') else {}
+except ValueError:
+    merged = {}
+snap = {
+    'repo': g('REPO'),
+    'source': g('SOURCE'),
+    'error': g('ERR') or None,
+    'fetched_at': g('MEASURED_AT'),
+    'open_issues': gi('ISSUES_COUNT'),
+    'open_prs': gi('PRS_COUNT'),
+    'last_activity': g('LAST_ACTIVITY') or None,
+    'truncated': g('TRUNCATED') or None,
+    'rate_remaining': gi('RATE_REMAINING_OUT'),
+    'rate_reset': gi('RATE_RESET_OUT'),
+    'cache_age_s': gi('CACHE_AGE'),
+    'pull_requests': merged.get('pull_requests', []),
+}
+print(json.dumps(snap, sort_keys=True))
+PY
+}
+
 dashboard_project_snapshot() { # <repo> <workdir> -> one JSON object on stdout
 	local repo=$1 work=$2
 	local owner=${repo%%/*} name=${repo##*/}
 	local f_issues="$work/issues.json" f_pulls="$work/pulls.json"
 	local issues_count='' prs_count='' last_activity='' truncated=''
 	local rate_remaining='' rate_reset='' source='fresh' err=''
+	local row='' merged=''
+
+	# --cache-only: the API is not touched at all. Whatever the cache holds answers, labelled with
+	# its age; an empty cache is an error row, never an empty table.
+	if [ "$DASH_CACHE_ONLY" = 1 ]; then
+		if dashboard_cache_state "$repo"; then
+			dashboard_cache_emit "$repo"
+		else
+			printf '{"repo":"%s","source":"error","error":"--cache-only: the cache is %s","pull_requests":[]}\n' \
+				"$repo" "$DASH_CACHE_ERR"
+		fi
+		return 0
+	fi
+
+	# The run-wide budget: the remaining count the last response this run carried. A poll it cannot
+	# pay for falls back to the cache within its TTL -- or, under --fresh, answers an error that
+	# names the budget and says the cache is not read.
+	if [ -n "$DASH_RATE_LAST" ] &&
+		[ "$(dashboard_budget_verdict "$DASH_RATE_LAST" 2)" = refuse ]; then
+		if [ "$DASH_FRESH" != 1 ] && dashboard_cache_state "$repo" ttl; then
+			dashboard_cache_emit "$repo"
+		elif [ "$DASH_FRESH" = 1 ]; then
+			printf '{"repo":"%s","source":"error","error":"rate budget refused the poll (remaining=%s); --fresh: the cache is not read","pull_requests":[]}\n' \
+				"$repo" "$DASH_RATE_LAST"
+		else
+			printf '{"repo":"%s","source":"error","error":"rate budget refused the poll (remaining=%s); cache %s","pull_requests":[]}\n' \
+				"$repo" "$DASH_RATE_LAST" "$DASH_CACHE_ERR"
+		fi
+		return 0
+	fi
 
 	if dashboard_api_get "$DASH_API/repos/$owner/$name/issues?state=open&per_page=100" "$f_issues"; then
 		rate_remaining=${DASH_RATE_REMAINING:-}
@@ -487,89 +673,46 @@ import sys
 print(json.loads(sys.argv[1]).get("last_activity", ""))
 ' "$merged" 2>/dev/null || true)
 		fi
-		DASH_PRS_JSON="$merged" DASH_REPO="$repo" DASH_SOURCE="$source" DASH_ERR="$err" \
+		rate_remaining=${DASH_RATE_LAST:-$rate_remaining}
+		rate_reset=${DASH_RATE_RESET:-$rate_reset}
+		row=$(DASH_PRS_JSON="$merged" DASH_REPO="$repo" DASH_SOURCE="$source" DASH_ERR="$err" \
 			DASH_ISSUES_COUNT="$issues_count" DASH_PRS_COUNT="$prs_count" \
 			DASH_LAST_ACTIVITY="$last_activity" DASH_TRUNCATED="$truncated" \
 			DASH_RATE_REMAINING_OUT="$rate_remaining" DASH_RATE_RESET_OUT="$rate_reset" \
 			DASH_MEASURED_AT=$(date -u +%FT%TZ) \
-			python3 - <<'PY' || true
-import json
-import os
-
-E = os.environ
-
-
-def g(k, d=''):
-    return E.get('DASH_' + k, d)
-
-
-def gi(k):
-    v = g(k).strip()
-    return int(v) if v.lstrip('-').isdigit() else None
-
-
-merged = {}
-try:
-    merged = json.loads(g('PRS_JSON')) if g('PRS_JSON') else {}
-except ValueError:
-    merged = {}
-snap = {
-    'repo': g('REPO'),
-    'source': g('SOURCE'),
-    'error': g('ERR') or None,
-    'fetched_at': g('MEASURED_AT'),
-    'open_issues': gi('ISSUES_COUNT'),
-    'open_prs': gi('PRS_COUNT'),
-    'last_activity': g('LAST_ACTIVITY') or None,
-    'truncated': g('TRUNCATED') or None,
-    'rate_remaining': gi('RATE_REMAINING_OUT'),
-    'rate_reset': gi('RATE_RESET_OUT'),
-    'pull_requests': merged.get('pull_requests', []),
-}
-print(json.dumps(snap, sort_keys=True))
-PY
+			dashboard_project_emit)
+		if [ -n "$row" ]; then
+			# The row this poll measured is written to the box's cache; a failed write is silent
+			# by design -- the poll's own row still answers.
+			printf '%s\n' "$row" >"$work/row.json"
+			dashboard_cache_write "$repo" "$work/row.json" || true
+			printf '%s\n' "$row"
+		fi
+		return 0
 	else
 		if [ "$source" != error ]; then
 			source='error'
 			err="pulls list: HTTP $DASH_HTTP"
 		fi
-		rate_remaining=${DASH_RATE_REMAINING:-$rate_remaining}
+		rate_remaining=${DASH_RATE_LAST:-${DASH_RATE_REMAINING:-$rate_remaining}}
 		rate_reset=${DASH_RATE_RESET:-$rate_reset}
-		DASH_REPO="$repo" DASH_SOURCE="$source" DASH_ERR="$err" \
+		# The poll failed: the cache answers within its TTL unless --fresh, and an error that
+		# names both the failure and the cache's state is what remains when it does not.
+		if [ "$DASH_FRESH" != 1 ] && dashboard_cache_state "$repo" ttl; then
+			dashboard_cache_emit "$repo"
+			return 0
+		fi
+		if [ "$DASH_FRESH" != 1 ]; then
+			err="$err; cache $DASH_CACHE_ERR"
+		fi
+		row=$(DASH_REPO="$repo" DASH_SOURCE="$source" DASH_ERR="$err" \
 			DASH_ISSUES_COUNT="$issues_count" DASH_PRS_COUNT="$prs_count" \
 			DASH_LAST_ACTIVITY="$last_activity" DASH_TRUNCATED="$truncated" \
 			DASH_RATE_REMAINING_OUT="$rate_remaining" DASH_RATE_RESET_OUT="$rate_reset" \
 			DASH_MEASURED_AT=$(date -u +%FT%TZ) \
-			python3 - <<'PY' || true
-import json
-import os
-
-E = os.environ
-
-
-def g(k, d=''):
-    return E.get('DASH_' + k, d)
-
-
-def gi(k):
-    v = g(k).strip()
-    return int(v) if v.lstrip('-').isdigit() else None
-
-
-print(json.dumps({
-    'repo': g('REPO'),
-    'source': g('SOURCE'),
-    'error': g('ERR') or None,
-    'fetched_at': g('MEASURED_AT'),
-    'open_issues': gi('ISSUES_COUNT'),
-    'open_prs': gi('PRS_COUNT'),
-    'last_activity': g('LAST_ACTIVITY') or None,
-    'truncated': g('TRUNCATED') or None,
-    'rate_remaining': gi('RATE_REMAINING_OUT'),
-    'rate_reset': gi('RATE_RESET_OUT'),
-    'pull_requests': [],
-}, sort_keys=True))
-PY
+			dashboard_project_emit)
+		[ -n "$row" ] && printf '%s\n' "$row"
+		return 0
 	fi
 }
 
@@ -999,6 +1142,8 @@ else:
                ('REPO', 'SOURCE', 'ISSUES', 'PRS', 'LAST ACTIVITY', 'RATE'))
     for p in projects:
         src = p.get('source', '?')
+        if src == 'cache' and p.get('cache_age_s') is not None:
+            src = 'cache(%ss)' % p['cache_age_s']
         if p.get('error'):
             src += ' (%s)' % p['error']
         out.append('  %-38s %-12s %6s %4s  %-20s rem=%s' % (
@@ -1034,6 +1179,8 @@ usage: factory/dashboard.sh [flags]
   --registry PATH   the instance registry (default: factory/dashboard-registry.conf
                     beside this script, or FACTORY_DASHBOARD_REGISTRY)
   --no-fetch        do not fetch origins; HEAD-vs-origin reads the last-known refs, labelled
+  --cache-only      serve the labelled cache, touch no API at all; an empty cache is an error row
+  --fresh           never read the cache: poll, and answer an error when the budget refuses
   --publish         the one write: snapshot THIS checkout's view to refs/heads/h-status-<name>
                     and push it (git first, the broker's push as the fallback)
   -h, --help        this text
@@ -1052,6 +1199,8 @@ dashboard_main() {
 		case $1 in
 		--json) DASH_JSON=1 ;;
 		--no-fetch) DASH_NO_FETCH=1 ;;
+		--cache-only) DASH_CACHE_ONLY=1 ;;
+		--fresh) DASH_FRESH=1 ;;
 		--publish) DASH_PUBLISH=1 ;;
 		--registry)
 			shift
@@ -1073,6 +1222,11 @@ dashboard_main() {
 		esac
 		shift
 	done
+
+	if [ "$DASH_CACHE_ONLY" = 1 ] && [ "$DASH_FRESH" = 1 ]; then
+		printf 'dashboard: --cache-only and --fresh are opposite answers to the same question\n' >&2
+		return 2
+	fi
 
 	if [ "$DASH_PUBLISH" = 1 ]; then
 		dashboard_publish
