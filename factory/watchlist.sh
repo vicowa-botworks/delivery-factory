@@ -27,9 +27,10 @@
 # directory and mv -- so a killed writer never leaves a half store and a reader never sees one.
 #
 # What is here on top of the grammar: the whole-store read every writer shares
-# (factory_watchlist_check, with its per-line accessor and grep) and the operator's hands
-# (factory_watch_verb: watch, unwatch, watch --list, all honouring --dry-run). The shape was settled
-# first, because all of them are only as correct as the grammar below.
+# (factory_watchlist_check, with its per-line accessor and grep), the activation's verdict
+# (factory_watchlist_gate, which reads the store to decide whether a target gets a tick and at what
+# budget), and the operator's hands (factory_watch_verb: watch, unwatch, watch --list, all honouring
+# --dry-run). The shape was settled first, because all of them are only as correct as the grammar below.
 
 # The store's path. A knob in the FACTORY_HALT shape: the selftest plants one without reaching into
 # the operator's real state box, and a future state-root derivation can move it by re-pointing the
@@ -160,6 +161,67 @@ factory_watchlist_check() {
 		esac
 		seen="$seen $key"
 	done <<<"$body"
+	return 0
+}
+
+# factory_watchlist_gate <target-url> -> the activation's verdict on <target-url> (#113).
+#
+# The third reader of the store -- "one definition, three readers, one refusal": the verbs write
+# it, `--list` shows it, and the gate decides from it. It answers the one question the pass must
+# answer before it spends a model second: is this target watched, is it enabled, and at what
+# budget? The return code is the verdict and stdout is the number the caller acts on:
+#
+#   rc 0  the target gets a tick. stdout is the entry's budget -- a positive integer the caller
+#         sets as the tick's ceiling -- or nothing at all when there is no store, and the caller
+#         keeps the harness's own FACTORY_TICK_TIMEOUT. The watchlist is a knob, not a requirement:
+#         an absent store is the harness as it always was.
+#   rc 2  stand down -- the target is not watched, or its entry is disabled. stdout names the
+#         reason so the pass journals it, and the pass ticks nothing this activation.
+#   rc 1  refuse -- the store cannot be trusted (a malformed line, a repeated key; factory_watchlist_check
+#         names the line on stderr) or cannot be read. The gate fails closed: a store it cannot
+#         trust ticks nothing, and the fix is a hand edit, not a guess.
+#
+# Fail closed in both directions. A target whose url names no repository -- no origin at all, or a
+# url without a host/owner/name -- is not watched, because there is nothing to match an entry to.
+factory_watchlist_gate() {
+	local url=${1-}
+	local body key line
+	local -a f=()
+	# No store: nothing is watched, but the watchlist is optional -- the harness keeps its own
+	# ceiling and the pass ticks as it always has. An absent store is not a refusal.
+	if [ ! -f "$FACTORY_WATCHLIST" ]; then
+		return 0
+	fi
+	body=$(cat -- "$FACTORY_WATCHLIST") || {
+		printf 'factory: cannot read %s\n' "$FACTORY_WATCHLIST" >&2
+		return 1
+	}
+	# One definition, three readers, one refusal: the whole-store read before any decision, so a
+	# gate answering from broken bytes would be a second opinion free to disagree with the first.
+	if ! factory_watchlist_check "$body"; then
+		return 1
+	fi
+	# The target must name a repository. A url with no host/owner/name -- an empty origin, a local
+	# path, a bare host -- names nothing to match an entry against, so it is not watched.
+	if ! key=$(factory_watch_key "$url" 2>/dev/null); then
+		printf 'not-watched %s\n' "${url:-<no origin>}"
+		return 2
+	fi
+	# Not on the list: nothing is watched. A key factory_watchlist_grep finds nothing for is a
+	# target the operator never added -- the list is the answer, not a gap to fill.
+	line=$(factory_watchlist_grep "$body" "$key")
+	if [ -z "$line" ]; then
+		printf 'not-watched %s\n' "$key"
+		return 2
+	fi
+	# The entry is on the list and the store is whole, so the line carries the five fields the
+	# grammar promises: budget is field 4, enabled field 5. A `no` entry is watched but gets no tick.
+	read -ra f <<<"$line"
+	if [ "${f[4]}" != yes ]; then
+		printf 'disabled %s\n' "$key"
+		return 2
+	fi
+	printf '%s\n' "${f[3]}"
 	return 0
 }
 

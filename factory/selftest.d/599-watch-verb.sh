@@ -34,7 +34,7 @@ k599_setup() {
 }
 
 k599_run() { # <args...> -> the real cli over the fixture store, knobs at their shipped defaults
-	env FACTORY_WATCHLIST=$k599_store FACTORY_REVIEWER_TEAM=workers FACTORY_TICK_TIMEOUT=2700 \
+	env FACTORY_WATCHLIST="$k599_store" FACTORY_REVIEWER_TEAM=workers FACTORY_TICK_TIMEOUT=2700 \
 		bash "$HERE/factory.sh" "$@"
 }
 
@@ -122,7 +122,7 @@ k599_dry_run_writes_nothing() {
 k599_defaults_come_from_the_knobs() {
 	local rc=0 out
 	k599_setup || { k599_say 'the fixture root could not be built'; return 1; }
-	out=$(env FACTORY_WATCHLIST=$k599_store FACTORY_REVIEWER_TEAM=widget-team FACTORY_REVIEWER= \
+	out=$(env FACTORY_WATCHLIST="$k599_store" FACTORY_REVIEWER_TEAM=widget-team FACTORY_REVIEWER= \
 		FACTORY_TICK_TIMEOUT=999 bash "$HERE/factory.sh" watch https://github.com/acme/widget.git 2>&1) || {
 		k599_say "watch with tuned knobs failed: $out"; return 1; }
 	[ "$out" = 'github.com https://github.com/acme/widget team:widget-team 999 yes' ] || {
@@ -131,7 +131,7 @@ k599_defaults_come_from_the_knobs() {
 	# the budget is pinned, not left to the default: this box exports FACTORY_TICK_TIMEOUT=14400 from
 	# the installed unit's environment, and `env` passes the ambient world through -- the leg asserts
 	# the shipped default by naming it, the way k599_run does for every other knob.
-	out=$(env FACTORY_WATCHLIST=$k599_store FACTORY_REVIEWER_TEAM= FACTORY_REVIEWER=hermesvicowa \
+	out=$(env FACTORY_WATCHLIST="$k599_store" FACTORY_REVIEWER_TEAM= FACTORY_REVIEWER=hermesvicowa \
 		FACTORY_TICK_TIMEOUT=2700 \
 		bash "$HERE/factory.sh" watch https://github.com/acme/widget.git 2>&1) || {
 		k599_say "watch with the user: form failed: $out"; return 1; }
@@ -143,7 +143,7 @@ k599_defaults_come_from_the_knobs() {
 	# that starts absent -- factory_watch_add refuses at its reviewer arm before it opens the writer.
 	k599_setup || { k599_say 'the fixture root could not be rebuilt for the refusal'; return 1; }
 	rc=0
-	env FACTORY_WATCHLIST=$k599_store FACTORY_REVIEWER_TEAM= FACTORY_REVIEWER= \
+	env FACTORY_WATCHLIST="$k599_store" FACTORY_REVIEWER_TEAM= FACTORY_REVIEWER= \
 		bash "$HERE/factory.sh" watch https://github.com/acme/widget.git >/dev/null 2>&1 || rc=$?
 	[ "$rc" -eq 2 ] || { k599_say "watch with no reviewer configured exited $rc, want 2"; return 1; }
 	[ ! -e "$k599_store" ] || { k599_say 'the refusal wrote a store'; return 1; }

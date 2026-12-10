@@ -345,6 +345,37 @@ if factory_halted; then
 	fi
 fi
 
+# The activation gate (#113): the watchlist decides whether THIS target gets a tick, and at what
+# budget. It reads the store through factory_watchlist_gate -- the third reader of the grammar the
+# verbs write -- and fails closed: a store it cannot trust refuses, an unwatched or disabled target
+# stands down. A stand-down exits 0, this pass's own "nothing failed" code, because it is a decision
+# the supervisor made and not something that broke -- the same distinction the halt code draws, and
+# the reason the unit re-arms on it rather than seeing a failure. The budget, when the gate answers
+# with one, replaces the harness ceiling for this activation here, before the sweep below reads
+# FACTORY_TICK_TIMEOUT for its claim bound, so a live tick's bound is the budget's and not the default's.
+gate_target=$(git -C "$FACTORY_ROOT" remote get-url origin 2>/dev/null) || gate_target=''
+if [ -z "$gate_target" ]; then
+	gate_target=$(git -C "$FACTORY_HARNESS" remote get-url origin 2>/dev/null) || gate_target=''
+fi
+gate_rc=0
+gate_out=$(factory_watchlist_gate "$gate_target") || gate_rc=$?
+case $gate_rc in
+0)
+	if [ -n "$gate_out" ]; then
+		FACTORY_TICK_TIMEOUT=$gate_out
+		log_event "WATCH-BUDGET $gate_target ceiling=${gate_out}s"
+	fi
+	;;
+2)
+	log_event "WATCH-STANDDOWN $gate_out"
+	exit 0
+	;;
+*)
+	log_event "WATCH-REFUSED the watchlist at $FACTORY_WATCHLIST cannot be trusted -- nothing is ticked until it is fixed"
+	exit 0
+	;;
+esac
+
 # `factory_worktree`'s stderr goes to a per-PID file so a refusal can be read back by name, and both
 # paths delete it now (#351). This sweep is the backstop for the one pass that cannot delete anything: a
 # tick killed by the wall-clock ceiling dies between the write and the delete.
