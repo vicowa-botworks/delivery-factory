@@ -140,6 +140,34 @@ exists because of. A target must be a git checkout whose `origin` the `gh`
 CLI can act on; reviewer, escalation label and budgets are environment knobs
 documented in `factory/common.sh` and `docs/factory.md`.
 
+### Watching repositories
+
+The watchlist decides which targets this checkout ticks. It is a per-checkout
+file — `factory/watchlist`, gitignored, one repository per line:
+
+```
+<forge> <url> <reviewer team> <budget> <enabled>
+```
+
+The operator's hands on it are the verbs, which exit before the pass
+(watching is not a pass — no GitHub, no lock):
+
+```sh
+factory/factory.sh watch https://github.com/acme/widget  # defaults: the review target, the tick ceiling
+factory/factory.sh watch <url> --team T --budget 900 --disabled
+factory/factory.sh watch --list                         # the store verbatim
+factory/factory.sh unwatch <url>                        # by key: whatever form was typed in
+```
+
+Every pass asks the gate about this tree's target before it spends a model
+second. An unwatched or disabled target stands the pass down (exit 0,
+`WATCH-STANDDOWN` in the journal — a decision, not a failure); an entry's
+budget replaces the tick ceiling for this activation (`WATCH-BUDGET`); a store
+the grammar cannot trust refuses the pass (`WATCH-REFUSED`) — nothing is
+ticked until a hand edit fixes it. With no watchlist at all the harness
+behaves exactly as it did before the watchlist existed: the gate answers
+nothing and the ceiling stands.
+
 ### Layout
 
 ```
@@ -171,11 +199,15 @@ true.
 ### Where this is going
 
 The extraction (phase 1), the harness/target split (phase 2), the per-target
-state box (#112) and the per-project context brief (#114) are done: journal,
-ledger, run lock, worktree claims and the HALT marker live under
-`~/.local/state/factory/<repo>/`, keyed by the target, outside every tree, and
-the project's own words about itself ride in that same home, read per target at
-dispatch time. Still the plan, not implemented: a `factory watch` / `unwatch`
-verb holding a watchlist of repositories (forge, url, reviewer team, budget,
-enabled per entry). Until that lands, "watched" means "a timer armed against
-it" — which is what the quick start above does.
+state box (#112), the repository watchlist (#113) and the per-project context
+brief (#114) are done. The state box — journal, ledger, run lock, worktree
+claims and the HALT marker — lives under `~/.local/state/factory/<repo>/`,
+keyed by the target, outside every tree. The brief's home is already that
+directory — `$FACTORY_STATE_DIR/<repo>/brief.md`, keyed by the repository's
+identity and read at dispatch time into every tick of that target; missing or
+empty, it changes nothing observable. The watchlist is a per-checkout store
+(`factory/watchlist`, gitignored), one repository per line — forge, canonical
+url, reviewer team, budget, enabled — managed by the `factory watch` /
+`unwatch` verbs: one checkout supervises one target, and "watched" means an
+entry in that checkout's store — or, with no store at all, a timer armed
+against it, which is what the quick start above does.

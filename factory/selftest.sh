@@ -3125,6 +3125,7 @@ streak_reset_wired() {
 	mkdir -p "$work/streak/factory"
 	sed '/factory_quarantine_after_tick "\$unit" "\$tree"/d' "$root/factory/factory.sh" >"$work/streak/factory/factory.sh"
 	cp "$root/factory/common.sh" "$work/streak/factory/common.sh"
+	cp "$root/factory/watchlist.sh" "$work/streak/factory/watchlist.sh"
 	if streak_reset_after_tick_end "$work/streak"; then
 		fail=$((fail + 1))
 		printf '  FAIL  %-34s still finds the call after deleting it, so the scan\n' "control: $label"
@@ -3531,7 +3532,7 @@ git init -q "$proc_up"
 git -C "$proc_up" config user.email fixture@invalid
 git -C "$proc_up" config user.name fixture
 git -C "$proc_up" checkout -qb main
-cp "$HERE/common.sh" "$HERE/factory.sh" "$HERE/triage.sh" "$HERE/next-decision-id.sh" "$proc_up/factory/"
+cp "$HERE/common.sh" "$HERE/watchlist.sh" "$HERE/factory.sh" "$HERE/triage.sh" "$HERE/next-decision-id.sh" "$proc_up/factory/"
 chmod +x "$proc_up/factory/factory.sh" "$proc_up/factory/triage.sh" "$proc_up/factory/next-decision-id.sh"
 # The allocator and the decision log joined the trunk for #345's wiring legs: the subject there is
 # the dispatch leaving the SESSION an environment in which `factory/next-decision-id.sh` journals its
@@ -4384,6 +4385,8 @@ proc_leg 'the next activation still works' 'exits 0, both units ticked, streak c
 mm=$work/midmerge
 mm_risk=$FACTORY_AT_RISK
 mkdir -p "$mm"
+# the rewritten common.sh copies this section sources resolve ./watchlist.sh beside themselves
+cp -- "$HERE/watchlist.sh" "$mm/watchlist.sh"
 
 mm_leg() { # mm_leg <label> <requires> command...
 	local label=$1 requires=$2
@@ -8761,7 +8764,7 @@ fi
 q_pair_control() {
 	local root=$q_pair_dir/ctrl mut
 	mkdir -p "$root/factory" "$root/mut/factory" || return 1
-	cp -- "$HERE/factory.sh" "$HERE/common.sh" "$root/factory/" || return 1
+	cp -- "$HERE/factory.sh" "$HERE/common.sh" "$HERE/watchlist.sh" "$root/factory/" || return 1
 	cp -R -- "$root/factory/." "$root/mut/factory/" || return 1
 	if [ "$(grep -c 'halt_asking=guarded' "$root/mut/factory/common.sh")" != 1 ]; then
 		printf '            the mutant anchor `halt_asking=guarded` does not occur exactly once in\n' >&2
@@ -10121,6 +10124,7 @@ claim_mutate_text() { # claim_mutate_text <dest> <exact old> <new>
 	local dest=$work/$1/triage.sh old=$2 new=$3
 	mkdir -p "$work/$1" || return 1
 	cp "$HERE/common.sh" "$work/$1/common.sh" || return 1
+	cp "$HERE/watchlist.sh" "$work/$1/watchlist.sh" || return 1
 	python3 - "$HERE/triage.sh" "$dest" "$old" "$new" <<'PY' || return 1
 import io
 import sys
@@ -10513,6 +10517,7 @@ claim_mutate_triage() { # <dest> <anchor> <replacement> -> one edit of the shipp
 	local dest=$1 anchor=$2 repl=$3 hits
 	mkdir -p "$work/mutant"
 	cp "$HERE/common.sh" "$work/mutant/common.sh" || return 1
+	cp "$HERE/watchlist.sh" "$work/mutant/watchlist.sh" || return 1
 	hits=$(awk -v a="$anchor" 'index($0, a) { c++ } END { print c + 0 }' "$HERE/triage.sh")
 	[ "$hits" = 1 ] || {
 		printf '            the anchor occurs %s time(s) in factory/triage.sh, so the edit would\n' "$hits" >&2
@@ -10765,7 +10770,7 @@ claim_reset
 #      re-serialisations between triage's row and the tick's argument without starting a model.
 claim_harness=$claim_work/harness
 mkdir -p "$claim_harness"
-cp "$HERE/triage.sh" "$HERE/common.sh" "$HERE/factory.sh" "$claim_harness/"
+cp "$HERE/triage.sh" "$HERE/common.sh" "$HERE/watchlist.sh" "$HERE/factory.sh" "$claim_harness/"
 
 # The predicate, asked directly: common.sh is sourced at the top of this file, so these legs test the
 # shipped function rather than a copy of its logic. `expect` is the whole answer, verdict and byte
@@ -11225,6 +11230,10 @@ esc_ctrl_copy() { # esc_ctrl_copy <dest-root> -- the live files, outside the rep
 	done <<LIST
 $(esc_live)
 LIST
+	# The module is not in the census list above -- a file's mentions are instructions,
+	# and a mention of watchlist.sh is one -- but a planted tree that runs common.sh
+	# runs the module it sources, so the plant carries it beside the copy.
+	cp "$HERE/../factory/watchlist.sh" "$dest/factory/watchlist.sh" || return 1
 	return 0
 }
 
@@ -12595,6 +12604,7 @@ claim_leg '…whole, not re-applied from a split format' branch_err_has \
 branch_mutant_dir=$work/branch-mut/factory
 mkdir -p "$branch_mutant_dir"
 cp "$HERE/common.sh" "$branch_mutant_dir/common.sh"
+cp "$HERE/watchlist.sh" "$branch_mutant_dir/watchlist.sh"
 branch_mutate() { # branch_mutate <sed-expr>
 	local expr=$1
 	sed "$expr" "$HERE/triage.sh" >"$branch_mutant_dir/triage.sh" || return 1
@@ -13847,7 +13857,7 @@ if old not in text:
     sys.exit(3)
 open(dst, 'w', encoding='utf-8').write(text.replace(old, new, 1))
 PY
-cp "$HERE/common.sh" "$poke_root/clstriage/common.sh"
+cp "$HERE/common.sh" "$HERE/watchlist.sh" "$poke_root/clstriage/"
 chmod +x "$poke_root/clstriage/triage.sh"
 claim_reset
 claim_open '[{"number":246,"title":"fix(factory): the poke asks the team","body":"Planted for the #241 legs; no issue reference.\n","claims":[]}]'
@@ -13945,7 +13955,7 @@ if text.count(old) != 1:
     sys.exit(3)
 open(dst, 'w', encoding='utf-8').write(text.replace(old, "\t*) : ;;", 1))
 PY
-cp "$HERE/common.sh" "$claim_work/mut-q430/common.sh"
+cp "$HERE/common.sh" "$HERE/watchlist.sh" "$claim_work/mut-q430/"
 chmod +x "$claim_work/mut-q430/triage.sh"
 claim_reset
 claim_open "$(q430_row ',"reviewDecision":"APPROVED","mergeable":"UNKNOWN","mergeStateStatus":"UNKNOWN"')"
@@ -14043,7 +14053,7 @@ if text.count(old) != 1:
 open(dst, 'w', encoding='utf-8').write(text.replace(old,
 	"awaiting_review | checks_pending | draft)", 1))
 PY
-cp "$claim_harness/common.sh" "$claim_work/mut-q430-wait/common.sh"
+cp "$claim_harness/common.sh" "$claim_harness/watchlist.sh" "$claim_work/mut-q430-wait/"
 cp "$claim_harness/triage.sh" "$claim_work/mut-q430-wait/triage.sh"
 chmod +x "$claim_work/mut-q430-wait/factory.sh"
 quiet_plant
@@ -14116,7 +14126,7 @@ if text.count(old) != 1:
 open(dst, 'w', encoding='utf-8').write(text.replace(old,
 	'\tif [ "reset-disabled-by-control" = "$class" ] &&\n\t\t[ "$(factory_ledger_get "$id" last-class)" != "$class" ]; then', 1))
 PY
-cp "$claim_harness/common.sh" "$claim_work/mut-q430-reset/common.sh"
+cp "$claim_harness/common.sh" "$claim_harness/watchlist.sh" "$claim_work/mut-q430-reset/"
 cp "$claim_harness/triage.sh" "$claim_work/mut-q430-reset/triage.sh"
 chmod +x "$claim_work/mut-q430-reset/factory.sh"
 shared_clock_blamed_a_maintainer() {
@@ -14247,7 +14257,7 @@ if text.count(old) != 1:
 open(dst, 'w', encoding='utf-8').write(text.replace(old,
 	'\tif [ -z "$requested" ]; then\n\t\tevidence="A review request is outstanding with', 1))
 PY
-cp "$claim_harness/common.sh" "$claim_work/mut-q430-evid/common.sh"
+cp "$claim_harness/common.sh" "$claim_harness/watchlist.sh" "$claim_work/mut-q430-evid/"
 cp "$claim_harness/triage.sh" "$claim_work/mut-q430-evid/triage.sh"
 chmod +x "$claim_work/mut-q430-evid/factory.sh"
 evidence_blinds_test() {
@@ -14758,6 +14768,7 @@ split_tree_plant() { # split_tree_plant <name> [common.sh] -> the box; harness/ 
 	box=$(mktemp -d "$work/split-$1-XXXX") || return 1
 	mkdir -p "$box/harness/factory" "$box/target" || return 1
 	cp "$src" "$box/harness/factory/common.sh" || return 1
+	cp "$HERE/watchlist.sh" "$box/harness/factory/" || return 1
 	cp "$HERE/escalation-label.sh" "$box/harness/factory/" || return 1
 	git init -q "$box/harness" >/dev/null 2>&1 || return 1
 	git -C "$box/harness" -c user.email=fixture@invalid -c user.name=fixture \
@@ -14898,7 +14909,7 @@ split_refuses_implicit_self_target() { # [common.sh] -- the control hands it a m
 		pos_say 'decision, and a decision said out loud must be obeyed (rc='"$rc"'):'
 		pos_say "$out"; return 1; }
 	bare=$(mktemp -d "$work/split-bare-XXXX") || return 1
-	mkdir -p "$bare/factory" && cp "$src" "$bare/factory/common.sh" || return 1
+	mkdir -p "$bare/factory" && cp "$src" "$bare/factory/common.sh" && cp "$HERE/watchlist.sh" "$bare/factory/" || return 1
 	out=$(cd -- "$bare" && env -u FACTORY_DIR -u FACTORY_ROOT -u FACTORY_HARNESS \
 		-u FACTORY_TREES -u FACTORY_LOG -u FACTORY_LEDGER -u FACTORY_RUN -u FACTORY_HALT \
 		-u FACTORY_AT_RISK \
@@ -16031,7 +16042,7 @@ exit 0
 STUB
 	printf '#!/bin/sh\nexit 0\n' >"$gen_stub/opencode" || return 1
 	chmod +x -- "$gen_stub/gh" "$gen_stub/opencode" || return 1
-	cp -- "$HERE/common.sh" "$HERE/factory.sh" "$root/factory/" || return 1
+	cp -- "$HERE/common.sh" "$HERE/watchlist.sh" "$HERE/factory.sh" "$root/factory/" || return 1
 	chmod +x -- "$root/factory/factory.sh" || return 1
 	# Identity is planted where the repository is created, the way every other fixture repository in
 	# this file does it (H-0059): a CI runner has no `~/.gitconfig`, and the commit below dies there
@@ -16251,7 +16262,7 @@ gen_leg() { # <label> <what an ok means here> <predicate> [args...]
 gen_planted() { # <dir> <sed expression> -> the planted generator's path
 	local d=$1 expr=$2
 	mkdir -p -- "$d" || return 1
-	cp -- "$HERE/install-timer.sh" "$HERE/common.sh" "$d/" || return 1
+	cp -- "$HERE/install-timer.sh" "$HERE/common.sh" "$HERE/watchlist.sh" "$d/" || return 1
 	sed "$expr" "$d/install-timer.sh" >"$d/install-timer.new" || return 1
 	mv -- "$d/install-timer.new" "$d/install-timer.sh" || return 1
 	printf '%s' "$d/install-timer.sh"
@@ -24690,6 +24701,7 @@ bw_mutant_rc() { # sed-script tree -> exit status of factory_worktree_busy with 
 	local seds=$1 tree=$2 d="$work/busyctl" rc=0
 	rm -rf -- "$d"
 	mkdir -p -- "$d"
+	cp -- "$HERE/watchlist.sh" "$d/watchlist.sh" || return 9
 	sed "$seds" "$HERE/common.sh" >"$d/common.sh" || return 9
 	(
 		# shellcheck disable=SC1091  # the mutated copy is what the control is measuring
@@ -24887,6 +24899,7 @@ cl_mutant_rc() { # sed-script tree -> exit status of factory_claim_held with com
 	local seds=$1 tree=$2 d=$work/claimctl rc=0
 	rm -rf -- "$d"
 	mkdir -p -- "$d"
+	cp -- "$HERE/watchlist.sh" "$d/watchlist.sh" || { printf '9\n'; return; }
 	if ! sed "$seds" "$HERE/common.sh" >"$d/common.sh"; then printf '9\n'; return; fi
 	(
 		# shellcheck disable=SC1091  # the mutated copy is what the control is measuring
@@ -27321,6 +27334,12 @@ jc_leg_busy_needs_the_start_line() { # the guard a renaming rotation disarms, pi
 	local x=$work/jc/busy-tree bad="" rc=0 rc_pair=0 rc_solo=0 now
 	local anchor line
 	mkdir -p -- "$x"
+	# common.sh sources ./watchlist.sh relative to itself (H-0487), and the mutant jc_busy_rc
+	# sources from this directory, so the module has to stand beside it or the source dies and the
+	# guard answers 9 instead of busy or free -- the same staging bw_mutant_rc and cl_mutant_rc do
+	# for their own common.sh mutants.
+	cp -- "$HERE/watchlist.sh" "$work/jc/watchlist.sh" ||
+		bad="${bad:+$bad; }the watchlist module could not be staged beside the busy mutant"
 	jc_seed_journal
 	bw_plant_start 'jc:900' "$x"
 	rc=0
