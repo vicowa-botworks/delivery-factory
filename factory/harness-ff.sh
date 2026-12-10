@@ -105,9 +105,10 @@ if [ -z "${FACTORY_FF_COPY:-}" ]; then
 		exit 0
 	fi
 	if ! cp -- "$ff_harness/factory/harness-ff.sh" "$ff_copy/harness-ff.sh" 2>/dev/null ||
-		! cp -- "$ff_harness/factory/common.sh" "$ff_copy/common.sh" 2>/dev/null; then
+		! cp -- "$ff_harness/factory/common.sh" "$ff_copy/common.sh" 2>/dev/null ||
+		! cp -- "$ff_harness/factory/watchlist.sh" "$ff_copy/watchlist.sh" 2>/dev/null; then
 		rm -rf -- "$ff_copy"
-		ff_note "HARNESS-FF-REFUSED no-copy tree=$ff_harness -- the repair or common.sh could not be copied out of the tree; nothing was read or moved"
+		ff_note "HARNESS-FF-REFUSED no-copy tree=$ff_harness -- the repair, common.sh or watchlist.sh could not be copied out of the tree; nothing was read or moved"
 		exit 0
 	fi
 	# FACTORY_DIR keeps the caller's value (a leg pins it at its fixture root); an unset one is

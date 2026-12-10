@@ -1131,6 +1131,21 @@ if [ -n "$main_sha" ]; then
 		[ -n "${branch:-}" ] || continue
 		branch=${branch#refs/heads/}
 		branch=${branch#refs/remotes/origin/}
+		# The status family leaves the scan at the read. The dashboard's publish path (#115, H-0493)
+		# chains a JSON snapshot onto refs/heads/h-status-<name>, append-only by design -- every
+		# publish chains on the ref's current tip, the push is never a force -- riding the broker's
+		# refs/heads/h- allowlist because a raw git push has no credential on this box. After the
+		# first publish a full fetch materializes the ref here with an orphan history: no merge base
+		# against main, so the content question below can only answer "content not comparable to
+		# main", and the ref would take a branch_without_pr row on every pass -- phantom stranded
+		# work of the shape #291 taught the harness to tell apart from real work, except the
+		# content question can never make the call on a history that cannot answer, so the name is
+		# the only signal that reads before dispatch. H-0449 measured the same shape for rescue/:
+		# a name is the poor proxy for intent there too, and the family prefix is machine-owned --
+		# the allowlist the publish rides names it, so no human unit can grow into it. The bare
+		# name is NOT the family: the glob is h-status-*, dash included, and a publisher bug that
+		# dropped the suffix produces a work-shaped name the scan must keep judging (#119, H-0496).
+		case "$branch" in h-status-*) continue ;; esac
 		[ "$branch" = "main" ] && continue
 		[ "$branch" = "$current_branch" ] && continue
 		# One verdict per name. A branch that exists both locally and on origin is reported once,
