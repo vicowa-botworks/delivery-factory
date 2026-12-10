@@ -61,3 +61,33 @@
 - `docs/factory.md` is cited by the decision logs: append at EOF, or run
   `python3 scripts/check-decisions.py --citations docs/factory.md` first — the
   "ask what you are about to move" rule of AGENTS.md, measured on this branch.
+
+## 2026-12-10 — conflict resolution against main (unit conflict:120)
+
+- The merge: `origin/main` at `d227eb130` is merged in as `8bd19264f`
+  (parents `c7375e7f6` + `d227eb130`). The one conflict was `README.md` — this
+  branch's "Watching every instance" and main's "Watching repositories" (#113,
+  merged as #121) had been inserted at the same spot after "Running a pass by
+  hand". Both sections survive verbatim, watchlist first (the control every
+  pass asks before it spends a model second), dashboard second (the observation
+  lens). Rollback target for the merge: the pre-merge tip `c7375e7f6`.
+- The #119 row above ("The triage guard for `h-status-*` refs") is no longer
+  owed on this branch: main carries the guard — `factory/triage.sh:1148`
+  `case "$branch" in h-status-*) continue ;; esac` — and #119 was closed
+  2026-12-10T12:39:03Z (PR #122, `1451e1c4e`). What is now stale is the
+  disclosure itself: `docs/factory.md:3586` still reads "Until a guard lands"
+  and `README.md:190` still points at "the known triage collision". Correcting
+  that prose is owed to a follow-up unit — `docs/factory.md` is citation-hot
+  (anchored decision-log pointers into it at this merge), so it wants its own
+  committed judgement, not a doc edit smuggled into a merge.
+- Still owed from the review at `c7375e7f6` (hermesvicowa, REQUEST_CHANGES,
+  submitted 2026-12-10T10:40:58Z): the blocking `us_to_iso` item —
+  `factory/dashboard.sh:425` feeds microseconds to `time.gmtime()` (a garbage
+  year on the raw-µs form) and the systemd-259 human-readable form reads as
+  empty. The merge did not touch it; it is the next unit's work, and the PR
+  stays CHANGES_REQUESTED until it lands.
+- Cosmetic, noted not fixed: the leg-number `600-` is now shared by this
+  branch's `600-dashboard-read-path.sh` and main's `600-watchlist-gate.sh`.
+  The suite sources every leg file in byte order and the function prefixes
+  differ (`d600_` vs `g600_`), so nothing breaks; a rename is a convention
+  call for a follow-up, not this tick's.
