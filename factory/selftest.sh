@@ -86,7 +86,7 @@ HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # and the fence legs all do -- so nothing here needs them inherited, and `FACTORY_ID_MAX_AGE`
 # ambient would silently retune every reach arm.
 unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_ID_MAX_AGE \
-	FACTORY_MCP_FENCE OPENCODE_CONFIG_CONTENT
+	FACTORY_MCP_FENCE OPENCODE_CONFIG_CONTENT FACTORY_STATE_DIR
 # H-0407: the suite certifies the harness tree, and since H-0407 the default REFUSES an
 # implicit self-supervision -- so the suite says it explicitly, the accepted form for a
 # harness-owning tool. The value replicates the pre-split default (`_factory_main` over
@@ -130,7 +130,7 @@ export FACTORY_ROOT
 # `factory_units_dir` to `~/.config/systemd/user`: unsetting the name alone would still aim the read
 # at the operator's directory, just at a derived name. The name-blind arms were already load-bearing
 # here (the journalctl stub above); the installed-tree read is name-aware, and it does not merely read.
-unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR
+unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR FACTORY_STATE_DIR
 # #18 adds the installer pair to the same door, with a different shape of reason: an ambient
 # `FACTORY_HARNESS` survives common.sh's source-time binding (`${FACTORY_HARNESS:-…}`) and
 # `install-timer.sh` treats it as the tree under supervision -- so under a tick the install legs
@@ -442,6 +442,13 @@ FACTORY_LEDGER=$FACTORY_DIR/ledger
 # shellcheck disable=SC2034  # likewise: the lock and per-unit state live here
 FACTORY_RUN=$FACTORY_DIR/run
 FACTORY_HALT=$FACTORY_DIR/HALT
+# The state home joins the same fixture box (#112): common.sh's source-time derivation keys the
+# per-target state box off `$FACTORY_STATE_DIR`, and a leg that re-sources with its own pins would
+# otherwise resolve the OPERATOR's real state home and journal fixture rows into it. RE-BOUND, never
+# unset -- the H-0419 shape: an unset name still defaults, and the default is the live path.
+FACTORY_STATE_DIR=$work/state-home
+mkdir -p -- "$FACTORY_STATE_DIR"
+export FACTORY_STATE_DIR
 
 # halt_pair_problems TICK_SENTENCE TICK_LINES CONFLICT_SENTENCE CONFLICT_LINES
 #   One line per way the two markers the queue leaves behind differ from each other; empty when the
@@ -1608,14 +1615,14 @@ halt_call_sites_shaped
 # deleted -- which is exactly why the text half exists.
 scrub_at_the_door() {
 	local label="the tick attribution is scrubbed at the door" self="$HERE/selftest.sh" stripped
-	# The pattern names six variables because #489 added the installed-unit pair to the door: a run
-	# from a tick inherits `FACTORY_SERVICE_UNIT` (the unit exports it about itself), the shipped
-	# supervisor env list forwards it, `factory_service_unit`'s first arm honours it ahead of every
-	# derivation, and the stale-repair arm merges whatever tree the name resolves to -- the
-	# operator's checkout. A tick's `make verify` fast-forwarded the real tree 22 unjournalled times.
-	if grep -qE '^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR$' "$self"; then
+	# The pattern names seven variables: #489 added the installed-unit pair (a tick's `make verify`
+	# fast-forwarded the real tree 22 unjournalled times through it) and #112 the state home, because
+	# a leaked `FACTORY_STATE_DIR` would aim every fixture box at the live path: `FACTORY_SERVICE_UNIT`
+	# is inherited from the tick, `factory_service_unit` honours it ahead of every derivation, and the
+	# stale-repair arm merges whatever tree the name resolves to -- the operator's checkout.
+	if grep -qE '^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR FACTORY_STATE_DIR$' "$self"; then
 		pass=$((pass + 1))
-		printf '  ok    %-40s %s\n' "$label" 'the preamble clears LOG, both TICK variables, the scratch path and the installed-unit pair before any fixture runs'
+		printf '  ok    %-40s %s\n' "$label" 'the preamble clears LOG, both TICK variables, the scratch path, the installed-unit pair and the state home before any fixture runs'
 	else
 		fail=$((fail + 1))
 		printf '  FAIL  %-40s the preamble no longer unsets the tick'"'"'s attribution variables, so\n' "$label"
@@ -1625,8 +1632,8 @@ scrub_at_the_door() {
 	fi
 	mkdir -p -- "$work/scrub"
 	stripped=$work/scrub/selftest.sh
-	sed '/^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR$/d' "$self" >"$stripped"
-	if grep -qE '^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR$' "$stripped"; then
+	sed '/^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR FACTORY_STATE_DIR$/d' "$self" >"$stripped"
+	if grep -qE '^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR FACTORY_STATE_DIR$' "$stripped"; then
 		fail=$((fail + 1))
 		printf '  FAIL  %-40s the scan still finds the unset after its line is deleted, so the\n' "control: $label"
 		printf '          ok above matches something else and means nothing.\n'

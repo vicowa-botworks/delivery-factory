@@ -681,16 +681,19 @@ if [ "$DRY_RUN" = "1" ]; then
 	printf 'DRY-RUN  systemctl --user daemon-reload && systemctl --user enable --now %s.timer\n' "$NAME"
 	printf 'DRY-RUN  (or, if the timer is already active) systemctl --user daemon-reload && systemctl --user restart %s.timer\n' "$NAME"
 	if [ "$inst_rc" -eq 0 ] && [ "$inst_tree" != "$FACTORY_HARNESS" ]; then
-		# The part of an install that is not a file write: it moves which checkout the loop runs, and
-		# with it the journal, the ledger, the run lock and the HALT path (#260) -- every one of those
-		# lives beside the code, in `$FACTORY_DIR`, which is why a code move moves them. What a code
-		# move does NOT move is where the ticks work: the per-unit working trees derive from
+		# The part of an install that is not a file write: it moves which checkout the loop runs.
+		# What a code move does NOT move is the state box (#112): the journal, the ledger, the run
+		# lock and the HALT path live in the per-target box under `$FACTORY_STATE_DIR`, keyed by the
+		# target's repository, so they follow the target and stay put across this move -- and the
+		# legacy box beside the old code is honoured by that checkout alone until the box has its own
+		# components. What also stays is where the ticks work: the per-unit working trees derive from
 		# FACTORY_ROOT, the target (H-0407). Printed here too, because a dry run exists to show what
 		# the real one would do.
 		printf 'DRY-RUN  the loop MOVES from %s to %s\n' "$inst_tree" "$FACTORY_HARNESS"
-		printf 'DRY-RUN   (H-0407: the journal, ledger, run lock, worktree claims and the HALT path all\n'
-		printf 'DRY-RUN   live beside the harness, so they move with THIS move; the per-unit working\n'
-		printf 'DRY-RUN   trees derive from FACTORY_ROOT, the target, and stay where the target puts them)\n'
+		printf 'DRY-RUN   (#112: the journal, ledger, run lock and HALT path live in the per-target\n'
+		printf 'DRY-RUN   state box, keyed by the target -- they follow the target and stay put\n'
+		printf 'DRY-RUN   across THIS move; the per-unit working trees derive from FACTORY_ROOT,\n'
+		printf 'DRY-RUN   the target, and stay where the target puts them)\n'
 	fi
 	exit 0
 fi

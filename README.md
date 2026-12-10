@@ -96,23 +96,22 @@ prints every option.
 Everything hangs off one distinction, the two trees:
 
 - **the harness tree** — `$FACTORY_HARNESS`, a checkout of *this* repository.
-  It holds the code that runs, the agent configuration (`.opencode/`) the
-  coding harness resolves from its working directory, and the supervisor's
-  state box — journal, issue ledger, run lock, worktree claims, `HALT` marker
-  — because each defaults to a path beside the code that writes it. Override
-  any of them (`FACTORY_LOG`, `FACTORY_LEDGER`, `FACTORY_RUN`, `FACTORY_HALT`)
-  to move one.
+  It holds the code that runs and the agent configuration (`.opencode/`) the
+  coding harness resolves from its working directory. Override any state knob
+  (`FACTORY_LOG`, `FACTORY_LEDGER`, `FACTORY_RUN`, `FACTORY_HALT`) to move one.
 - **the target tree** — `$FACTORY_ROOT`, a checkout of the repository being
   delivered against. Per-unit working trees live beside it
   (`$FACTORY_TREES`, default `../wt` of the target's primary checkout).
 
-One consequence follows from where the state box sits: one harness checkout
-supervises one target's state. Arming a second target from the same checkout
-shares one ledger, one lock and one halt between two repositories — issue
-`#7` in one and `#7` in the other write the same ledger file, and a halt
-raised for either stops both. Per-target state is the next phase (below), so
-until then: one checkout per target, or point the four knobs at per-target
-paths.
+The supervisor's state box — journal, issue ledger, run lock, worktree claims,
+`HALT` marker — lives outside both trees, in the per-target state home
+`$FACTORY_STATE_DIR/<repo>/` (default `~/.local/state/factory/<repo>/`), keyed
+by the target's repository. Two checkouts of one repository share one box; two
+repositories never share one, so a halt raised for one target stops only that
+target. A box that already sits beside the code — an install upgrading from
+before this change — keeps its paths until the per-target home has its own
+components, and a knob set in the environment always keeps exactly the answer
+it was set to.
 
 The harness repository is **not** a target by default. Pointing the factory
 at its own source is a decision an operator makes explicitly
@@ -170,11 +169,12 @@ true.
 
 ### Where this is going
 
-The extraction (phase 1) and the harness/target split (phase 2) are done. The
-next phase — still the plan, not implemented: a `factory watch` / `unwatch`
-verb holding a watchlist of repositories (forge, url, reviewer team, budget,
-enabled per entry), per-target clones and state under
-`~/.local/state/factory/<repo>/`, and a per-project context brief injected
-into every tick so the agent starts each issue knowing the project it belongs
-to. Until that lands, "watched" means "a timer armed against it" — which is
-what the quick start above does.
+The extraction (phase 1), the harness/target split (phase 2) and the per-target
+state box (phase 3, first slice) are done: journal, ledger, run lock, worktree
+claims and the HALT marker live under `~/.local/state/factory/<repo>/`, keyed by
+the target, outside every tree. Still the plan, not implemented: a `factory
+watch` / `unwatch` verb holding a watchlist of repositories (forge, url,
+reviewer team, budget, enabled per entry), and a per-project context brief
+injected into every tick so the agent starts each issue knowing the project it
+belongs to. Until those land, "watched" means "a timer armed against it" —
+which is what the quick start above does.
