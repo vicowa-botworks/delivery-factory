@@ -91,3 +91,31 @@
   The suite sources every leg file in byte order and the function prefixes
   differ (`d600_` vs `g600_`), so nothing breaks; a rename is a convention
   call for a follow-up, not this tick's.
+
+## 2026-12-10 — second base sync against main (unit conflict:120, re-dispatched)
+
+- The merge: `origin/main` advanced 11 commits past the previous sync
+  (`d227eb130` -> `438b678be`) — the per-target state box (#112), its conformance
+  re-points, and the 140 `selftest.sh` citations re-aimed to the lines those
+  re-points shifted. Merged in as `a9312d269` (parents `287f9f8b9` + `438b678be`);
+  the rollback target for the merge is the pre-merge checkpoint `287f9f8b9`.
+- The one conflict was `docs/factory.md`: both sides appended at the same EOF
+  after the base's last line — main's "The state box belongs to the target, not
+  the checkout" (#112) and this branch's "The instance dashboard" (#115). Both
+  survive verbatim at H-0497's order: the state box first, the machinery the
+  dashboard reads defined before the lens over it, the dashboard second at EOF
+  as this branch placed it. `README.md` auto-merged — main's state-box prose
+  rewrite against this branch's dashboard subsection and Layout line, disjoint
+  ranges. No anchored citation points into either EOF section, so no pointer
+  moves; the decisions gate passed at the resolved tree before the merge commit
+  was taken (`check-decisions.py --citations`, rc 0, debt 361).
+- Still owed, carried forward from the section above and re-measured at this
+  merge: the stale "Until a guard lands" disclosure in `docs/factory.md` and the
+  matching `README.md` pointer (owed to a follow-up unit's committed judgement,
+  not a doc edit inside a merge); the blocking `us_to_iso` review item
+  (`factory/dashboard.sh:425`), which keeps the PR CHANGES_REQUESTED until it
+  lands; and the shared `600-` leg number between this branch's
+  `600-dashboard-read-path.sh` and main's `600-watchlist-gate.sh`.
+- The gate: `make verify` ran in this worktree over the merged tree (merge
+  `a9312d269` plus this page's commit); its last line is quoted in the tick's
+  hand-off and in the pull-request comment.
