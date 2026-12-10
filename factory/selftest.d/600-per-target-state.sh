@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# shellcheck disable=SC2154,SC2317
+# shellcheck disable=SC2016,SC2154,SC2317  # SC2016: every single-quoted string here is the inner shell's -- the bash -c and sed bodies quote $0, $(...) and \t for the callee, and expanding them in this one would be the bug
 # 600-per-target-state.sh -- the state box belongs to the target, not the checkout (#112).
 #
 # Beside the code, one harness checkout supervises one target's state: arming a second target from
