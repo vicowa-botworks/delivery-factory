@@ -26,9 +26,10 @@
 # header `watch` writes says the same). The file is written atomically -- mktemp in the target's own
 # directory and mv -- so a killed writer never leaves a half store and a reader never sees one.
 #
-# What is NOT here yet, and why: the gate that reads this store at activation (factory_watchlist_gate)
-# and the verbs that write it (factory_watch_verb) are the next two decisions on this issue. The
-# store's shape is settled first, because both of them are only as correct as the grammar below.
+# What is here on top of the grammar: the whole-store read every writer shares
+# (factory_watchlist_check, with its per-line accessor and grep) and the operator's hands
+# (factory_watch_verb: watch, unwatch, watch --list, all honouring --dry-run). The shape was settled
+# first, because all of them are only as correct as the grammar below.
 
 # The store's path. A knob in the FACTORY_HALT shape: the selftest plants one without reaching into
 # the operator's real state box, and a future state-root derivation can move it by re-pointing the
@@ -81,12 +82,15 @@ factory_watchlist_valid_line() {
 # mktemp in the target's own directory and mv: the rename is atomic within a filesystem, so a
 # reader never sees a half-written store and a writer killed mid-body leaves the old one standing.
 # The temp is in the target's directory, not /tmp, because a cross-filesystem mv is a copy, not a
-# rename, and the atomicity this exists for is the rename's.
+# rename, and the atomicity this exists for is the rename's. The `.tmp` suffix is for the same
+# reason the store itself is gitignored: the temp lives in the harness checkout while it lives, and
+# the checkout's hygiene gate must never read a writer's transient as untracked work -- `*.tmp` is
+# already an ignore rule, so the suffix costs nothing (#113).
 factory_watchlist_write() {
 	local dest=$1 body=$2 dir tmp
 	dir=$(dirname -- "$dest")
 	mkdir -p -- "$dir" || return 1
-	tmp=$(mktemp "$dir/.watchlist.XXXXXX") || return 1
+	tmp=$(mktemp --suffix=.tmp "$dir/.watchlist.XXXXXX") || return 1
 	if ! printf '%s\n' "$body" >"$tmp"; then
 		rm -f -- "$tmp"
 		return 1
@@ -96,4 +100,282 @@ factory_watchlist_write() {
 		return 1
 	}
 	return 0
+}
+
+# factory_watchlist_line_key <line> -> the key the line's canonical url names, or rc 1.
+#
+# Field 2 of a well-formed line. The caller validates first (factory_watchlist_valid_line), so the
+# field is there; the rc 1 is the belt for a caller that did not.
+factory_watchlist_line_key() {
+	local -a f=()
+	read -ra f <<<"${1-}"
+	[ "${#f[@]}" -eq 5 ] || return 1
+	factory_watch_key "${f[1]}"
+}
+
+# factory_watchlist_grep <body> <key> -> every entry line whose url names <key>, one per line.
+#
+# Blank and comment lines are not entries and never match. A malformed line matches nothing: the
+# store's integrity is factory_watchlist_check's job, and a grep that answered from broken bytes
+# would be a second opinion free to disagree with the first.
+factory_watchlist_grep() {
+	local body=$1 key=$2 line
+	local -a f=()
+	while IFS= read -r line; do
+		case $line in
+		'' | \#*) continue ;;
+		esac
+		read -ra f <<<"$line"
+		[ "${#f[@]}" -eq 5 ] || continue
+		[ "$(factory_watch_key "${f[1]}")" = "$key" ] || continue
+		printf '%s\n' "$line"
+	done <<<"$body"
+}
+
+# factory_watchlist_check <body> -> 0 when every entry line is whole and no key repeats.
+#
+# The whole-store read: the grammar one line at a time (factory_watchlist_valid_line) plus the one
+# rule no single line can carry -- a key may appear once. The first problem goes to stderr named by
+# line number, because the fix is a hand edit and the file explains itself. Every writer asks this
+# before it rewrites -- a writer that carried a malformed line forward would launder it as bytes
+# that survived a write -- and so does the activation gate: one definition, three readers, one
+# refusal.
+factory_watchlist_check() {
+	local body=$1 n=0 line key seen=''
+	while IFS= read -r line; do
+		n=$((n + 1))
+		case $line in
+		'' | \#*) continue ;;
+		esac
+		if ! factory_watchlist_valid_line "$line"; then
+			printf 'factory: %s line %d is malformed: %s\n' "$FACTORY_WATCHLIST" "$n" "$line" >&2
+			return 1
+		fi
+		key=$(factory_watchlist_line_key "$line") || return 1
+		case " $seen " in
+		*" $key "*)
+			printf 'factory: %s line %d repeats the key %s\n' "$FACTORY_WATCHLIST" "$n" "$key" >&2
+			return 1
+			;;
+		esac
+		seen="$seen $key"
+	done <<<"$body"
+	return 0
+}
+
+# factory_watch_add <key> <team> <budget> <disabled> <dry> -> append the entry, or refuse.
+#
+# The defaults are the harness's own, not new numbers: the team is the review target the supervisor
+# already addresses asks to (factory_review_target, in its `team:`/`user:` form), the budget is the
+# current tick ceiling (FACTORY_TICK_TIMEOUT), and the entry is enabled. A team with spaces is
+# refused because the store is one space-separated grammar and a space would silently split the
+# field. A budget that is not a positive whole number is refused by the same grammar the validator
+# enforces, so nothing can be written that a later read would reject.
+factory_watch_add() {
+	local key=$1 team=$2 budget=$3 disabled=$4 dry=$5
+	local body='' forge canon enabled newline out
+	if [ -z "$team" ]; then
+		team=$(factory_review_target)
+	fi
+	if [ -z "$team" ]; then
+		printf 'factory: no reviewer team configured -- pass --team, or set FACTORY_REVIEWER_TEAM or FACTORY_REVIEWER\n' >&2
+		return 2
+	fi
+	case $team in
+	*[[:space:]]*)
+		printf 'factory: the team must not contain spaces -- the store is one space-separated grammar: %s\n' "$team" >&2
+		return 2
+		;;
+	esac
+	if [ -z "$budget" ]; then
+		budget=$FACTORY_TICK_TIMEOUT
+	fi
+	if [[ ! $budget =~ ^[1-9][0-9]*$ ]]; then
+		printf 'factory: the budget is whole seconds, a positive integer, got: %s\n' "$budget" >&2
+		return 2
+	fi
+	if [ -f "$FACTORY_WATCHLIST" ]; then
+		body=$(cat -- "$FACTORY_WATCHLIST") || {
+			printf 'factory: cannot read %s\n' "$FACTORY_WATCHLIST" >&2
+			return 1
+		}
+	else
+		body='# factory watchlist (#113) -- one repository per line:'
+		body+=$'\n#   <forge> <url> <team> <budget> <enabled>'
+		body+=$'\n# written by `factory.sh watch`; hand-editable, and every read validates the whole file.'
+	fi
+	factory_watchlist_check "$body" || return 1
+	if [ -n "$(factory_watchlist_grep "$body" "$key")" ]; then
+		printf 'factory: %s is already watched -- unwatch it first, or hand-edit the entry\n' "$key" >&2
+		return 1
+	fi
+	forge=${key%%/*}
+	canon="https://$key"
+	enabled=yes
+	if [ "$disabled" = 1 ]; then
+		enabled=no
+	fi
+	newline="$forge $canon $team $budget $enabled"
+	if [ "$dry" = 1 ]; then
+		printf 'DRY-RUN watch: would append to %s:\n%s\n' "$FACTORY_WATCHLIST" "$newline"
+		return 0
+	fi
+	if [ -n "$body" ]; then
+		out="$body
+$newline"
+	else
+		out=$newline
+	fi
+	factory_watchlist_write "$FACTORY_WATCHLIST" "$out" || {
+		printf 'factory: could not write %s\n' "$FACTORY_WATCHLIST" >&2
+		return 1
+	}
+	printf '%s\n' "$newline"
+	return 0
+}
+
+# factory_watch_unwatch <key> <dry> -> remove the entry, or refuse.
+#
+# Removal is by key, so whatever form the url was typed in, the entry `watch` wrote under the
+# canonical form is the one that goes. An absent store is a refusal, not a success: the operator
+# believes something was removed, and "there was nothing to remove" is a different sentence. The
+# rebuilt body keeps every line that is not the entry -- comments and blank lines included -- so a
+# hand-edited file survives its own store's verbs.
+factory_watch_unwatch() {
+	local key=$1 dry=$2
+	local body line kept='' first=1 row
+	[ -f "$FACTORY_WATCHLIST" ] || {
+		printf 'factory: no watchlist at %s -- nothing to unwatch\n' "$FACTORY_WATCHLIST" >&2
+		return 1
+	}
+	body=$(cat -- "$FACTORY_WATCHLIST") || {
+		printf 'factory: cannot read %s\n' "$FACTORY_WATCHLIST" >&2
+		return 1
+	}
+	factory_watchlist_check "$body" || return 1
+	line=$(factory_watchlist_grep "$body" "$key")
+	if [ -z "$line" ]; then
+		printf 'factory: %s is not on the watchlist\n' "$key" >&2
+		return 1
+	fi
+	if [ "$dry" = 1 ]; then
+		printf 'DRY-RUN unwatch: would remove from %s:\n%s\n' "$FACTORY_WATCHLIST" "$line"
+		return 0
+	fi
+	while IFS= read -r row; do
+		if [ "$row" = "$line" ]; then
+			continue
+		fi
+		if [ "$first" = 1 ]; then
+			kept=$row
+			first=0
+		else
+			kept="$kept
+$row"
+		fi
+	done <<<"$body"
+	factory_watchlist_write "$FACTORY_WATCHLIST" "$kept" || {
+		printf 'factory: could not write %s\n' "$FACTORY_WATCHLIST" >&2
+		return 1
+	}
+	printf '%s\n' "$line"
+	return 0
+}
+
+# factory_watch_verb -- the operator's hands on the store (#113).
+#
+# factory.sh's argument loop routes `watch` and `unwatch` here and exits with the return code:
+#
+#   factory.sh watch <url> [--team T] [--budget N] [--disabled]   add an entry
+#   factory.sh watch --list                                       print the store verbatim
+#   factory.sh unwatch <url>                                      remove an entry
+#
+# The url may be any form factory_repo_key accepts -- https, ssh, scp, with or without .git -- and
+# the entry is stored under the canonical https://host/owner/name the key derives, so `unwatch`
+# finds what `watch` wrote whatever form either was typed in. `--list` prints the store verbatim:
+# a second rendering is a second thing free to disagree with the first.
+#
+# A key already on the list is refused, not updated -- the way to change an entry is unwatch then
+# watch, or the hand edit the grammar allows. Both writers refuse to write to a store carrying a
+# malformed line or a repeated key (factory_watchlist_check names the line), because a rewrite
+# through broken bytes is how a hand-editing mistake becomes a shipped one.
+#
+# --dry-run, before or after the verb, prints the line that would change and writes nothing -- the
+# house rule a rehearsal answers the same questions and writes nothing.
+factory_watch_verb() {
+	local verb=${1-}
+	shift || true
+	local url='' team='' budget='' disabled=0 list=0 dry=${DRY_RUN:-0} arg
+	while [ $# -gt 0 ]; do
+		arg=$1
+		case $arg in
+		--team)
+			if [ $# -lt 2 ] || [ -z "${2-}" ]; then
+				printf 'factory: %s wants a value\n' "$arg" >&2
+				return 2
+			fi
+			team=$2
+			shift
+			;;
+		--budget)
+			if [ $# -lt 2 ] || [ -z "${2-}" ]; then
+				printf 'factory: %s wants a value\n' "$arg" >&2
+				return 2
+			fi
+			budget=$2
+			shift
+			;;
+		--disabled) disabled=1 ;;
+		--list) list=1 ;;
+		--dry-run) dry=1 ;;
+		-*)
+			printf 'factory: unknown option for %s: %s\n' "$verb" "$arg" >&2
+			return 2
+			;;
+		*)
+			if [ -n "$url" ]; then
+				printf 'factory: %s takes one url, got two: %s %s\n' "$verb" "$url" "$arg" >&2
+				return 2
+			fi
+			url=$arg
+			;;
+		esac
+		shift
+	done
+	case $verb in
+	watch | unwatch) ;;
+	*)
+		printf 'factory: unknown watch verb: %s\n' "$verb" >&2
+		return 2
+		;;
+	esac
+
+	if [ "$verb" = watch ] && [ "$list" = 1 ]; then
+		if [ -n "$url" ] || [ -n "$team" ] || [ -n "$budget" ] || [ "$disabled" = 1 ]; then
+			printf 'factory: watch --list takes no url, --team, --budget or --disabled\n' >&2
+			return 2
+		fi
+		if [ ! -f "$FACTORY_WATCHLIST" ]; then
+			printf 'watchlist: none at %s -- nothing is watched\n' "$FACTORY_WATCHLIST"
+			return 0
+		fi
+		cat -- "$FACTORY_WATCHLIST"
+		return 0
+	fi
+
+	if [ -z "$url" ]; then
+		printf 'factory: %s wants a url\n' "$verb" >&2
+		return 2
+	fi
+	local key
+	key=$(factory_watch_key "$url") || {
+		printf 'factory: %s is not a repository url -- no host/owner/name in it\n' "$url" >&2
+		return 2
+	}
+
+	if [ "$verb" = unwatch ]; then
+		factory_watch_unwatch "$key" "$dry"
+		return $?
+	fi
+	factory_watch_add "$key" "$team" "$budget" "$disabled" "$dry"
 }

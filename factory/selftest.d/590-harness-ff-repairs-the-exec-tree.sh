@@ -275,7 +275,7 @@ it590_genroot=$it590_work/genrepo
 it590_genarm() {
 	rm -rf "$it590_genroot"
 	mkdir -p "$it590_genroot/factory" || return 1
-	cp -- "$HERE/common.sh" "$HERE/factory.sh" "$it590_genroot/factory/" || return 1
+	cp -- "$HERE/common.sh" "$HERE/watchlist.sh" "$HERE/factory.sh" "$it590_genroot/factory/" || return 1
 	git init -q "$it590_genroot" >/dev/null 2>&1 || return 1
 	git -C "$it590_genroot" config user.email fixture@invalid || return 1
 	git -C "$it590_genroot" config user.name fixture || return 1

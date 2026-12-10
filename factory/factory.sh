@@ -42,7 +42,7 @@
 #      and the next activation (seconds away) runs the merged code (#342). Like the halt code it is
 #      listed in the unit's `SuccessExitStatus=`: it is a decision, not a failure.
 #
-# usage: factory.sh [--dry-run] [--max-ticks N] [--budget SECS] [--once] [--status]
+# usage: factory.sh [--dry-run] [--max-ticks N] [--budget SECS] [--once] [--status] | watch <url> | unwatch <url> | watch --list
 set -euo pipefail
 
 # shellcheck source=./common.sh
@@ -61,6 +61,15 @@ usage: factory.sh [--dry-run] [--max-ticks N] [--budget SECS] [--once] [--status
 --status      print one verdict -- WORKING, IDLE, HALTED, STALE, HARNESS-STALE or STALLED -- then the halt state and
               the ledger, and exit without reading GitHub. The verdict is local state only: the halt of
               9 Nov was exactly the moment a read of GitHub was not the useful one.
+watch <url>   add a repository to the watchlist -- one entry per line: forge, canonical url, reviewer
+              team, budget in seconds, enabled. --team T, --budget SECS and --disabled set the fields;
+              the url may be any form the origin check accepts. The entry is refused, not updated, when
+              the key is already watched.
+unwatch <url> remove a repository from the watchlist; the url finds the entry in whatever form either
+              was typed in. An absent store is a refusal, not a success.
+watch --list  print the watchlist verbatim -- what is in the store, nothing a second rendering can
+              disagree with.
+              Both verbs honour --dry-run: the line that would change is printed, nothing is written.
 
 A tick runs the `factory` agent in a per-unit worktree through
 `opencode run --auto --agent factory`. The instruction tells it to stop at the pull request and
@@ -185,6 +194,15 @@ EOF
 		;;
 	-h | --help)
 		usage
+		exit 0
+		;;
+	watch | unwatch)
+		# The verbs of #113: the operator's hands on the watchlist, and nothing else. The verb
+		# exits here, before the preflight and the pass, because watching a repository is not a
+		# pass -- it needs neither GitHub nor the run lock, and it answers in the store's own
+		# grammar. The rc is the verb's: 2 for an argument the grammar refuses, 1 for a state it
+		# refuses (already watched, not watched, a malformed store), 0 for the change or the list.
+		factory_watch_verb "$@" || exit $?
 		exit 0
 		;;
 	*)

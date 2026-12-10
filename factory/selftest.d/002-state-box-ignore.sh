@@ -140,7 +140,7 @@ sbox_box_under_the_rules() {
 	mkdir -p "$code/factory" "$tgt" || return 1
 	git init -q -b main "$code" || return 1
 	git -C "$code" config user.email state-box@example.invalid
-	cp "$HERE/common.sh" "$code/factory/common.sh" || return 1
+	cp "$HERE/common.sh" "$HERE/watchlist.sh" "$code/factory/" || return 1
 	cp "$HERE/escalation-label.sh" "$code/factory/" || return 1
 	git init -q -b main "$tgt" || return 1
 	git -C "$tgt" config user.email state-box@example.invalid
