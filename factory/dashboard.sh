@@ -166,7 +166,7 @@ dashboard_local_snapshot() { # <name> <checkout-path> -> one JSON object on stdo
 	local name=$1 path=$2
 	local halt_set=0 halt_reason='' halt_age='' holder=''
 	local jline='' tick_at='' tick_verb='' tick_unit='' tick_tree='' tick_log=''
-	local utimer='' uservice='' f es t_active='' t_last='' t_next='' t_state='none-armed'
+	local utimer='' uservice='' candidate='' f es t_active='' t_last='' t_next='' t_state='none-armed'
 	local head_sha='' origin_sha='' behind='' origin_state='absent'
 	local froot='' target_url='' repo='' repo_source='none'
 	local mem_avail='' swap_free='' swap_total=''
@@ -196,13 +196,16 @@ dashboard_local_snapshot() { # <name> <checkout-path> -> one JSON object on stdo
 	# The unit armed to exec this checkout: the .service whose ExecStart is this tree's
 	# factory.sh, the mapping #260 installed and factory_installed_tree reads. The timer's own
 	# state is asked of the manager; a box without systemctl answers unknown, and a checkout
-	# with no unit answers none-armed.
+	# with no unit answers none-armed. The service is named only on a match -- a loop variable
+	# that survives the loop unmatched lets every checkout read some other instance's unit,
+	# which is how the publish-path fixture saw the live box's FACTORY_ROOT as its own project.
 	for f in "$DASH_UNITS_DIR"/*.timer; do
 		[ -e "$f" ] || continue
-		uservice=${f%.timer}.service
-		[ -f "$uservice" ] || continue
-		es=$(grep -m1 '^ExecStart=' "$uservice" | cut -d= -f2- || true)
+		candidate=${f%.timer}.service
+		[ -f "$candidate" ] || continue
+		es=$(grep -m1 '^ExecStart=' "$candidate" | cut -d= -f2- || true)
 		if [ "$es" = "$path/factory/factory.sh" ]; then
+			uservice=$candidate
 			utimer=${f##*/}
 			t_state='unknown'
 			if command -v systemctl >/dev/null 2>&1; then
