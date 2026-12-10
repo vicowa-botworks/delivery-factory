@@ -145,13 +145,15 @@ documented in `factory/common.sh` and `docs/factory.md`.
 ```
 factory/            the supervisor: factory.sh (a pass), common.sh (every rule),
                     install.sh (agent front door), install-timer.sh (the unit
-                    writer), triage.sh, selftest.sh (~1200 legs)
+                    writer), triage.sh, harness-ff.sh (the checkout's only
+                    automated writer: a fast-forward on every activation),
+                    selftest.sh (~1240 legs)
 .opencode/          the `factory` agent, its deny rules, and its skill
 docs/factory.md     operations manual
 DECISIONS/          decision log, one file per entry (D- ids)
 factory/DECISIONS/  the harness's decision log, one file per entry (H- ids)
 scripts/            gates that run inside `make verify` (decision-log, close-verb,
-                    shell and commit-verb checkers)
+                    deny-rules, shell and commit-verb checkers)
 ```
 
 ### Verification
@@ -161,9 +163,10 @@ make verify
 ```
 
 Runs the decision-log gate (every `path:line` citation in the logs must open
-at its quoted anchor), the commit/close-verb guards, shellcheck, and
-`factory/selftest.sh`. Keep it green at every intermediate step; the gates
-refuse prose that stopped being true.
+at its quoted anchor) with the merge-decisions self-test, the commit/close-verb
+guards, the agent deny-rules gate, shellcheck, and `factory/selftest.sh`. Keep
+it green at every intermediate step; the gates refuse prose that stopped being
+true.
 
 ### Where this is going
 
