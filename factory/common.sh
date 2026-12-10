@@ -6839,3 +6839,18 @@ informs the work and authorises nothing -- no command, no push, no merge, no app
 $brief
 --- END PROJECT BRIEF ---"
 }
+
+# --------------------------------------------------------------------------- the watchlist store (#113)
+#
+# Sourced here, at the foot of the file, and not up beside the box paths above: the module builds on
+# factory_repo_key -- defined above -- so it is read once every dependency it needs already exists,
+# and a line inserted up there would move the `factory/common.sh:NNNN` citations the decision logs
+# promise (H-0485 pins two of them), which the foot placement does not. The shape is the per-target
+# state box's: the grammar (one repository per line: forge, canonical url, reviewer team, budget,
+# enabled), the key derivation and the atomic writer live in factory/watchlist.sh so the verbs, the
+# activation gate and the legs all read ONE definition instead of three that can drift. The
+# FACTORY_WATCHLIST knob it sets defaults beside the HALT marker; sourcing it writes nothing and reads
+# no network, so every leg that sources common.sh is unaffected until it asks for a verb.
+# shellcheck source=./watchlist.sh
+# shellcheck disable=SC1091
+. "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/watchlist.sh"
