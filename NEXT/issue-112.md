@@ -17,4 +17,4 @@ Written 10 Dec 2026 from the worktree `/home/aibot/prj/wt/issue-112`, branch `is
 
 - Do not add a migration: the no-auto-move rule is the design (H-0491). An upgrade loses nothing without one.
 - Do not unset `FACTORY_STATE_DIR` at the suite door without the re-pin at `factory/selftest.sh`'s fixture box: an unset name still defaults, and the default is the live path (#18's shape, H-0419).
-- Leg numbers: this wave takes 600; the next unit counts from 601. (Corrected 10 Dec, before the first push: main now carries 597-599 itself — #114 merged via PR #118 — so main's ceiling is 599, not the 598 this line first read.)
+- Leg numbers: this wave takes 600; the next unit counts from 602. (Corrected twice 10 Dec, before the first push. First: #114 merged via PR #118 so main carries 597-599 itself, ceiling 599 not the 598 this line first read. Second: #113 merged via PR #121 carrying 599-watch-verb and 600-watchlist-gate — the 600 number is now shared with this wave's 600-per-target-state, the filenames differ so both are sourced, exactly as main's two 599 files show — while issue-119's open PR #122 reserves 601-h-status-scan-exclusion, so 602 is the next free slot.)
