@@ -110,9 +110,11 @@ One consequence follows from where the state box sits: one harness checkout
 supervises one target's state. Arming a second target from the same checkout
 shares one ledger, one lock and one halt between two repositories — issue
 `#7` in one and `#7` in the other write the same ledger file, and a halt
-raised for either stops both. Per-target state is the next phase (below), so
-until then: one checkout per target, or point the four knobs at per-target
-paths.
+raised for either stops both. Per-target state is the next phase (below); the
+one piece of it that exists today is the project brief (#114) — kept outside
+every tree at `$FACTORY_STATE_DIR/<repo>/brief.md`, read per target at
+dispatch time. Until the phase lands: one checkout per target, or point the
+four knobs at per-target paths.
 
 The harness repository is **not** a target by default. Pointing the factory
 at its own source is a decision an operator makes explicitly
@@ -170,11 +172,13 @@ true.
 
 ### Where this is going
 
-The extraction (phase 1) and the harness/target split (phase 2) are done. The
-next phase — still the plan, not implemented: a `factory watch` / `unwatch`
-verb holding a watchlist of repositories (forge, url, reviewer team, budget,
-enabled per entry), per-target clones and state under
-`~/.local/state/factory/<repo>/`, and a per-project context brief injected
-into every tick so the agent starts each issue knowing the project it belongs
-to. Until that lands, "watched" means "a timer armed against it" — which is
-what the quick start above does.
+The extraction (phase 1), the harness/target split (phase 2) and the
+per-project context brief (#114) are done. The rest of the next phase — still
+the plan, not implemented: a `factory watch` / `unwatch` verb holding a
+watchlist of repositories (forge, url, reviewer team, budget, enabled per
+entry), and per-target clones and state under `~/.local/state/factory/<repo>/`
+(#112, #113). The brief's home is already that directory —
+`$FACTORY_STATE_DIR/<repo>/brief.md`, keyed by the repository's identity and
+read at dispatch time into every tick of that target; missing or empty, it
+changes nothing observable. Until the watchlist lands, "watched" means "a
+timer armed against it" — which is what the quick start above does.

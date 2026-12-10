@@ -1868,6 +1868,24 @@ the tick ends; anything meant to survive belongs in a commit, in the tree."
 		log_event "SCRATCH-FAILED $unit mktemp -d under ${TMPDIR:-/tmp} refused; the tick is dispatched with no scratch directory and no sentence naming one"
 	fi
 
+	# The project context brief (#114): what this project is and where it is going, in the
+	# maintainers' own words, from the per-target state home (`factory_project_brief` in common.sh).
+	# The target is the queue's repository -- the same resolution `factory_worktree` cut this tree
+	# through -- so a fleet of targets each carries its own brief and one target's words never reach
+	# another's tick. Every failure of the read answers the empty string and dispatches the tick
+	# exactly as it would have without the feature: #114's acceptance is that a missing or empty brief
+	# changes nothing observable, and a state home that cannot be read is a missing brief, never a
+	# reason to stop a unit that is ready to work.
+	local brief_target='' brief_note=''
+	brief_target=$(factory_worktree_target '' 2>/dev/null) || brief_target=''
+	brief_note=$(factory_brief_note "$brief_target") || brief_note=''
+	if [ -n "$brief_note" ]; then
+		# One journal line per injection, because the question a human asks after planting a brief is
+		# "did it reach the tick?" -- and the injection that quietly stops happening is the same
+		# silence the H-0409 journal rule exists to end. No brief, no line: absence is the default.
+		log_event "BRIEF-INJECTED $unit target=$(factory_repo_key "$brief_target") file=$(factory_project_brief_file "$brief_target")"
+	fi
+
 	# `--auto` approves permissions that are not explicitly denied; the deny rules in
 	# .opencode/opencode.jsonc are what bounds that, and the `factory` agent denies `question`, so a
 	# headless tick cannot stall on an answer nobody is there to give. See the skill for what it is
@@ -1924,7 +1942,7 @@ the tick ends; anything meant to survive belongs in a commit, in the tree."
 Work only in this directory: $tree (branch \`$branch\`). Follow .opencode/skills/factory/SKILL.md
 exactly: checkpoint before a judgement call, one decision per commit carrying its own \`Decision:\`
 trailer, DECISIONS.md updated in the same commit as what it decides, and stop once the pull request
-is open or updated. Merging belongs to the supervisor and is denied to you.$scratch_note" \
+is open or updated. Merging belongs to the supervisor and is denied to you.$scratch_note$brief_note" \
 		</dev/null 9>&- >"$log" 2>&1 || status=$? # H-0454: a tick must not inherit the run lock's fd 9
 
 	# Teardown (#415): the scratch dies with the tick, on every path out of the session -- delivered,
