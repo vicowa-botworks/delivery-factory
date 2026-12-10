@@ -29,9 +29,12 @@ k600_root=$work/state600
 k600_fix=$work/state600-fix
 
 k600_init_repo() { # <dir> <origin-url> -> a repository whose origin names the URL; no commit needed
+	# Fresh every time: leg 2 re-runs leg 1's fixture on targets that already exist, and a second
+	# `remote add origin` on a repo that already has one is an error, not an idempotence.
+	rm -rf -- "$1" || return 1
 	mkdir -p -- "$1" || return 1
 	git init -q -- "$1" || return 1
-	git -C -- "$1" remote add origin "$2" || return 1
+	git -C "$1" remote add origin "$2" || return 1
 }
 
 # k600_knobs <harness-factory-dir> <target-dir> <state-home> -> the four knobs, one word per line.
@@ -62,9 +65,11 @@ k600_two_targets_disjoint() {
 	b=$(k600_knobs "$k600_fix/harness/factory" "$k600_fix/targetB" "$k600_root") || {
 		k600_say 'the source for target B failed'; return 1; }
 	# The key is the repository, and the directory name is the slug expression the target cache and
-	# the #114 brief already use -- so both ends are pinned, not just the inequality.
-	if [ "$a" != "$b" ] || ! printf '%s\n' "$a" | grep -qv "^$k600_root/example.test-acme-a/" ||
-		! printf '%s\n' "$b" | grep -qv "^$k600_root/example.test-acme-b/"; then
+	# the #114 brief already use -- so both ends are pinned, not just the inequality. Fail on equal
+	# boxes, and on any knob that left its own target's slug directory: `grep -qv` answers 0 the
+	# moment one line is OUTSIDE the prefix, which is the finding.
+	if [ "$a" = "$b" ] || printf '%s\n' "$a" | grep -qv "^$k600_root/example.test-acme-a/" ||
+		printf '%s\n' "$b" | grep -qv "^$k600_root/example.test-acme-b/"; then
 		k600_say "target A resolved:"; printf '%s\n' "$a" | sed 's/^/              /' >&2
 		k600_say "target B resolved:"; printf '%s\n' "$b" | sed 's/^/              /' >&2
 		k600_say 'want all four knobs under their own slug directory: example.test-acme-a / example.test-acme-b'
@@ -175,11 +180,13 @@ k600_explicit_knobs_keep_their_answer() {
 
 k600_nameless_box_keeps_today() {
 	# The fixture shape: nothing on this box names a repository. The derivation answers nothing and
-	# the knobs keep today's behaviour exactly -- the legacy default beside the code.
-	rm -rf -- "$k600_root" "$k600_fix/harness" || return 1
-	mkdir -p -- "$k600_fix/harness/factory/log" || return 1
+	# the knobs keep today's behaviour exactly -- the legacy default beside the code. The target gets
+	# its own nameless directory here: targetA has named example.test/acme/a.git since the first leg
+	# and the belt control below still reads it, so reusing it would name a repository after all.
+	rm -rf -- "$k600_root" "$k600_fix/harness" "$k600_fix/targetNameless" || return 1
+	mkdir -p -- "$k600_fix/harness/factory/log" "$k600_fix/targetNameless" || return 1
 	local out log
-	out=$(k600_knobs "$k600_fix/harness/factory" "$k600_fix/targetA" "$k600_root") || {
+	out=$(k600_knobs "$k600_fix/harness/factory" "$k600_fix/targetNameless" "$k600_root") || {
 		k600_say 'the source failed'; return 1; }
 	log=$(printf '%s\n' "$out" | sed -n 1p)
 	if [ "$log" != "$k600_fix/harness/factory/log" ]; then
