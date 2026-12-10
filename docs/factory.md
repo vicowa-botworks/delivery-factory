@@ -3520,3 +3520,104 @@ own work, and the rendered `TimeoutStartSec=` carries the hook's fetch-and-merge
 the start job, under the start deadline. A start job that FAILS skips the post-exec — systemd runs ExecStartPost only on
 a successful start — so a crash-looping pass never repairs itself, and the hand pull stays the floor for that case.
 `run/lock` still fences supervisors and not an editor left open in the checkout, which is the limit `H-0458` states.
+## The instance dashboard: one read-only view of every instance and every queue (#115)
+
+`factory/dashboard.sh` answers, in one table or in `--json`, the question an operator
+asks when several factory instances are running: which are alive, what each one's queue
+is doing, and where the budget goes. It reads; the one write is `--publish`, below.
+The decisions behind the shape are `H-0492` (the tool), `H-0493` (the publish path) and
+`H-0494` (the budget ledger). Every knob is an environment override with a default read in
+`factory/dashboard.sh`, not in `common.sh`: `FACTORY_DASHBOARD_REGISTRY`, `_UNITS_DIR`,
+`_STATE_DIR`, `_CACHE_DIR`, `_CACHE_TTL`, `_API`, `_GIT_HOST`, `_FETCH_TIMEOUT`, `_TRUNK` and
+`_SELF_CHECKOUT` (the `@self@` local locator).
+
+### What each column measures
+
+Per instance -- a `local` entry is a harness checkout on this box:
+
+- **pass** -- the holder of `factory/run/lock` (`fuser`, first pid wins), or `idle`;
+- **HALT** -- the marker and its age, when set;
+- **origin** -- the checkout's HEAD against `origin/<trunk>`: `measured` when this run
+  fetched, `unfetched` under `--no-fetch`, `fetch-failed` when the fetch was refused;
+- **last tick** -- the last `TICK-*` line of `factory/log/supervisor.log`;
+- **queue** -- the open-issue count of the project the instance derived;
+- **health** -- the timer unit armed to exec this checkout (the `.service` whose
+  `ExecStart` is this tree's `factory.sh`, the mapping #260 installed), its manager
+  state, and free memory and swap. A checkout with no unit answers `none-armed`, and
+  the service is named only on a match: a loop variable that survives the loop unmatched
+  lets every checkout read some other instance's unit -- measured in the fixture harness
+  before it landed, where a fake checkout saw the live box's `FACTORY_ROOT` as its own.
+
+Per project: open issues, open PRs, the newest `updated_at` across both, and the
+anonymous rate budget (`rem=`). Mergeability and the requested reviewers come from one
+single-PR GET per open PR -- the list endpoint answers `mergeable=null` for every row
+(#223) -- and a row the budget refused to fetch says `unknown (rate budget: not
+fetched)` rather than guessing.
+
+### The registry
+
+`factory/dashboard-registry.conf`, one entry per line: `<name> local <checkout-path>`
+or `<name> remote <repo>[@<ref>]`. A line the dashboard cannot read is refused with its
+line number -- a registry line the operator believes must not pass silently. `@self@` as
+a local locator is the checkout the script runs from. A remote locator is `owner/name`
+on the configured host (`FACTORY_DASHBOARD_GIT_HOST`, default `github.com`), a git URL,
+or a path, optionally with the ref under `refs/heads/` holding the snapshot (default
+`h-status-<name>`).
+
+### Publishing: the one write
+
+`--publish` commits a JSON snapshot of this checkout's view -- its local instance row
+and the project rows polled at publish time -- as a chained commit onto
+`refs/heads/h-status-<name>` on that checkout's origin. The ref is append-only: every
+publish chains on the ref's current tip, and the push is never a force, so a race
+between two publishers is lost honestly and the next cadence wins (H-0493). The first
+publish creates the ref with an orphan commit; there is no trunk history on it. The
+push is git-first -- `git push` works wherever credentials exist, and on a fixture's
+local bare origin -- and on a box where raw push has no credential (measured on this
+one) the broker's push is the fallback door; its allowlist covers `refs/heads/h-*`.
+Neither door is a dependency the other rules out: either alone would leave a box behind.
+
+A remote instance is read back through a throwaway repo that fetches the ref into
+FETCH_HEAD: an explicit refspec creates no remote-tracking ref anywhere, so the
+harness checkout's branch inventory never sees the snapshot. The row renders as-of its
+publish, labelled with its age; a published row is never presented as live, and an
+unreachable ref is an error row, not an empty one.
+
+**The known collision, deferred to its own decision.** `factory/triage.sh` scans every
+`refs/remotes/origin/*` ref and reports a PR-less branch as `branch_without_pr`, a
+dispatched class. A status ref materialized by a full fetch -- the standard refspec
+takes any branch on origin -- carries an orphan history with no merge base against
+main, so triage reads it as `content not comparable to main` and gives it a row on
+every pass after the first publish. Until a guard lands (excluding `h-status-*` from
+the branch scan, or giving the ref its own class), publishing against an origin that
+a triage pass scans is a decision to accept that row; this dashboard ships the publish
+path and the read path, and the guard is tracked as its own work rather than smuggled
+in here.
+
+### The rate budget
+
+The anonymous API is 60 requests/hour per IP, shared by every process on the box --
+units, the approval sweep, every dashboard run -- so the ledger is per-box too
+(H-0494). One full poll of one project costs `2 + open PRs` requests. Every response
+carries `X-RateLimit-Remaining`; the dashboard reads it as the budget's own ledger,
+tracks it run-wide across every project a poll touches, and refuses a poll the budget
+cannot pay for. The refusal falls back to the cache under the state home --
+`~/.local/state/factory/dashboard-cache`, one per box, outside every tree, so a probe
+can never leave untracked dirt in a worktree (#415's class) and every checkout's poll
+feeds the same fallback -- labelled with its age and bounded by a 600 s TTL
+(`FACTORY_DASHBOARD_CACHE_TTL`). With no cache the row is an error naming the budget
+and the cache's state. `--cache-only` serves any age, labelled; `--fresh` never reads
+the cache; the two together are refused as opposite answers to the same question.
+Cached rows are always labelled with their age and are never presented as live.
+
+### The leg
+
+`factory/selftest.d/600-dashboard-read-path.sh` pins the contract against fixtures
+only -- an empty units dir, a dead API port, scratch registry and cache: the registry
+refuses what it cannot read, naming the line; a fixture checkout answers every local
+field; the budget arithmetic pins `2 + open PRs`; the cache labels its age and honours
+its TTL; `--cache-only` answers an error row, never an empty table; and the read-only
+pin -- the only push invocations ride `refs/heads/h-status-*`, never a force, and no
+GitHub write verb exists in the file -- in text and in a mutant that plants a force
+push and demands the scan fire.
+
