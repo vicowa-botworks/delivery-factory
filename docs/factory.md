@@ -2110,6 +2110,7 @@ answering in a shell that has never sourced the harness.
 | `FACTORY_REVIEWER` | `hermesvicowa` | the individual a review is requested from -- used only when the team is set empty (`FACTORY_REVIEWER_TEAM=`), which is how a repository with no org team overrides this one |
 | `FACTORY_TREES` | `../wt` | where per-unit worktrees live; deliberately not under `/tmp` |
 | `FACTORY_AT_RISK` | `../at-risk` | where a stopped tick's unpushed commits are mirrored; beside `FACTORY_TREES`, never inside it |
+| `FACTORY_STATE_DIR` | `~/.local/state/factory` | the per-target state home, outside every tree: `<repo>/brief.md` is that target's project context brief, read at dispatch time and spliced into every one of its ticks (#114); the phase-3 plan (#112) puts the per-target clones and the rest of the state box here too |
 | `FACTORY_TICK_TIMEOUT` | `2700` | one session's ceiling, seconds |
 | `FACTORY_TICK_KILL_AFTER` | `60` | the grace between TERM and SIGKILL when a tick is reaped, seconds (#383) — the number `TICK-FAILED` prints in its 137 sentence, which is why it is a constant and not a literal inside the `timeout` argument |
 | `FACTORY_BUDGET` | `5400` | one pass's ceiling, so activations cannot overlap |
@@ -2127,6 +2128,25 @@ answering in a shell that has never sourced the harness.
 | `FACTORY_REAP_TAIL` | `400` | how many of the unit's journal lines the reaping read is allowed to look at -- a bound on the read, never the measurement |
 | `FACTORY_LOG_TAIL` | `400` | how many of the unit's journal lines the read of the journal's own location looks back for the last line that named a directory (#260); a line-count window, so a pass that outwrites it is told `LOG-MOVED-UNKNOWN rc=2`, never "it has not moved" |
 | `SHELLCHECK` etc. | — | see `make check-shell` |
+
+### The per-project brief (#114)
+
+`$FACTORY_STATE_DIR/<repo>/brief.md` -- the state home keyed by `factory_repo_key`'s
+host/owner/name, the same identity the #16 family answers "same repository?" with --
+holds the project's own words about what it is and where it is going. `factory_tick`
+reads it at dispatch time and splices it into the unit's instruction as framed
+quoted material: it informs the work and authorises nothing, in the shape the
+reviewer ask's framing already takes. One `BRIEF-INJECTED` journal line names the
+target and the file per injection, because the question after planting a brief is
+whether it reached the tick.
+
+A missing, empty or whitespace-only brief changes nothing observable: the tick
+runs exactly as it would without the feature, and no `BRIEF-INJECTED` line is
+written. That is deliberate -- the home is created by whoever plants the first
+brief (or by #112's per-target clones, when they land), and a dispatch must never
+fail over a file that does not exist yet. `factory/selftest.d/599-project-brief.sh`
+pins both ends: a planted brief reaching its own target and no other, and the
+absence shapes answering nothing.
 
 ## Stopping it
 
