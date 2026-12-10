@@ -30,10 +30,14 @@ k600_fix=$work/state600-fix
 
 k600_init_repo() { # <dir> <origin-url> -> a repository whose origin names the URL; no commit needed
 	# Fresh every time: leg 2 re-runs leg 1's fixture on targets that already exist, and a second
-	# `remote add origin` on a repo that already has one is an error, not an idempotence.
+	# `remote add origin` on a repo that already has one is an error, not an idempotence. The identity
+	# lines are what the identity scan (000-split-merge-clean.sh -> pos_unconfigured_repos) requires
+	# within 3 lines of every `git init` in this directory, whether or not the fixture ever commits.
 	rm -rf -- "$1" || return 1
 	mkdir -p -- "$1" || return 1
 	git init -q -- "$1" || return 1
+	git -C "$1" config user.email fixture@example.invalid
+	git -C "$1" config user.name 'selftest state-box leg'
 	git -C "$1" remote add origin "$2" || return 1
 }
 
