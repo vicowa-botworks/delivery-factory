@@ -474,6 +474,11 @@ FACTORY_MERGED_MARK=${FACTORY_MERGED_MARK:-'[merged:PR#'}
 # request of its own, which is what the detail's first characters then qualify.
 FACTORY_DUP_MARK=${FACTORY_DUP_MARK:-'[content-on:PR#'}
 
+# The environment's intent on the four state knobs, snapshotted before the defaults below answer it
+# in place (#112): the per-target box re-default at the foot of this file moves only knobs the
+# environment never set, and `+x` keeps an explicitly EMPTY knob set -- today's answer, the default
+# above applies to it, and the re-default leaves it be.
+FACTORY_STATE_ENV_LOG=${FACTORY_LOG+x} FACTORY_STATE_ENV_LEDGER=${FACTORY_LEDGER+x} FACTORY_STATE_ENV_RUN=${FACTORY_RUN+x} FACTORY_STATE_ENV_HALT=${FACTORY_HALT+x}
 FACTORY_LOG=${FACTORY_LOG:-$FACTORY_DIR/log}
 FACTORY_LEDGER=${FACTORY_LEDGER:-$FACTORY_DIR/ledger}
 FACTORY_RUN=${FACTORY_RUN:-$FACTORY_DIR/run}
@@ -6777,6 +6782,83 @@ factory_worktree_origin_check() { # <path> <target-url-or-path> -> refuse a tree
 	[ "$(factory_repo_key "$tree_origin")" = "$(factory_repo_key "$target_url")" ] \
 		|| die "refusing to reuse $p: its origin is $tree_origin and this dispatch targets $t; branch names collide across the fleet, so the name at the path is not the answer -- #16"
 }
+
+# ------------------------------------------------------------------ the per-target state box (#112)
+#
+# The journal, the ledger, the run directory and the HALT file are one box, and the box belongs to a
+# TARGET, not to a checkout: two checkouts of one repository share it, and two repositories never do.
+# That is the whole of #112's question -- beside the code, one harness checkout supervises one
+# target's state, and arming a second target from the same checkout shares one ledger, one lock and
+# one halt. The box lives outside every tree, at `$FACTORY_STATE_DIR/<repo>/`, keyed by the same
+# `factory_repo_key` the #16 family answers "same repository?" with, under the same slug expression
+# the target cache and the #114 brief already use (`factory_slug "$key" | tr '!' '-'`), so one target
+# is one directory and the brief sits beside the state it informs.
+#
+# The four knobs above stay the knobs -- every function in this file reads them, and an operator or
+# an installed unit that sets one keeps exactly the answer it set. What this block changes is the
+# DEFAULT of the knobs the environment never set (the snapshot above carries that intent): they move
+# into the box, component by component, under one rule --
+#
+#   the per-target component wins when it exists; else the legacy component beside the code wins
+#   when this target owns it; else the per-target path wins and the component appears on first write.
+#
+# Ownership is the upgrade path (#112's third criterion): the legacy box beside the code is honoured,
+# never moved, for as long as the repository the code's own checkout names is the repository the
+# target resolves to -- so an upgrade loses nothing: the journal keeps flowing, the lock keeps
+# fencing, and a standing HALT keeps halting, until whoever owns them moves them on purpose. A box
+# this target does not own is never adopted: it stays where it is and this checkout starts its own.
+# No nameable target -- the fixture shape -- keeps today's behaviour exactly: the knobs stay where
+# the defaults above put them.
+#
+# Nothing here writes: the components appear when the first pass writes them, and a target that
+# cannot be resolved leaves the knobs alone. Fail-soft by construction -- a box that cannot be named
+# yet is no reason to refuse the shell that reads it, which is why every read below is a `||` away
+# from answering nothing rather than dying at source time.
+factory_state_home() { # -> the per-target state home of the resolved target, or nothing
+	local t key
+	t=$(factory_worktree_target '' 2>/dev/null) || t=""
+	[ -n "$t" ] || return 0
+	key=$(factory_repo_key "$t")
+	[ -n "$key" ] || return 0
+	printf '%s' "$FACTORY_STATE_DIR/$(factory_slug "$key" | tr '!' '-')"
+}
+
+factory_state_owns_legacy() { # -> 0 when the legacy box beside the code belongs to the resolved target
+	local owner target
+	owner=$(git -C "$FACTORY_DIR/.." remote get-url origin 2>/dev/null) || return 1
+	[ -n "$owner" ] || return 1
+	target=$(factory_worktree_target '' 2>/dev/null) || return 1
+	[ -n "$target" ] || return 1
+	[ "$(factory_repo_key "$owner")" = "$(factory_repo_key "$target")" ]
+}
+
+factory_state_redefault() { # <component> <knob's current value> -> where the knob lands
+	local comp=$1 cur=$2 home
+	home=$(factory_state_home)
+	[ -n "$home" ] || { printf '%s' "$cur"; return 0; }
+	if [ -e "$home/$comp" ]; then
+		printf '%s' "$home/$comp"
+		return 0
+	fi
+	if [ -e "$cur" ] && factory_state_owns_legacy; then
+		printf '%s' "$cur"
+		return 0
+	fi
+	printf '%s/%s' "$home" "$comp"
+}
+
+if [ -z "${FACTORY_STATE_ENV_LOG:-}" ]; then
+	FACTORY_LOG=$(factory_state_redefault log "$FACTORY_LOG")
+fi
+if [ -z "${FACTORY_STATE_ENV_LEDGER:-}" ]; then
+	FACTORY_LEDGER=$(factory_state_redefault ledger "$FACTORY_LEDGER")
+fi
+if [ -z "${FACTORY_STATE_ENV_RUN:-}" ]; then
+	FACTORY_RUN=$(factory_state_redefault run "$FACTORY_RUN")
+fi
+if [ -z "${FACTORY_STATE_ENV_HALT:-}" ]; then
+	FACTORY_HALT=$(factory_state_redefault HALT "$FACTORY_HALT")
+fi
 
 # ------------------------------------------------------------------ the project brief (#114)
 #

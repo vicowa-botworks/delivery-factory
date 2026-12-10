@@ -86,7 +86,7 @@ HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # and the fence legs all do -- so nothing here needs them inherited, and `FACTORY_ID_MAX_AGE`
 # ambient would silently retune every reach arm.
 unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_ID_MAX_AGE \
-	FACTORY_MCP_FENCE OPENCODE_CONFIG_CONTENT
+	FACTORY_MCP_FENCE OPENCODE_CONFIG_CONTENT FACTORY_STATE_DIR
 # H-0407: the suite certifies the harness tree, and since H-0407 the default REFUSES an
 # implicit self-supervision -- so the suite says it explicitly, the accepted form for a
 # harness-owning tool. The value replicates the pre-split default (`_factory_main` over
@@ -130,7 +130,7 @@ export FACTORY_ROOT
 # `factory_units_dir` to `~/.config/systemd/user`: unsetting the name alone would still aim the read
 # at the operator's directory, just at a derived name. The name-blind arms were already load-bearing
 # here (the journalctl stub above); the installed-tree read is name-aware, and it does not merely read.
-unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR
+unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR FACTORY_STATE_DIR
 # #18 adds the installer pair to the same door, with a different shape of reason: an ambient
 # `FACTORY_HARNESS` survives common.sh's source-time binding (`${FACTORY_HARNESS:-…}`) and
 # `install-timer.sh` treats it as the tree under supervision -- so under a tick the install legs
@@ -442,6 +442,13 @@ FACTORY_LEDGER=$FACTORY_DIR/ledger
 # shellcheck disable=SC2034  # likewise: the lock and per-unit state live here
 FACTORY_RUN=$FACTORY_DIR/run
 FACTORY_HALT=$FACTORY_DIR/HALT
+# The state home joins the same fixture box (#112): common.sh's source-time derivation keys the
+# per-target state box off `$FACTORY_STATE_DIR`, and a leg that re-sources with its own pins would
+# otherwise resolve the OPERATOR's real state home and journal fixture rows into it. RE-BOUND, never
+# unset -- the H-0419 shape: an unset name still defaults, and the default is the live path.
+FACTORY_STATE_DIR=$work/state-home
+mkdir -p -- "$FACTORY_STATE_DIR"
+export FACTORY_STATE_DIR
 
 # halt_pair_problems TICK_SENTENCE TICK_LINES CONFLICT_SENTENCE CONFLICT_LINES
 #   One line per way the two markers the queue leaves behind differ from each other; empty when the
@@ -1608,14 +1615,14 @@ halt_call_sites_shaped
 # deleted -- which is exactly why the text half exists.
 scrub_at_the_door() {
 	local label="the tick attribution is scrubbed at the door" self="$HERE/selftest.sh" stripped
-	# The pattern names six variables because #489 added the installed-unit pair to the door: a run
-	# from a tick inherits `FACTORY_SERVICE_UNIT` (the unit exports it about itself), the shipped
-	# supervisor env list forwards it, `factory_service_unit`'s first arm honours it ahead of every
-	# derivation, and the stale-repair arm merges whatever tree the name resolves to -- the
-	# operator's checkout. A tick's `make verify` fast-forwarded the real tree 22 unjournalled times.
-	if grep -qE '^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR$' "$self"; then
+	# The pattern names seven variables: #489 added the installed-unit pair (a tick's `make verify`
+	# fast-forwarded the real tree 22 unjournalled times through it) and #112 the state home, because
+	# a leaked `FACTORY_STATE_DIR` would aim every fixture box at the live path: `FACTORY_SERVICE_UNIT`
+	# is inherited from the tick, `factory_service_unit` honours it ahead of every derivation, and the
+	# stale-repair arm merges whatever tree the name resolves to -- the operator's checkout.
+	if grep -qE '^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR FACTORY_STATE_DIR$' "$self"; then
 		pass=$((pass + 1))
-		printf '  ok    %-40s %s\n' "$label" 'the preamble clears LOG, both TICK variables, the scratch path and the installed-unit pair before any fixture runs'
+		printf '  ok    %-40s %s\n' "$label" 'the preamble clears LOG, both TICK variables, the scratch path, the installed-unit pair and the state home before any fixture runs'
 	else
 		fail=$((fail + 1))
 		printf '  FAIL  %-40s the preamble no longer unsets the tick'"'"'s attribution variables, so\n' "$label"
@@ -1625,8 +1632,8 @@ scrub_at_the_door() {
 	fi
 	mkdir -p -- "$work/scrub"
 	stripped=$work/scrub/selftest.sh
-	sed '/^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR$/d' "$self" >"$stripped"
-	if grep -qE '^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR$' "$stripped"; then
+	sed '/^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR FACTORY_STATE_DIR$/d' "$self" >"$stripped"
+	if grep -qE '^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR FACTORY_STATE_DIR$' "$stripped"; then
 		fail=$((fail + 1))
 		printf '  FAIL  %-40s the scan still finds the unset after its line is deleted, so the\n' "control: $label"
 		printf '          ok above matches something else and means nothing.\n'
@@ -14794,19 +14801,35 @@ split_state_box_beside_the_code() { # [common.sh] -- the control hands it a muta
 	[ "${v[1]:-}" = "$t" ] || {
 		pos_say 'the tree the reader is standing in is not the target it resolves:'
 		pos_say "expected $t, got ${v[1]:-<none>}"; return 1; }
-	# The state box: every one of the four beside the code, none of it inside the target.
-	[ "${v[2]:-}" = "$h/factory/log" ] || {
-		pos_say "the journal is not beside the code: ${v[2]:-<none>}"; return 1; }
-	[ "${v[3]:-}" = "$h/factory/ledger" ] || {
-		pos_say "the ledger is not beside the code: ${v[3]:-<none>}"; return 1; }
-	[ "${v[4]:-}" = "$h/factory/run" ] || {
-		pos_say "the run lock is not beside the code: ${v[4]:-<none>}"; return 1; }
-	[ "${v[5]:-}" = "$h/factory/HALT" ] || {
-		pos_say "the HALT marker is not beside the code: ${v[5]:-<none>}"; return 1; }
+	# The state box (#112): every one of the four lives in the per-target state home, keyed by the
+	# resolved target, under `$FACTORY_STATE_DIR` -- NOT beside the code. None of it is inside either
+	# tree: the box is outside the target (H-0407 keeps it there) and outside the harness too.
+	local sd=${FACTORY_STATE_DIR:-}
+	[ -n "$sd" ] || { pos_say 'FACTORY_STATE_DIR is unset; the per-target box cannot be judged'; return 1; }
+	case "${v[2]:-}" in
+	"$sd"/*) : ;;
+	*) pos_say "the journal is not in the per-target state home: ${v[2]:-<none>} (want $sd/…)"; return 1 ;;
+	esac
+	case "${v[3]:-}" in
+	"$sd"/*) : ;;
+	*) pos_say "the ledger is not in the per-target state home: ${v[3]:-<none>} (want $sd/…)"; return 1 ;;
+	esac
+	case "${v[4]:-}" in
+	"$sd"/*) : ;;
+	*) pos_say "the run lock is not in the per-target state home: ${v[4]:-<none>} (want $sd/…)"; return 1 ;;
+	esac
+	case "${v[5]:-}" in
+	"$sd"/*) : ;;
+	*) pos_say "the HALT marker is not in the per-target state home: ${v[5]:-<none>} (want $sd/…)"; return 1 ;;
+	esac
 	case "${v[2]}" in
 	"$t"/*)
-		pos_say 'the journal resolves inside the target tree while the install notice says'
-		pos_say 'it moves with the code -- one of the two is a lie the operator follows:'
+		pos_say 'the journal resolves inside the target tree; the box is keyed by the target but'
+		pos_say 'lives OUTSIDE it -- one of the two is a lie the operator follows:'
+		pos_say "got ${v[2]}"; return 1 ;;
+	"$h"/*)
+		pos_say 'the journal resolves beside the code again; the box is keyed by the target and'
+		pos_say 'lives in the per-target state home, not next to the harness:'
 		pos_say "got ${v[2]}"; return 1 ;;
 	esac
 	# The working trees are the one thing that follows the target: `<target's parent>/wt`.
@@ -14819,33 +14842,35 @@ split_state_box_beside_the_code() { # [common.sh] -- the control hands it a muta
 	esac
 	return 0
 }
-claim_leg 'state box lives by the code, trees by the target' split_state_box_beside_the_code
+claim_leg 'state box in the state home, trees by the target' split_state_box_beside_the_code
 
-# The control that says the leg above is a reading and not a recital: point the journal at the
-# TARGET -- the sentence these legs were written to retire -- and the leg has to go red. The
-# mutation is pinned by its own line read, because a `sed` that matches nothing turns every
-# control in this suite into a comment.
+# The control that says the leg above is a reading and not a recital: switch the per-target move
+# OFF for the journal -- invert the re-default guard so FACTORY_LOG keeps the beside-the-code
+# default -- and the leg has to go red, because the box no longer resolves under the state home.
+# (Aiming the default line at the target no longer works: the #112 re-default overrides it, so the
+# mutation would land in the state home anyway and the control would pass on a leg that never read
+# the shipped resolution.) The mutation is pinned by its own line read, because a `sed` that matches
+# nothing turns every control in this suite into a comment.
 split_state_box_control_red() {
 	local mut=$work/split-ctrl-common.sh line
-	line=$(grep -nF 'FACTORY_LOG=${FACTORY_LOG:-$FACTORY_DIR/log}' "$HERE/common.sh" |
+	line=$(grep -nF 'if [ -z "${FACTORY_STATE_ENV_LOG:-}" ]; then' "$HERE/common.sh" |
 		cut -d: -f1 | head -n 1)
 	[ -n "$line" ] || {
-		pos_say 'the default line this control aims at is not in common.sh any more; the'
+		pos_say 'the re-default guard this control aims at is not in common.sh any more; the'
 		pos_say 'control is aimed at nothing and the leg above it reads untested.'; return 1; }
-	sed "${line}s#\$FACTORY_DIR/log#\$\{FACTORY_ROOT:-\$FACTORY_DIR\}/log#" \
-		"$HERE/common.sh" >"$mut" || return 1
+	sed "${line}s/-z /-n /" "$HERE/common.sh" >"$mut" || return 1
 	if cmp -s "$mut" "$HERE/common.sh"; then
 		pos_say "the control mutated nothing at common.sh:$line, so nothing could go red:"
-		pos_say 'the sed pattern and the shipped default have parted'; return 1
+		pos_say 'the sed pattern and the shipped guard have parted'; return 1
 	fi
 	if split_state_box_beside_the_code "$mut" >/dev/null 2>&1; then
-		pos_say 'the leg passed with the journal resolved under the TARGET: it is not reading'
-		pos_say 'the shipped default, and no wording of the banner would ever fail it again'
+		pos_say 'the leg passed with the journal resolved beside the code: it is not reading'
+		pos_say 'the shipped per-target default, and no wording of the banner would ever fail it again'
 		return 1
 	fi
 	return 0
 }
-claim_leg 'control: a journal aimed at the target goes red' split_state_box_control_red
+claim_leg 'control: the per-target move off goes red' split_state_box_control_red
 
 # Four arms of the H-0407 default, on the same two plants: the harness is never its own target
 # by silence; a person standing in a watched checkout still gets that checkout; an operator who
@@ -15703,19 +15728,14 @@ install_move_is_said() {
 		pos_say 'an install that moves the loop does not say so:'; pos_say "$pos_out"; return 1; }
 	printf '%s' "$pos_out" | grep -qF 'the HALT path' || {
 		pos_say 'the move notice omits what moves with the tree:'; pos_say "$pos_out"; return 1; }
-	# H-0407: the clause that says WHERE that state lives, and the absence of the sentence this
-	# head first shipped -- "the journal, HALT path and dirty tree follow FACTORY_ROOT ... not with
-	# a code move" -- which is backwards from `common.sh`, where every one of them resolves under
-	# `$FACTORY_DIR`, beside the code. An operator following the false sentence tails a journal the
-	# install they just ran has moved: #260's silence with a printed alibi.
-	printf '%s' "$pos_out" | grep -qF 'live beside the harness' || {
+	# #112: the clause that says WHERE that state lives. It is no longer beside the code -- the
+	# box is keyed by the target's repository under `$FACTORY_STATE_DIR`, and a code move does
+	# not carry it, so the notice has to say the state stays put across the move, or an operator
+	# tails a journal the move just left behind.
+	printf '%s' "$pos_out" | grep -qF 'keyed by the target' || {
 		pos_say 'the move notice does not say where the state it names lives:'; pos_say "$pos_out"; return 1; }
-	if printf '%s' "$pos_out" | grep -qF 'follow FACTORY_ROOT'; then
-		pos_say 'the move notice promises the journal travels with the TARGET again, which is'
-		pos_say 'the opposite of what common.sh resolves, and would leave a healthy-looking'
-		pos_say 'install writing a journal nobody is told to look in:'
-		pos_say "$pos_out"; return 1
-	fi
+	printf '%s' "$pos_out" | grep -qF 'stay put' || {
+		pos_say 'the move notice does not say the state stays put across the move:'; pos_say "$pos_out"; return 1; }
 	jline=$(grep -h 'UNIT-TREE' "$pos_log/supervisor.log" 2>/dev/null | tail -n 1 || true)
 	printf '%s' "$jline" | grep -qF "UNIT-TREE old=$pos_stale" || {
 		pos_say 'the move is not in the journal, where the next reader looks:'
@@ -15732,7 +15752,7 @@ install_move_is_said() {
 	pos_install "$pos_current" "$pos_current" --install --name posfix-factory --dry-run
 	printf '%s' "$pos_out" | grep -qF 'the loop MOVES from' || {
 		pos_say 'a dry run that would move the loop is silent about it:'; pos_say "$pos_out"; return 1; }
-	printf '%s' "$pos_out" | grep -qF 'live beside the harness' || {
+	printf '%s' "$pos_out" | grep -qF 'keyed by the target' || {
 		pos_say 'the dry run shows the move without showing what it carries:'; pos_say "$pos_out"; return 1; }
 	after=$(find "$pos_u" -type f 2>/dev/null | sort)
 	[ "$before" = "$after" ] || {
