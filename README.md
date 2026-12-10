@@ -108,10 +108,11 @@ The supervisor's state box — journal, issue ledger, run lock, worktree claims,
 `$FACTORY_STATE_DIR/<repo>/` (default `~/.local/state/factory/<repo>/`), keyed
 by the target's repository. Two checkouts of one repository share one box; two
 repositories never share one, so a halt raised for one target stops only that
-target. A box that already sits beside the code — an install upgrading from
-before this change — keeps its paths until the per-target home has its own
-components, and a knob set in the environment always keeps exactly the answer
-it was set to.
+target. The project's own context brief (#114) lives in the same home, read
+per target at dispatch time. A box that already sits beside the code — an
+install upgrading from before this change — keeps its paths until the
+per-target home has its own components, and a knob set in the environment
+always keeps exactly the answer it was set to.
 
 The harness repository is **not** a target by default. Pointing the factory
 at its own source is a decision an operator makes explicitly
@@ -169,12 +170,12 @@ true.
 
 ### Where this is going
 
-The extraction (phase 1), the harness/target split (phase 2) and the per-target
-state box (phase 3, first slice) are done: journal, ledger, run lock, worktree
-claims and the HALT marker live under `~/.local/state/factory/<repo>/`, keyed by
-the target, outside every tree. Still the plan, not implemented: a `factory
-watch` / `unwatch` verb holding a watchlist of repositories (forge, url,
-reviewer team, budget, enabled per entry), and a per-project context brief
-injected into every tick so the agent starts each issue knowing the project it
-belongs to. Until those land, "watched" means "a timer armed against it" —
-which is what the quick start above does.
+The extraction (phase 1), the harness/target split (phase 2), the per-target
+state box (#112) and the per-project context brief (#114) are done: journal,
+ledger, run lock, worktree claims and the HALT marker live under
+`~/.local/state/factory/<repo>/`, keyed by the target, outside every tree, and
+the project's own words about itself ride in that same home, read per target at
+dispatch time. Still the plan, not implemented: a `factory watch` / `unwatch`
+verb holding a watchlist of repositories (forge, url, reviewer team, budget,
+enabled per entry). Until that lands, "watched" means "a timer armed against
+it" — which is what the quick start above does.
