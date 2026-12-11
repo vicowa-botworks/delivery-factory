@@ -168,6 +168,25 @@ ticked until a hand edit fixes it. With no watchlist at all the harness
 behaves exactly as it did before the watchlist existed: the gate answers
 nothing and the ceiling stands.
 
+### Watching every instance
+
+```sh
+factory/dashboard.sh            # the table: every instance, every project's queue
+factory/dashboard.sh --json     # the same measurement, machine-readable
+```
+
+One read-only view. Per instance: whether a pass is running, the HALT marker, the
+armed timer's state, the last tick, origin state and queue depth. Per project:
+open issues and PRs, last activity, and the anonymous rate budget. The instances
+come from a registry (`factory/dashboard-registry.conf`): a `local` entry is a
+harness checkout on this box; a `remote` entry is a status snapshot published to
+`refs/heads/h-status-<name>` on that instance's own origin, rendered as-of its
+publish with its age labelled. `--publish` is the one write: it appends that
+snapshot to the ref, chained and never forced. The budget is 60 requests/hour per
+IP; a run refuses a poll it cannot pay for and falls back to the labelled cache
+under `~/.local/state/factory/dashboard-cache`. The registry format, the publish
+contract, the cache's TTL and the known triage collision are in `docs/factory.md`.
+
 ### Layout
 
 ```
@@ -175,6 +194,7 @@ factory/            the supervisor: factory.sh (a pass), common.sh (every rule),
                     install.sh (agent front door), install-timer.sh (the unit
                     writer), triage.sh, harness-ff.sh (the checkout's only
                     automated writer: a fast-forward on every activation),
+                    dashboard.sh (the read-only instance view, #115),
                     selftest.sh (~1240 legs)
 .opencode/          the `factory` agent, its deny rules, and its skill
 docs/factory.md     operations manual
