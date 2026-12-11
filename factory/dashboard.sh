@@ -408,6 +408,7 @@ dashboard_local_snapshot() { # <name> <checkout-path> -> one JSON object on stdo
 		python3 - <<'PY'
 import json
 import os
+import subprocess
 import time
 
 E = os.environ
@@ -423,12 +424,38 @@ def gi(k):
 
 
 def us_to_iso(v):
-    # systemd answers microseconds; 0 means "never", which reads as nothing, not as 1970.
-    try:
-        n = int(str(v).strip())
-    except ValueError:
+    # Two dialects arrive from the manager, both measured (systemd 259.9; #120's blocking review):
+    # the raw microseconds older systemd prints, and 259's human stamp ("Fri 2026-12-11 10:05:52
+    # EST"). Both answer one ISO instant. 0 means "never", which reads as nothing, not as 1970.
+    # The microseconds are divided before gmtime -- gmtime counts seconds, and the code this
+    # replaces fed it microseconds, rendering years in the fifty-five millions. The human stamp
+    # goes through date, which knows the zone abbreviation; python's %Z does not. What neither
+    # int nor date can parse reads as nothing -- the documented floor -- and a value whose
+    # seconds cannot land in a printable year reads as nothing too: gmtime and strftime sit inside
+    # the try, and an ISO-8601 year beyond six digits is refused here rather than rendered,
+    # because CPython's strftime takes huge values silently and would answer year 3170843. One bad
+    # value empties its field instead of killing the snapshot under set -e.
+    s = str(v).strip()
+    if not s:
         return ''
-    return '' if n == 0 else time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(n))
+    try:
+        n = int(s)
+    except ValueError:
+        try:
+            n = int(subprocess.run(['date', '-u', '-d', s, '+%s'], capture_output=True,
+                                   text=True, check=True, timeout=10,
+                                   env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'}).stdout.strip()) * 1000000
+        except Exception:
+            return ''
+    if n <= 0:
+        return ''
+    secs = n // 1000000
+    if secs > 253402300799:  # 9999-12-31T23:59:59Z -- the ISO-8601 year ceiling, six digits
+        return ''
+    try:
+        return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(secs))
+    except (ValueError, OSError, OverflowError):
+        return ''
 
 
 snap = {

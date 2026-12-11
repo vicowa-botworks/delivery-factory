@@ -119,3 +119,41 @@
 - The gate: `make verify` ran in this worktree over the merged tree (merge
   `a9312d269` plus this page's commit); its last line is quoted in the tick's
   hand-off and in the pull-request comment.
+## 2026-12-11 -- the review response: both timer dialects, the leg that pins them, and the disclosure completed
+
+hermesvicowa's third review (2026-12-10T15:31:14Z, at head `8976d1f28`) blocked on one item
+and carried six observations. Its verdict line: "Address `us_to_iso` and I'll approve". This
+note is the dated correction the "Still owed" bullets above await -- the page's frozen text
+stays as written (H-0445).
+
+- The blocking item, landed (Decision: H-0498): `us_to_iso` fed microseconds to
+  `time.gmtime()` -- a realistic value rendered year 55943912 -- and `int()` raised on
+  systemd 259's human stamp, silently emptying the field for a timer that did fire. Both
+  dialects now answer one ISO instant: microseconds divided before `gmtime`, the human stamp
+  through `date -u -d` with `LC_ALL=C` pinned, 0-means-never kept, and the floor -- empty,
+  unparseable, negative, past 9999-12-31T23:59:59Z -- reads as nothing. The review's sharp
+  edge is closed too: `gmtime`/`strftime` sit inside the try, and the ceiling is explicit
+  because CPython's `strftime` takes a huge value silently (measured: year 3170843).
+- Observation 4, landed: the units dir is pinned for the in-process legs too
+  (`DASH_UNITS_DIR=$d600_units` after the source), so the leg file's "no live unit is read"
+  is true of every leg, not only the two subprocess legs.
+- Observation 3, landed here -- the sentence that completes the #119 disclosure above: the
+  dashboard's own read path is itself a full-fetch actor. Every non-`--no-fetch` local probe
+  runs `git fetch --quiet origin` on every registered checkout, so a dashboard run
+  re-materializes the `h-status-*` tracking ref exactly the way a triage pass does. The
+  collision #119 describes is not only triage's.
+- The leg: `(g)` in `600-dashboard-read-path.sh` -- a subshell planting a matching
+  `.timer`/`.service` and a fake `systemctl` on PATH: the raw-microsecond form, the human
+  stamp, never, empty, unparseable, overflow, and both sides of the ceiling, each asserting
+  the rendered JSON. The fake PATH, the planted units dir and the exported answers die with
+  the subshell.
+- Observations 1, 2, 5 and 6: acknowledged, deferred to a follow-up. The review conditioned
+  approval on the blocking item alone, and the production-arithmetic (obs 1) and
+  publish-path (obs 2) edits deserve their own gate run, not a ride on this one. Obs 5 is
+  disclosed-as-is by the review itself; obs 6 are message nits.
+- Still owed and untouched by this note: the shared `600-` leg number between this branch's
+  file and main's `600-watchlist-gate.sh` (three `600-*.sh` files now coexist on the branch;
+  the suite sources every file sorted, so the number is a family label, but the collision is
+  real and no decision has named it yet).
+- The gate: `make verify` ran over this tree; its verdict is quoted in the pull-request
+  comment at the pushed head.

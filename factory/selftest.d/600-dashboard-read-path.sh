@@ -16,7 +16,10 @@
 #       cached row when it is planted -- never an empty table;
 #   (f) the read-only pin, in text and in a mutant: the only push invocations ride
 #       refs/heads/h-status-*, never a force, and no GitHub write verb exists in the file -- the
-#       control plants a force push and demands the scan fire.
+#       control plants a force push and demands the scan fire;
+#   (g) the timer stamps: both dialects the manager prints -- raw microseconds and systemd 259's
+#       human stamp -- answer one sane ISO instant, and the floor (never, empty, unparseable,
+#       overflow) answers nothing without killing the snapshot.
 #
 # Every leg runs against a fixture: the units dir is pinned empty (no live unit is read), the API
 # is a dead port, the cache and the registry are scratch files. Nothing here touches the live box.
@@ -48,6 +51,11 @@ printf 'fx local %s\n' "$d600_co" >"$d600_reg"
 # shellcheck disable=SC1091
 . "$HERE/dashboard.sh"
 DASH_CACHE_DIR=$d600_cache
+# The units dir is pinned for the in-process legs too: sourcing dashboard.sh leaves DASH_UNITS_DIR
+# at the live user's units dir, and only the two subprocess legs passed the fixture's. The header's
+# claim above ("no live unit is read") is true of every leg in this file only with this pin beside
+# it -- #120's observation 4, the same "fixture sees the live machine" class c1c90cf fixed.
+DASH_UNITS_DIR=$d600_units
 
 d600_registry_refuses() {
 	local tab=$'\t' errf
@@ -235,3 +243,87 @@ d600_readonly_pin() {
 	return 0
 }
 claim_leg '600: the only write is the status ref, never a force' d600_readonly_pin
+
+# (g) The manager's two dialects, both measured on systemd 259.9 -- the blocking review item of
+# #120. A planted .timer/.service pair whose ExecStart is the fixture checkout's factory.sh, and a
+# fake systemctl on PATH answering only that pair: the leg never dials the real manager, and the
+# whole leg runs in a subshell so the fake PATH, the planted units dir and the exported answers
+# cannot leak into any later leg. set +e inside the subshell because the suite's errexit state is
+# not the leg's to inherit: every case below captures the snapshot's rc by hand.
+d600_timer_stamps() {
+	(
+		set +e
+		tdir=$d600_work/units-timer
+		fakebin=$d600_work/fakebin
+		mkdir -p -- "$tdir" "$fakebin"
+		printf 'ExecStart=%s/factory/factory.sh\n' "$d600_co" >"$tdir/fx-dash.service"
+		printf '[Timer]\nOnUnitInactiveSec=10m\n' >"$tdir/fx-dash.timer"
+		cat >"$fakebin/systemctl" <<'FAKE'
+#!/bin/sh
+# The fake manager: answers the planted pair and nothing else.
+case "$*" in
+*is-active*) printf 'active\n' ;;
+*LastTriggerUSec*) printf '%s\n' "${D600_LAST-}" ;;
+*NextElapseUSecRealtime*) printf '%s\n' "${D600_NEXT-}" ;;
+esac
+exit 0
+FAKE
+		chmod +x -- "$fakebin/systemctl"
+		PATH="$fakebin:$PATH"
+		export PATH
+		DASH_UNITS_DIR=$tdir
+		DASH_NO_FETCH=1
+		errf=$d600_work/timer-stamps.err
+
+		# One case: plant the manager's answers, snapshot, pin the rendered JSON. Every case
+		# asserts the unit and the state too, so none can pass vacuously on a none-armed timer.
+		d600_case() { # <last> <next> <want-last> <want-next> <label>
+			D600_LAST=$1
+			D600_NEXT=$2
+			export D600_LAST D600_NEXT
+			out=$d600_work/timer-snap.json
+			dashboard_local_snapshot fx "$d600_co" >"$out" 2>"$errf"
+			rc=$?
+			[ "$rc" = 0 ] || { echo "  [$5] the snapshot died rc=$rc: $(cat "$errf")" >&2; return 1; }
+			python3 - "$out" "$3" "$4" <<'PY' || return 1
+import json, sys
+
+d = json.load(open(sys.argv[1]))
+want_last, want_next = sys.argv[2], sys.argv[3]
+t = d.get('timer', {})
+problems = []
+if t.get('unit') != 'fx-dash.timer':
+    problems.append('timer.unit=%r want fx-dash.timer' % t.get('unit'))
+if t.get('active') != 'active':
+    problems.append('timer.active=%r want active' % t.get('active'))
+if t.get('last_trigger') != want_last:
+    problems.append('last_trigger=%r want %r' % (t.get('last_trigger'), want_last))
+if t.get('next') != want_next:
+    problems.append('next=%r want %r' % (t.get('next'), want_next))
+if problems:
+    print('  ' + '; '.join(problems), file=sys.stderr)
+    sys.exit(1)
+PY
+		}
+
+		# The raw-µs dialect: 1765357200123456 µs is 2025-12-10T09:00:00Z (the oracle:
+		# date -u -d @1765357200). The pre-fix code rendered year 55943912 from this shape.
+		d600_case 1765357200123456 1765357260123456 '2025-12-10T09:00:00Z' '2025-12-10T09:01:00Z' raw-µs || exit 1
+		# systemd 259's human stamp, measured on this box: the EST abbreviation is UTC-5, and GNU
+		# date knows that -- python's %Z would not. us_to_iso pins LC_ALL=C on its date call, so
+		# the stamp must be planted in C-locale weekday spelling (Fri, not Fri) or date refuses it.
+		d600_case 'Fri 2026-12-11 10:05:52 EST' '' '2026-12-11T15:05:52Z' '' human-stamp || exit 1
+		# 0 means never; empty means the manager has no realtime next (an OnUnitInactiveSec timer).
+		d600_case 0 '' '' '' never-and-empty || exit 1
+		# The documented floor: unparseable reads as nothing, and the snapshot lives.
+		d600_case 'not-a-timestamp' '' '' '' unparseable-floor || exit 1
+		# The sharp edge the review named: a value whose seconds overflow gmtime must empty its
+		# field, not kill the python block -- the pre-fix code had gmtime outside the try.
+		d600_case 99999999999999999999 '' '' '' overflow-edge || exit 1
+		# The ceiling's two sides: the last printable instant answers, one second past it is floor.
+		d600_case 253402300799000000 '' '9999-12-31T23:59:59Z' '' ceiling-edge || exit 1
+		d600_case 253402300800000000 '' '' '' above-ceiling || exit 1
+		exit 0
+	)
+}
+claim_leg '600: the timer stamps answer both dialects as one instant' d600_timer_stamps
