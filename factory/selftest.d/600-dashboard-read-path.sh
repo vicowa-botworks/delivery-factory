@@ -144,7 +144,13 @@ d600_cache_cycle() {
 	}
 	row=$(dashboard_cache_emit fx/checkout) || { echo '  the emit died' >&2; return 1; }
 	grep -q '"source": "cache"' <<<"$row" || { echo "  the row is not labelled cache: $row" >&2; return 1; }
-	grep -q '"cache_age_s": 0' <<<"$row" || { echo '  the row carries no age' >&2; return 1; }
+	# The label is pinned as an integer, not as 0: the write stamps `date -u +%s` and the state
+	# recomputes it, so a second-boundary crossing between the two reads makes the age 1 --
+	# measured 3/3 by construction (spin to frac >= 0.90, write, 0.2 s load gap, state) and hit
+	# naturally by the loaded suite run at cc2b100a. Production is correct at 1 (the renderer
+	# prints cache(1s)); the exact-instant contract is the TTL half below, which is deterministic
+	# through the hand-aged polled_at. Decision: H-0499.
+	grep -Eq '"cache_age_s": [0-9]+' <<<"$row" || { echo '  the row carries no integer age' >&2; return 1; }
 	# age the write backwards: past the TTL the ttl mode must refuse, naming the age
 	python3 - "$DASH_CACHE_DIR/fx-checkout.json" <<'PY' || return 1
 import json
