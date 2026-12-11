@@ -789,11 +789,11 @@ again on its own. Nothing has been parked, and nothing will be."
 # runs every FACTORY_REVIEW_POKES and a comment per poke quoting a healthy review's byte count is
 # noise, so the pull request hears nothing unless the verdict says the ask is missing.
 factory_poke_ask_note() { # factory_poke_ask_note <pr>
-	local rec id when user verdict flat
-	rec=$(factory_newest_ask "$(api_get "pulls/$1/reviews" '.' '[]')" 2>/dev/null) || return 0
+	local rec id when user oid verdict flat
+	rec=$(factory_newest_ask "$(factory_pr_reviews "$1")" 2>/dev/null) || return 0
 	[ -n "$rec" ] || return 0
-	IFS=$'\t' read -r id when user verdict flat <<<"$rec"
-	log_event "ASK-READ pr:$1 review $id by ${user:-someone} at $when carries ${verdict##* } of body (${verdict%% *})"
+	IFS=$'\t' read -r id when user oid verdict flat <<<"$rec"
+	log_event "ASK-READ pr:$1 review $id by ${user:-someone} at $when against ${oid:0:7} carries ${verdict##* } of body (${verdict%% *})"
 	case "$verdict" in
 	unreadable:*) factory_review_note "$1" "Its body is ${verdict##* } bytes, which is ${verdict#unreadable:}, and its whole text is [$(printf '%s' "$flat" | cut -b1-160)]." ;;
 	esac
