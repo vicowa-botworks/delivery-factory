@@ -19,6 +19,15 @@
   nobody added yet -- a NEW script with a direct-run surface that ships 644 is caught by review,
   not by the gate; the gate catches every mode regression of a script already in the set, and the
   reverse direction records every new 100755 file.
+- Environment, found while gating this branch (11 Dec 2026), not fixed here: `/tmp` is a tmpfs
+  mounted `usrquota` and sat at ~100% of the aibot quota (1.0G free of 3.4G; 1.3G is
+  `/tmp/opencode`, ~430M is dead selftest fixture state from Dec 2-11 runs). The first
+  `make verify` died at 982 ok / 1 FAIL on `Disk quota exceeded` in a fixture clone; the
+  re-run with `TMPDIR=/home/aibot/factory-verify-tmp` (selftest.sh:162 honors `TMPDIR`; `/` has
+  18G free, no quota file) came back 1278 passed / 0 failed. Until a person clears the dead
+  fixture state or lifts the quota, every tick that gates on the default `/tmp` can die the same
+  way -- the unit has no `rm -rf` verb and the deletes were deliberately not routed around the
+  denial.
 
 ## Constraints a stranger would break
 
