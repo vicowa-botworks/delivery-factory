@@ -6950,7 +6950,21 @@ $brief
 # the call sites: the fixture shim replays `$jqprog` from argv, so the bytes the suite exercises are
 # the bytes on the wire, and a second reader cannot grow a dialect the first one did not test.
 factory_pr_reviews() {
-	gh pr view "$1" --repo "$FACTORY_OWNER/$FACTORY_NAME" --json reviews \
+	local out rc=0
+	out=$(gh pr view "$1" --repo "$FACTORY_OWNER/$FACTORY_NAME" --json reviews \
 		--jq '.reviews | map({id: (.id | tostring), user: {login: (.author.login // "")}, state: (.state // ""), body: (.body // ""), submitted_at: (.submittedAt // ""), commit_id: (.commit.oid // "")})' \
-		2>/dev/null || printf '[]'
+		2>/dev/null) || rc=$?
+	if [ "$rc" -ne 0 ]; then
+		# H-0503: the empty default IS the defect class -- a refusal answering `[]` is
+		# indistinguishable from "no reviews", and that silence is what let the
+		# address_review arm die (H-0502). Journal the refusal, and do it quietly: this
+		# function's stdout is captured by both readers, so an echoed line would corrupt
+		# the payload. Still answer `[]` -- the H-0502 rewiring is the repair, this
+		# is the tripwire that keeps the next silent default from dying again
+		# unannounced.
+		log_event "ASK-READ-REFUSED pr:$1 read=reviews rc=$rc" >/dev/null || :
+		printf '[]'
+		return 0
+	fi
+	printf '%s' "$out"
 }
