@@ -9093,6 +9093,16 @@ case "$1 $2" in
 		printf 'claim-shim: unhandled pr list --state %s\n' "$state" >&2
 		exit 9 ;;
 	esac ;;
+'pr view')
+	# factory_pr_reviews' read: `gh pr view <N> --json reviews --jq <projection>`. reviews.json holds
+	# the REST shape factory_newest_ask parses; the wire answers GraphQL, so the plant is converted to
+	# that shape and the CALLER's own --jq program is replayed over it -- the bytes under test are the
+	# bytes on the wire, and a second reader cannot grow a dialect the first did not exercise.
+	case "$json" in
+	*reviews*) ;;
+	*) printf 'claim-shim: unhandled pr view --json %s\n' "$json" >&2; exit 9 ;;
+	esac
+	jq -c '{reviews:[.[]|{id:(.id|tostring),author:{login:(.user.login//"")},state:(.state//""),body:(.body//""),submittedAt:(.submitted_at//""),commit:{oid:(.commit_id//"")}}]}' "$here/reviews.json" | jq -r "$jqprog" ;;
 'issue list') emit "$here/issues.json" ;;
 'label list')
 	# #313's second read, and it needs the same three answers as every other read in this shim: it
@@ -9110,28 +9120,18 @@ case "$1 $2" in
 	}
 	emit "$here/labels.json" ;;
 'api '*)
-	# ${2}, the PATH -- not ${3}. This is written here because the wrong index shipped for the whole
-	# life of this fixture and it is the reason #242 had no leg: `api_get` calls
-	# `gh api <path> --jq <filter>`, so ${3} is the literal `--jq`, every one of the three per-pull-
-	# request REST reads fell through to `exit 9`, and `api_get` answered its own default -- `[]`
-	# for reviews, `` for the head commit's date, `` for the outstanding requests. Three plant files
-	# (`reviews.json`, `commit.json`, `reviewers.json`) sat in the fixture unreachable by any call,
-	# and no leg could produce a pull request in any review state at all. Which is precisely why the
-	# class that consumed a tick on a 21-byte body had never been exercised: not one leg could say
-	# `address_review`. Measured at this commit by planting a CHANGES_REQUESTED review on an open
-	# pull request whose head predates it: the shipped fixture answered `needs_reviewer` with the
-	# detail `answered by the head commit ` -- the head commit missing from a sentence that prints
-	# `$head_date`, which is the read failing rather than the state being empty.
-	#
-	# #241's legs found the same index independently, from the other payload: a planted team request
-	# read `needs_reviewer` because the shim never emitted `reviewers.json`, and the fixture answered
-	# with `api_get`'s default -- an empty list, indistinguishable from a correct answer. Two sections
-	# each rediscovering one character is the reason both stories are told here: an unreachable arm
-	# fails as an empty queue, never as an error.
+	# ${2}, the PATH -- not ${3}. The wrong index shipped here for this fixture's whole life, so every
+	# per-pull-request REST read fell through to `exit 9` and `api_get` answered its own default -- `[]`
+	# for reviews, `` for the outstanding requests. The plants sat unreachable and no leg could put a
+	# pull request into ANY review state: the reason `address_review` had never been exercised (#242,
+	# measured at this commit as `answered by the head commit ` with the head missing), and why a planted
+	# team request once read `needs_reviewer` off an empty default (#241). An unreachable arm fails as an
+	# empty queue, never as an error. The per-pull-request `reviews` and `commits` arms are GONE on
+	# purpose: triage reads reviews through `gh pr view` now (H-0502), the one path the broker shim
+	# answers, and a fixture arm serving a path the real shim refuses is the trap that let the arm die.
+	# `requested_reviewers` stays -- the poke still reads it, and the shim answers that path.
 	case "${2:-}" in
 	*requested_reviewers*) emit "$here/reviewers.json" ;;
-	*/reviews*) emit "$here/reviews.json" ;;
-	*/commits/*) emit "$here/commit.json" ;;
 	*)
 		printf 'claim-shim: unhandled api path %s\n' "${2:-}" >&2
 		exit 9 ;;
@@ -10765,7 +10765,7 @@ claim_reset
 #      that started it, the 1002-byte shortest real ask, and the 40-byte boundary at both sides.
 #   B  `factory_newest_ask`: that the right review is chosen and that the record cannot be spliced.
 #   C  the shipped `triage.sh` end to end, which doubles as the proof the fixture plants are now
-#      reachable: the detail has to quote a head-commit date that only `commit.json` can supply.
+#      reachable: the detail has to interpolate the filed-against/head oid identity the arm compares.
 #   D  the shipped `factory.sh --dry-run`, which is the only way to watch the ask cross the two
 #      re-serialisations between triage's row and the tick's argument without starting a model.
 claim_harness=$claim_work/harness
@@ -10896,15 +10896,15 @@ ask_newest_is() { # ask_newest_is <expected review id>
 	}
 }
 ask_newest_shape_is() { # every field of the record for the 4002 row planted below
-	local rec when user verdict
+	local rec oid when user verdict
 	rec=$(ask_planted_newest)
 	when=$(printf '%s' "$rec" | cut -f2)
 	user=$(printf '%s' "$rec" | cut -f3)
-	verdict=$(printf '%s' "$rec" | cut -f4)
+	oid=$(printf '%s' "$rec" | cut -f4)
+	verdict=$(printf '%s' "$rec" | cut -f5)
 	if [ "$when" != "2026-11-08T18:19:17Z" ] || [ "$user" != "hermesvicowa" ] ||
-		[ "$verdict" != "unreadable:reference 21" ]; then
-		printf '            the record is %s | %s | %s, not the submitter, instant and\n' "$user" "$when" "$verdict" >&2
-		printf '            verdict the planted review carries.\n' >&2
+		[ "$oid" != "deadbeef" ] || [ "$verdict" != "unreadable:reference 21" ]; then
+		printf '            the record is %s | %s | %s | %s, not the submitter, oid, instant and verdict\n' "$user" "$when" "$oid" "$verdict" >&2
 		return 1
 	fi
 }
@@ -10926,7 +10926,7 @@ ask_newest_refuses() { # no change request, and an unreadable payload, both mean
 }
 claim_reviews "$(jq -cn '[
 	{"id":4001,"user":{"login":"hermesvicowa"},"state":"COMMENTED","submitted_at":"2026-11-08T21:00:00Z","body":"a comment, later than both reviews"},
-	{"id":4002,"user":{"login":"hermesvicowa"},"state":"CHANGES_REQUESTED","submitted_at":"2026-11-08T18:19:17Z","body":"@/tmp/pr240-review.md"},
+	{"id":4002,"user":{"login":"hermesvicowa"},"state":"CHANGES_REQUESTED","submitted_at":"2026-11-08T18:19:17Z","commit_id":"deadbeef","body":"@/tmp/pr240-review.md"},
 	{"id":4003,"user":{"login":"someone-else"},"state":"CHANGES_REQUESTED","submitted_at":"2026-11-07T10:00:00Z","body":"an older change request, with far more words in it than the newest one has"}
 ]')"
 claim_leg 'the newest change request is the subject, not the newest review' \
@@ -10955,7 +10955,7 @@ ask_pr240() { # ask_pr240 <review-row-json> -> one open PR, one review, one unre
 	claim_open '[{"number":240,"title":"An address_review dispatch carries no ask","body":"no claim here","claims":[],"reviewDecision":"CHANGES_REQUESTED"}]'
 	claim_reviews "$1"
 }
-ask_iso() { printf '%s' "$1" | jq -Rs '{id:4001,user:{login:"hermesvicowa"},state:"CHANGES_REQUESTED",submitted_at:"2026-11-08T18:19:17Z",body:.}' | jq -c '[.]'; }
+ask_iso() { printf '%s' "$1" | jq -Rs '{id:4001,user:{login:"hermesvicowa"},state:"CHANGES_REQUESTED",submitted_at:"2026-11-08T18:19:17Z",commit_id:"0000000",body:.}' | jq -c '[.]'; }
 
 ask_pr240 "$(ask_iso "$ASK_PLANTED_BODY")"
 claim_rows >/dev/null
@@ -10989,16 +10989,16 @@ claim_leg 'an empty body is refused the same way' claim_class_is 240 review_unre
 claim_leg '…and says zero bytes rather than an empty quote' claim_detail_has 240 '0 bytes'
 
 # The polarity that says the new class is about a live dispatch and not about any unreadable review
-# ever filed. Same pull request, same 21 bytes, same reviewer: the review is 25 hours older than the
-# head commit, so it has been answered and the head is what is waiting. This is also the leg that
-# proves the fixture is being read at all -- the detail has to interpolate a date that only
-# `commit.json` can supply, and it could not while the shim was dispatching on `--jq`.
+# ever filed. Same pull request, same 21 bytes, same reviewer: the review was filed against an OLDER
+# head -- its commit_id is not the current head -- so it has been answered and the head is what is
+# waiting. This is also the leg that proves the fixture is being read at all -- the detail has to
+# interpolate the filed-against oid and the head oid, which only a reachable review read can supply.
 ask_pr240 "$(jq -cn '[{id:4001,user:{login:"hermesvicowa"},state:"CHANGES_REQUESTED",
-	submitted_at:"2026-11-06T23:00:00Z",body:"@/tmp/pr240-review.md"}]')"
+	submitted_at:"2026-11-06T23:00:00Z",commit_id:"1111111",body:"@/tmp/pr240-review.md"}]')"
 claim_rows >/dev/null
 claim_leg 'an ANSWERED unreadable review is not the new class' claim_class_is 240 needs_reviewer
-claim_leg '…and the head commit it was answered by is in the detail' \
-	claim_detail_has 240 'answered by the head commit 2026-11-08T00:00:00Z'
+claim_leg '…and the detail names the commit it was answered against and the head' \
+	claim_detail_has 240 'filed against 1111111, head is 0000000'
 
 # The bound. `emit` caps nothing and the journal prints one line per unit, so an unbounded ask would
 # put a 14863-byte review into a log line and a model prompt without either file saying so. The body
@@ -11041,7 +11041,7 @@ ask_splice() {
 	claim_ask_is 240 'a newline a tab and the row delimiter itself , in one review body'
 }
 ask_pr240 "$(jq -cn '[{id:4001,user:{login:"hermesvicowa"},state:"CHANGES_REQUESTED",
-	submitted_at:"2026-11-08T18:19:17Z",
+	submitted_at:"2026-11-08T18:19:17Z",commit_id:"0000000",
 	body:"a newline\na tab\tand the row delimiter itself\u001f, in one review body"}]')"
 claim_rows >/dev/null
 claim_leg 'a body holding the row delimiter cannot splice the row' ask_splice

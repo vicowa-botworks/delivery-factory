@@ -492,27 +492,27 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 		continue
 	fi
 
-	# Three facts the list payload does not carry, and all of them decide a class:
-	#   /reviews              -- when the newest change request was filed, who filed it, and WHAT
-	#                            IT ASKED FOR. The third one is new, and its absence is #242: the
-	#                            projection below used to be `[.[]|{u,s,t}]`, so the ask was thrown
-	#                            away here and the row could only say that a verdict existed.
-	#   /requested_reviewers  -- whether anybody was asked at all. This is read from REST rather
-	#                            than from `reviewRequests`, which lists only OUTSTANDING requests
-	#                            and so cannot tell "never asked" from "asked and already answered".
+	# Two facts the list payload does not carry, and both decide a class:
+	#   the reviews      -- when the newest change request was filed, WHO filed it, WHAT it asked
+	#                      for (#242), and WHICH COMMIT it was filed against.
+	#   /requested_reviewers  -- whether anybody was asked at all, read from REST rather than from
+	#                            `reviewRequests`, which lists only OUTSTANDING requests and so
+	#                            cannot tell "never asked" from "asked and already answered".
 	#
-	# The whole review array is kept, unprojected, for one pass into factory_newest_ask. Projecting
-	# it here was the bug, so the projection is gone rather than widened: a filtered copy that names
-	# four fields is one more thing that can silently stop naming the fifth.
-	reviews=$(api_get "pulls/$number/reviews" '.' '[]')
-	# `id<TAB>when<TAB>user<TAB>verdict<TAB>body`, or empty when there is no change request. The
-	# verdict and the timestamp come from the SAME read, which is what makes the arms below
-	# exhaustive: a payload that could not be read leaves `newest_change` empty as well as the
-	# verdict `none`, so there is no state that has a timestamp to compare and no body to judge.
+	# The review read is `gh pr view --json reviews`, not `gh api pulls/N/reviews`: the broker shim
+	# answers the first and refuses the second, and the refusal is why this arm was dead -- `api_get`
+	# swallowed it and returned the empty default, so every change-requested row fell to the wait
+	# arms below instead of the dispatch it earned (H-0502). The projection ships in
+	# `factory_pr_reviews` (common.sh); the fixtures replay that program from argv.
+	reviews=$(factory_pr_reviews "$number")
+	# `id<TAB>when<TAB>user<TAB>oid<TAB>verdict<TAB>body`, or empty when there is no change request.
+	# The verdict and the oid come from the SAME read, which is what makes the arms below exhaustive:
+	# a payload that could not be read leaves `ask_oid` empty as well as the verdict `none`, so there
+	# is no state that has an oid to compare and no body to judge.
 	ask_rec=$(factory_newest_ask "$reviews" 2>/dev/null) || ask_rec=''
-	ask_id='' newest_change='' ask_user='' ask_verdict='none' ask_flat='' ask_bytes=''
+	ask_id='' newest_change='' ask_user='' ask_oid='' ask_verdict='none' ask_flat='' ask_bytes=''
 	if [ -n "$ask_rec" ]; then
-		IFS=$'\t' read -r ask_id newest_change ask_user ask_verdict ask_flat <<<"$ask_rec"
+		IFS=$'\t' read -r ask_id newest_change ask_user ask_oid ask_verdict ask_flat <<<"$ask_rec"
 		ask_bytes=${ask_verdict##* }
 		ask_verdict=${ask_verdict%% *}
 	fi
@@ -549,7 +549,6 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 	# The `team:` prefix is what makes the detail column say who was asked instead of blending a team
 	# into a list of logins.
 	requested=$(api_get "pulls/$number/requested_reviewers" "$JQ_REQUESTED_LIST" '')
-	head_date=$(api_get "commits/$oid" '.commit.committer.date' '')
 
 	# Two mergeability answers describe the world; anything else describes the read. `UNKNOWN` is
 	# GitHub's "not computed yet", and it was read as a fact on #430's pull request: measured
@@ -580,10 +579,11 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 	# silent queue freeze, and both lean toward the tick, the same way the `labels(first:10)` note
 	# below leans. First, only the red-check row is downgraded: a `conflict` is resolvable whatever a
 	# pending decision says, and the review arms are a reviewer speaking, which no marker a unit wrote
-	# for itself can out-rank. Second, a change request newer than the head commit keeps its dispatch
-	# even under red checks -- that comparison is the one the `CHANGES_REQUESTED` arm below makes, and
-	# it is repeated here rather than shared because that arm's copy sits inside its own `case` and the
-	# mutants anchor on its exact bytes.
+	# for itself can out-rank. Second, a change request filed against a commit other than the head
+	# keeps its dispatch even under red checks -- that comparison is the one the `CHANGES_REQUESTED`
+	# arm below makes, and it is repeated here rather than shared because that arm's copy sits inside
+	# its own `case` and the mutants anchor on its exact bytes. The comparison is identity (H-0502):
+	# the review names its commit, the row names the head, and the two either match or they do not.
 	#
 	# What the marker does NOT hold is the merge. `merge_now` and `awaiting_merge` are reached past
 	# this block, and merging is the supervisor's own guarded read, re-taken at the merge in the same
@@ -596,8 +596,8 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 		fi
 	fi
 	review_owes_after_head=0
-	if [ -n "$newest_change" ] && [ -n "$head_date" ] &&
-		[ "$(date -u -d "$newest_change" +%s)" -gt "$(date -u -d "$head_date" +%s)" ]; then
+	if [ -n "$newest_change" ] && [ -n "$ask_oid" ] &&
+		[ "$ask_oid" = "$oid" ]; then
 		review_owes_after_head=1
 	fi
 	if [ "$checks" = "fail" ] && [ "$pr_park_marker" = "1" ] && [ "$review_owes_after_head" = "0" ]; then
@@ -636,11 +636,11 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 	CHANGES_REQUESTED)
 		# The decision string is not evidence that feedback is outstanding: it stays
 		# CHANGES_REQUESTED after a fix push until the reviewer actively re-reviews. Measured on
-		# #206 -- change request filed 2026-11-01T23:02Z, head commit 2026-11-04T13:58Z. So the
-		# question is which of the two is newer, and a review older than the head commit has
-		# already been answered.
-		if [ -n "$newest_change" ] && [ -n "$head_date" ] &&
-			[ "$(date -u -d "$newest_change" +%s)" -gt "$(date -u -d "$head_date" +%s)" ]; then
+		# #206 -- change request filed 2026-11-01T23:02Z, head commit 2026-11-04T13:58Z. The
+		# question is identity, not clocks: the review names the commit it was filed against and
+		# the queue row names the head, so a review filed against any other commit has been
+		# answered by the push that moved it (H-0502).
+		if [ -n "$newest_change" ] && [ -n "$ask_oid" ] && [ "$ask_oid" = "$oid" ]; then
 			# Two things this arm used to treat as one: a change request whose body arrived, and one
 			# whose body did not (#242). The first is a tick's job. The second is not a tick's job at
 			# any price, because the tick's only two moves are to read a file that was never uploaded
@@ -651,9 +651,9 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 			#
 			# There is no third arm here for "verdict none", and that is by construction rather than
 			# by luck: `ask_verdict` and `newest_change` are read out of the one record
-			# `factory_newest_ask` returns, so a payload that could not be read leaves the timestamp
-			# empty as well as the verdict, and the guard above has already sent that row down to the
-			# wait arms. A verdict always comes with the timestamp that made it reachable.
+			# `factory_newest_ask` returns, so a payload that could not be read leaves the oid
+			# empty as well as the verdict, and the guard above has already sent that row down to
+			# the wait arms. A verdict always comes with the oid that made it reachable.
 			case "$ask_verdict" in
 			readable)
 				# The ask rides in the row's seventh column so the dispatch carries its own input.
@@ -661,7 +661,7 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 				# prompt (factory.sh), because the column is reviewer-controlled text arriving inside
 				# a model's instructions and it should not have to be obvious that that needs saying.
 				ask_carry=$(factory_ask_bound "$ask_flat" "$number")
-				rows+="$(emit pr "$number" address_review "review asked for changes at $newest_change, after the head commit at $head_date (review $ask_id by ${ask_user:-someone}, $ask_bytes bytes; the ask is in the row's ask column)" "$branch" "$issue" "$ask_carry")"$'\n'
+				rows+="$(emit pr "$number" address_review "review asked for changes at $newest_change, filed against the head ${oid:0:7} (review $ask_id by ${ask_user:-someone}, $ask_bytes bytes; the ask is in the row's ask column)" "$branch" "$issue" "$ask_carry")"$'\n'
 				;;
 			unreadable:*)
 				# The literal body, because "21 bytes" is the symptom and `@/tmp/pr240-review.md` is
@@ -669,13 +669,13 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 				# at 160 bytes: `below-floor` bodies are under 40 by definition and a `reference` is
 				# one token, so this bound only ever clips a pathological body.
 				ask_lit=$(printf '%s' "$ask_flat" | cut -b1-160)
-				rows+="$(emit pr "$number" review_unreadable "the newest change request (review $ask_id by ${ask_user:-someone} at $newest_change, after the head commit at $head_date) carries $ask_bytes bytes of body, which is ${ask_verdict#unreadable:} -- its whole text is [$ask_lit]; nobody can answer a review that was never uploaded, so no tick was started: re-post it with gh pr review $number --request-changes --body-file <file>" "$branch" "$issue")"$'\n'
+				rows+="$(emit pr "$number" review_unreadable "the newest change request (review $ask_id by ${ask_user:-someone} at $newest_change, filed against the head ${oid:0:7}) carries $ask_bytes bytes of body, which is ${ask_verdict#unreadable:} -- its whole text is [$ask_lit]; nobody can answer a review that was never uploaded, so no tick was started: re-post it with gh pr review $number --request-changes --body-file <file>" "$branch" "$issue")"$'\n'
 				;;
 			esac
 		elif [ -z "$requested" ]; then
-			rows+="$(emit pr "$number" needs_reviewer "answered by the head commit $head_date; nobody holds a request" "$branch" "$issue")"$'\n'
+			rows+="$(emit pr "$number" needs_reviewer "answered: the change request was filed against ${ask_oid:0:7}, head is ${oid:0:7}; nobody holds a request" "$branch" "$issue")"$'\n'
 		else
-			rows+="$(emit pr "$number" awaiting_review "head commit $head_date, request outstanding with $requested" "$branch" "$issue")"$'\n'
+			rows+="$(emit pr "$number" awaiting_review "head ${oid:0:7}, request outstanding with $requested" "$branch" "$issue")"$'\n'
 		fi
 		continue
 		;;

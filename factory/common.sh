@@ -1490,10 +1490,10 @@ factory_ask_verdict() {
 }
 
 # factory_newest_ask <reviews-json>
-#   -> `id<TAB>submitted_at<TAB>user<TAB>verdict<TAB>flattened-body`, one line, or nothing when the
-#      pull request holds no CHANGES_REQUESTED review. Exit 1 in that case, and also when the
-#      payload is not the array GitHub sends, because both mean "no ask was read" and neither is an
-#      empty body.
+#   -> `id<TAB>submitted_at<TAB>user<TAB>filed-against-oid<TAB>verdict<TAB>flattened-body`, one
+#      line, or nothing when the pull request holds no CHANGES_REQUESTED review. Exit 1 in that
+#      case, and also when the payload is not the array GitHub sends, because both mean "no ask was
+#      read" and neither is an empty body.
 #
 # The body is the LAST field, and that is load-bearing: it is the only one a reviewer controls, so
 # everything the caller needs to split is in front of it. Every control character in it becomes a
@@ -1501,18 +1501,18 @@ factory_ask_verdict() {
 # into the row it is later joined into -- the hazard that made U+001F the delimiter in the first
 # place is the same one, arriving from the other direction.
 #
-# `max_by` picks the newest by `submitted_at`, the same rule the classifier used before this
-# function existed, so adding the body did not change which review is the subject.
+# The oid is the commit the review was filed against -- the identity the classifier compares against
+# the queue's head (H-0502); `max_by` still picks the newest by `submitted_at`.
 factory_newest_ask() {
-	local meta id when user body flat verdict
+	local meta id when user oid body flat verdict
 	meta=$(printf '%s' "${1:-}" | jq -r '
 		[.[] | select((.state // "") == "CHANGES_REQUESTED")]
 		| max_by(.submitted_at // "")
 		| if . == null then empty
-		  else [(.id // 0 | tostring), (.submitted_at // ""), (.user.login // "")] | join("\u001f") end
+		  else [(.id // 0 | tostring), (.submitted_at // ""), (.user.login // ""), (.commit_id // "")] | join("\u001f") end
 	' 2>/dev/null) || meta=''
 	[ -n "$meta" ] || return 1
-	IFS=$'\037' read -r id when user <<<"$meta"
+	IFS=$'\037' read -r id when user oid <<<"$meta"
 	body=$(printf '%s' "${1:-}" | jq -r '
 		[.[] | select((.state // "") == "CHANGES_REQUESTED")]
 		| max_by(.submitted_at // "") | .body // ""
@@ -1522,7 +1522,7 @@ factory_newest_ask() {
 	# not 4.
 	flat=$(printf '%s' "$body" | tr '[:cntrl:]' ' ' | tr -s ' ' | sed -e 's/^ //' -e 's/ $//')
 	verdict=$(factory_ask_verdict "$flat")
-	printf '%s\t%s\t%s\t%s\t%s\n' "$id" "$when" "$user" "$verdict" "$flat"
+	printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$id" "$when" "$user" "$oid" "$verdict" "$flat"
 }
 
 # factory_ask_bound <flattened-body> <pr>
@@ -6936,3 +6936,35 @@ $brief
 # shellcheck source=./watchlist.sh
 # shellcheck disable=SC1091
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/watchlist.sh"
+
+# factory_pr_reviews <pr>
+#   -> the review array of one pull request, in the REST field shape `factory_newest_ask` parses:
+#      `submitted_at`, `user.login`, `body`, `commit_id`, projected from `gh pr view --json reviews`'
+#      GraphQL names (`submittedAt`, `author.login`, `commit.oid`). One shape, two readers: triage
+#      classifies on it and the poke's ask-note quotes it, and neither may hold a second dialect.
+#
+# Why this path and not `gh api pulls/N/reviews`: the broker shim answers `gh pr view --json reviews`
+# and refuses the REST path (measured 2026-12-11, rc=0 on a live pull request). The refusal is what
+# killed the `address_review` arm -- `api_get` swallowed it and returned its empty default, so the
+# arm's comparison never had inputs (H-0502). The projection program ships HERE, in the call, not at
+# the call sites: the fixture shim replays `$jqprog` from argv, so the bytes the suite exercises are
+# the bytes on the wire, and a second reader cannot grow a dialect the first one did not test.
+factory_pr_reviews() {
+	local out rc=0
+	out=$(gh pr view "$1" --repo "$FACTORY_OWNER/$FACTORY_NAME" --json reviews \
+		--jq '.reviews | map({id: (.id | tostring), user: {login: (.author.login // "")}, state: (.state // ""), body: (.body // ""), submitted_at: (.submittedAt // ""), commit_id: (.commit.oid // "")})' \
+		2>/dev/null) || rc=$?
+	if [ "$rc" -ne 0 ]; then
+		# H-0503: the empty default IS the defect class -- a refusal answering `[]` is
+		# indistinguishable from "no reviews", and that silence is what let the
+		# address_review arm die (H-0502). Journal the refusal, and do it quietly: this
+		# function's stdout is captured by both readers, so an echoed line would corrupt
+		# the payload. Still answer `[]` -- the H-0502 rewiring is the repair, this
+		# is the tripwire that keeps the next silent default from dying again
+		# unannounced.
+		log_event "ASK-READ-REFUSED pr:$1 read=reviews rc=$rc" >/dev/null || :
+		printf '[]'
+		return 0
+	fi
+	printf '%s' "$out"
+}
