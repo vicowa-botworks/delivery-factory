@@ -323,25 +323,28 @@ def select(entry_ids, count, through):
 # self test: a fixture repository, and every citation shape that has to come out the other side
 # ---------------------------------------------------------------------------------------------
 
-# The fixture is written with `@…@` where a coordinate goes, because a hand-counted row number in a
-# fixture is the same mistake this whole script exists to stop: the assertion would be about the
-# fixture's arithmetic, not the tool's. `_fixture` counts the rows and fills them in.
+# The fixture is written with `@…@` where a coordinate or the target log's path goes, because a
+# hand-counted row number in a fixture is the same mistake this whole script exists to stop: the
+# assertion would be about the fixture's arithmetic, not the tool's. `fixture_text` takes the target
+# path, counts the rows and fills them in; `self_test` fills `@log@` in the other two fixtures from
+# the importing gate's LOG_REL: which log the fixture splits is the gate's answer, not the
+# fixture's (#126).
 FIXTURE_PRE = ("# Decision log\n\n"
-               "Preamble citing a moved row: `factory/DECISIONS.md:@c1@` \"- Chose: one\".\n\n")
+               "Preamble citing a moved row: `@log@:@c1@` \"- Chose: one\".\n\n")
 FIXTURE_E1 = ("## H-0001 · the first one\n\n"
               "- Chose: one\n- Decision: H-0001\n\n"
-              "  It cites itself at `factory/DECISIONS.md:@c1@` \"- Chose: one\", and the next entry at\n"
-              "  `factory/DECISIONS.md:@c2@` \"- Chose: two\", and again bare at `:@d2@` \"- Decision: H-0002\".\n\n")
+              "  It cites itself at `@log@:@c1@` \"- Chose: one\", and the next entry at\n"
+              "  `@log@:@c2@` \"- Chose: two\", and again bare at `:@d2@` \"- Decision: H-0002\".\n\n")
 FIXTURE_E2 = ("## H-0002 · the second one\n\n"
               "- Chose: two\n- Decision: H-0002\n\n"
-              "  A range `factory/DECISIONS.md:@c1@-@d1@` over the entry before it, and a pinned\n"
-              "  `3c09d6b:factory/DECISIONS.md:@c1@` that states its own tree.\n\n")
+              "  A range `@log@:@c1@-@d1@` over the entry before it, and a pinned\n"
+              "  `3c09d6b:@log@:@c1@` that states its own tree.\n\n")
 FIXTURE_E3 = ("## H-0003 · the third one\n\n"
               "- Chose: three\n- Decision: H-0003\n\n"
-              "  It stays, and still means the preamble: `factory/DECISIONS.md:3` \"Preamble citing\".\n\n")
+              "  It stays, and still means the preamble: `@log@:3` \"Preamble citing\".\n\n")
 FIXTURE_D1 = ("# Decision log\n\n"
               "## D-0001 · product side\n\n- Chose: yes\n- Decision: D-0001\n\n"
-              "  Points across the logs at `factory/DECISIONS.md:@c2@` \"- Chose: two\".\n\n")
+              "  Points across the logs at `@log@:@c2@` \"- Chose: two\".\n\n")
 
 
 def _write(root, rel, text):
@@ -352,9 +355,9 @@ def _write(root, rel, text):
         fh.write(text)
 
 
-def fixture_text():
+def fixture_text(target):
     """The harness log with its coordinates filled in from the rows the anchors are really on."""
-    raw = FIXTURE_PRE + FIXTURE_E1 + FIXTURE_E2 + FIXTURE_E3
+    raw = (FIXTURE_PRE + FIXTURE_E1 + FIXTURE_E2 + FIXTURE_E3).replace("@log@", target)
     rows = {}
     for key, anchor in (("c1", "- Chose: one"), ("d1", "- Decision: H-0001"),
                         ("c2", "- Chose: two"), ("d2", "- Decision: H-0002")):
@@ -370,10 +373,19 @@ def self_test():
     """Every shape a pointer in the real logs takes, and where it has to land.
 
     The fixture is the smallest tree holding all of them at once: a pointer into a moved entry from the
-    preamble, from a moved sibling, from a staying entry and from the OTHER log; a bare continuation
-    whose file changes underneath it; a range spanning two rows of one moved entry; a revision-qualified
-    pointer that must NOT move; a pointer to the preamble, which is above every cut; and two refusals
-    that must fire -- a filed entry that already exists, and a range whose ends land in two files.
+    preamble, from a moved sibling, from a staying entry and -- when the gate carries one -- from the
+    OTHER log; a bare continuation whose file changes underneath it; a range spanning two rows of one
+    moved entry; a revision-qualified pointer that must NOT move; a pointer to the preamble, which is
+    above every cut; and two refusals that must fire -- a filed entry that already exists, and a range
+    whose ends land in two files.
+
+    The log it splits is the gate's last `LOG_REL` entry, read at run time, never a hardcoded path:
+    these bytes are carried byte-identically into repositories whose gate reads a different `LOG_REL`
+    (#126), and a fixture aimed at a log the importing gate does not carry is refused `not-a-monolith`
+    before a single assertion runs. Under the two-entry gate the target is the factory log and every
+    shape above runs; under a one-entry gate it is the root log, and the cross-log pointer -- the only
+    shape that needs a second log -- is the one coverage that shape drops: an assertion count of 19
+    against 20 is that scenario, not a regression.
     """
     fails = []
     checks = [0]
@@ -383,18 +395,27 @@ def self_test():
         if not cond:
             fails.append(msg)
 
+    # The target is the gate's last monolith and the filed entries land in the entry dir its stem
+    # names; both are read from the gate, because the same bytes are carried into repositories whose
+    # gate reads a different LOG_REL, and a hardcoded path is refused there before any assertion runs
+    # (#126). Under a one-entry gate there is no second log, so the cross-log pointer is the one
+    # shape that does not run.
+    target = gate.LOG_REL[-1]
+    stem = target[:-len(".md")]
+    other = gate.LOG_REL[0] if len(gate.LOG_REL) > 1 else None
+
     root = tempfile.mkdtemp(prefix="split-selftest-")
     try:
-        raw, rows = fixture_text()
-        _write(root, "factory/DECISIONS.md", raw)
-        _write(root, "DECISIONS.md", FIXTURE_D1.replace("@c2@", str(rows["c2"])))
-        rep = split(root, "factory/DECISIONS.md", ["H-0001", "H-0002"])
+        raw, rows = fixture_text(target)
+        _write(root, target, raw)
+        if other:
+            _write(root, other, FIXTURE_D1.replace("@log@", target).replace("@c2@", str(rows["c2"])))
+        rep = split(root, target, ["H-0001", "H-0002"])
         expect(rep["moved"] == ["H-0001", "H-0002"], "the batch moved %s" % rep["moved"])
 
-        f1 = read_at(root, "factory/DECISIONS/H-0001.md")
-        f2 = read_at(root, "factory/DECISIONS/H-0002.md")
-        left = read_at(root, "factory/DECISIONS.md")
-        prod = read_at(root, "DECISIONS.md")
+        f1 = read_at(root, "%s/H-0001.md" % stem)
+        f2 = read_at(root, "%s/H-0002.md" % stem)
+        left = read_at(root, target)
         # where each moved row landed: `row - heading + 1`, the map's whole arithmetic
         h1 = next(i + 1 for i, r in enumerate(raw.splitlines()) if r.startswith("## H-0001"))
         h2 = next(i + 1 for i, r in enumerate(raw.splitlines()) if r.startswith("## H-0002"))
@@ -411,48 +432,50 @@ def self_test():
         expect("## H-0001" not in left and "## H-0002" not in left, "the monolith kept a moved entry")
         expect("## H-0003" in left, "the monolith lost the entry that stays")
         # every pointer into a moved entry now names that entry's file at the row inside it
-        expect("`factory/DECISIONS/H-0001.md:%d` \"- Chose: one\"" % c1 in left.splitlines()[2],
+        expect("`%s/H-0001.md:%d` \"- Chose: one\"" % (stem, c1) in left.splitlines()[2],
                "a preamble pointer into a moved entry was not re-aimed: %r" % left.splitlines()[2])
-        expect("`factory/DECISIONS/H-0001.md:%d` \"- Chose: one\"" % c1 in f1,
+        expect("`%s/H-0001.md:%d` \"- Chose: one\"" % (stem, c1) in f1,
                "H-0001's self-citation was not re-aimed at its own file: %r" % f1)
-        expect("`factory/DECISIONS/H-0002.md:%d` \"- Chose: two\"" % c2 in f1,
+        expect("`%s/H-0002.md:%d` \"- Chose: two\"" % (stem, c2) in f1,
                "H-0001's pointer into H-0002 was not re-aimed at that file: %r" % f1)
-        expect("`factory/DECISIONS/H-0002.md:%d` \"- Decision: H-0002\"" % d2 in f1,
+        expect("`%s/H-0002.md:%d` \"- Decision: H-0002\"" % (stem, d2) in f1,
                "the bare continuation was not expanded into a written path: %r" % f1)
-        expect("`factory/DECISIONS/H-0001.md:%d-%d`" % (c1, d1) in f2,
+        expect("`%s/H-0001.md:%d-%d`" % (stem, c1, d1) in f2,
                "a range over two rows of one moved entry was not re-aimed as a range: %r" % f2)
-        expect("`factory/DECISIONS/H-0002.md:%d` \"- Chose: two\"" % c2 in prod,
-               "a pointer from the other log did not follow the entry: %r" % prod)
+        if other:
+            prod = read_at(root, other)
+            expect("`%s/H-0002.md:%d` \"- Chose: two\"" % (stem, c2) in prod,
+                   "a pointer from the other log did not follow the entry: %r" % prod)
         # a revision-qualified pointer states its own tree, so the split leaves it alone
-        expect("`3c09d6b:factory/DECISIONS.md:%d`" % rows["c1"] in f2,
+        expect("`3c09d6b:%s:%d`" % (target, rows["c1"]) in f2,
                "a revision-qualified citation was rewritten: %r" % f2)
         # a pointer to the preamble is untouched: the preamble is above every cut
-        expect("`factory/DECISIONS.md:3` \"Preamble citing\"" in left,
+        expect("`%s:3` \"Preamble citing\"" % target in left,
                "a pointer to the preamble drifted: the preamble is above every cut")
         # and no bare monolith coordinate survives inside a moved entry -- the only row that may still
         # name the monolith is the pinned one, and it opens with a sha, not with a backtick
-        expect("`factory/DECISIONS.md:" not in f1 and "`:" not in f1,
+        expect("`%s:" % target not in f1 and "`:" not in f1,
                "a stale coordinate survives inside a moved entry: %r" % f1)
 
         # refusal 1: an entry the monolith still carries while its file already exists
-        _write(root, "factory/DECISIONS/H-0003.md", "## H-0003 · the third one\n")
+        _write(root, "%s/H-0003.md" % stem, "## H-0003 · the third one\n")
         try:
-            split(root, "factory/DECISIONS.md", ["H-0003"])
+            split(root, target, ["H-0003"])
             fails.append("filing an entry whose file exists did not refuse")
         except Refuse as r:
             checks[0] += 1
             expect(r.reason == "already-filed", "that refused with reason=%s" % r.reason)
-        os.remove(os.path.join(root, "factory", "DECISIONS", "H-0003.md"))
+        os.remove(os.path.join(root, stem.replace("/", os.sep), "H-0003.md"))
         # refusal 2: a range whose two ends land in different files after the map. Rows are counted
         # here, in the ten lines that say what they are: row 3 is the preamble, row 8 is inside the
         # entry being filed, so `3-8` is one pointer aimed at two files.
         seg = ["# Decision log", "", "Preamble line.", "",
                "## H-0004 · spans the cut", "", "- Chose: four", "- Decision: H-0004", "",
                None, ""]
-        seg[seg.index(None)] = "  Straddles: `factory/DECISIONS.md:3-8` \"- Decision: H-0004\"."
-        _write(root, "factory/DECISIONS.md", "\n".join(seg) + "\n" + FIXTURE_E3)
+        seg[seg.index(None)] = "  Straddles: `%s:3-8` \"- Decision: H-0004\"." % target
+        _write(root, target, "\n".join(seg) + "\n" + FIXTURE_E3.replace("@log@", target))
         try:
-            split(root, "factory/DECISIONS.md", ["H-0004"])
+            split(root, target, ["H-0004"])
             fails.append("a range whose ends split across two files did not refuse")
         except Refuse as r:
             checks[0] += 1
