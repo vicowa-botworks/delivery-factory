@@ -37,8 +37,11 @@
   run twice, the second run capturing the true rc (the first was piped through `tail`, whose status
   is not make's). `python3 scripts/check-decisions.py` -- 553 entries, every one with its fields;
   citation debt unchanged at 361 owed / 0 refused (the entry adds no `path:line` citations); rc=0.
-- The gate caught one entry defect before commit: a `Chose:` whose commentary ran `;` straight off
-  the recorded option -- the rule is verbatim option plus a space. Fixed and re-measured green.
+- The entry's first draft carried a `Chose:` defect the gate caught at the standalone run *after*
+  the effect commit: commentary ran `;` straight off the recorded option -- the rule is verbatim
+  option plus a space. The fix lands in a follow-up commit together with this page's correction of
+  that sentence; `check-decisions.py` was re-measured green at the corrected tree, and the full
+  suite re-run at the corrected head (the measurements below are that head's).
 
 ## What is still owed, all of it, none silent
 
