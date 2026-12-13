@@ -13,7 +13,10 @@
   `factory/DECISIONS/H-0487.md`) and `e9ac118df` (cited by `factory/DECISIONS/H-0488.md`) become
   ancestors of the branch, hence of main when the supervisor merges PR #138.
 - The decision entry `factory/DECISIONS/H-0509.md` (checkpoint `201768e76`, taken before the merge)
-  and the gate re-measurement quoted in the merge commit message and the PR body.
+  and the gate re-measurement, quoted in the merge commit message and in the PR comment of record
+  (https://github.com/vicowa-botworks/delivery-factory/pull/138#issuecomment-7665661941 -- the
+  broker on this box carries no PR-body-edit verb, so the PR body still reads as the earlier unit
+  wrote it and the comment is the update of record).
 
 ## What this branch did not deliver
 
