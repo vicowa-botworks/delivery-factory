@@ -3561,7 +3561,7 @@ printf '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},
 printf '[{"name":"bug"},{"name":"%s"}]\n' "$(bash "$HERE/escalation-label.sh")" >"$proc_fix/labels.json"
 printf '[]\n' >"$proc_fix/pr-open.json"
 printf '[]\n' >"$proc_fix/pr-bodies.json"
-printf '[]\n' >"$proc_fix/pr-merged.json"
+printf '[]\n' >"$proc_fix/pr-merged.json" && printf '[]\n' >"$proc_fix/pr-closed.json"
 printf '[{"number":900,"title":"unit A: the tree a dead tick left dirty","updatedAt":"2026-11-10T00:00:00Z"},{"number":901,"title":"unit B: the clean unit behind it","updatedAt":"2026-11-10T00:00:01Z"}]\n' >"$proc_fix/issues.json"
 # The tick's delivery read (`gh pr list --head <branch>`). It is not what any leg below asserts; it
 # is answered so a tick ends the way a delivered tick ends, and the journal carries only the property
@@ -3793,7 +3793,7 @@ case "$1 $2" in
 		*body*) emit "$here/pr-bodies.json" ;;
 		*) emit "$here/pr-open.json" ;;
 		esac ;;
-	merged) emit "$here/pr-merged.json" ;;
+	merged|closed) if [ "$state" = closed ]; then if [ -f "$here/pr-closed.json" ]; then emit "$here/pr-closed.json"; else printf 'proc-shim: pr-closed.json was never planted\n' >&2; exit 8; fi; else emit "$here/pr-merged.json"; fi ;;
 	*)
 		printf 'proc-shim: unhandled pr list --state %s\n' "$state" >&2
 		exit 9 ;;
@@ -8989,7 +8989,7 @@ git init -q "$claim_repo"
 git -C "$claim_repo" -c user.email=fixture@invalid -c user.name=fixture \
 	commit -q --allow-empty -m 'fixture seed'
 
-install_gh_fields "$claim_fix"
+install_gh_fields "$claim_fix" && printf '[]' >"$claim_fix/pr-closed.json"
 
 cat >"$claim_bin/gh" <<'CLAIMSHIM'
 #!/usr/bin/env bash
@@ -9075,11 +9075,11 @@ case "$1 $2" in
 		*body*) emit "$here/pr-bodies.json" ;;
 		*) emit "$here/pr-open.json" ;;
 		esac ;;
-	merged)
-		[ -z "${CLAIM_MERGED_FAIL:-}" ] || {
+	merged|closed)
+		if [ "$state" = merged ] && [ -n "${CLAIM_MERGED_FAIL:-}" ]; then
 			printf 'claim-shim: the merged read fails on purpose\n' >&2
 			exit 6
-		}
+		fi
 		# Not a guess at a bad day: `gh` answers a rate-limited or half-written response on stdout
 		# with prose while still exiting 0, which is how the payload arrived non-JSON in the report
 		# this leg is modelled on. The verb is run through jq on every other call, so this one has
@@ -9088,7 +9088,7 @@ case "$1 $2" in
 			printf 'gh: could not read the pull request bodies (http 502)\n'
 			exit 0
 		}
-		emit "$here/pr-merged.json" ;;
+		if [ "$state" = closed ]; then [ -z "${CLAIM_CLOSED_FAIL:-}" ] || exit 6; if [ -f "$here/pr-closed.json" ]; then emit "$here/pr-closed.json"; else printf 'claim-shim: pr-closed.json was never planted\n' >&2; exit 8; fi; else emit "$here/pr-merged.json"; fi ;;
 	*)
 		printf 'claim-shim: unhandled pr list --state %s\n' "$state" >&2
 		exit 9 ;;
@@ -12434,9 +12434,9 @@ printf '%s' '{"login":"someone-else"}' >"$branch_fix/user.json"
 printf '%s' '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},
 	"nodes":[]},"issues":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' |
 	jq -c . >"$branch_fix/graphql.json"
-# No merged pull request in the window, so every branch below is judged on its content alone and a
-# `delivered` row here can only have come from the branch half of the scan.
-printf '[]' >"$branch_fix/pr-merged.json"
+# No merged pull request in the window, and no closed disposition either, so every branch below
+# is judged on its content alone and a `delivered` row here can only have come from the branch half of the scan.
+printf '[]' >"$branch_fix/pr-merged.json" && printf '[]' >"$branch_fix/pr-closed.json"
 cp "$branch_fix/pr-merged.json" "$branch_work/pr-merged.live.json"
 
 git init -q -b main "$branch_repo"

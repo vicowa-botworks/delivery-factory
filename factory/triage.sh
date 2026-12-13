@@ -1123,6 +1123,39 @@ unjudged_count=0
 # unfinished commit. Asked of FACTORY_DIR, not FACTORY_ROOT: the primary checkout sits on whatever
 # branch a human left there, and that branch is normally an open PR anyway.
 current_branch=$(git -C "$FACTORY_DIR" symbolic-ref --short -q HEAD || printf '')
+# The closed-unmerged read (#134): the disposition half of the branch scan. A branch whose drop
+# verdict is already recorded -- a pull request closed unmerged whose body carries the verdict, at
+# the branch's CURRENT head -- is dispositioned, not stranded, and the scan's job is to say so
+# rather than offer it for yet another assessment. The verdict vocabulary is the one the dispatched
+# units themselves write (#544-#548's bodies on parental-lockout all carry it), the head-unchanged
+# test in the loop below is what keeps a moved branch dispatchable -- a disposition does not
+# travel across a new head -- and a read that fails degrades to the verdict the branch had before
+# (#134): dispatch, never silence. A dropped row is work nobody will look for again.
+closed_json=$(gh pr list --state closed --limit "$FACTORY_DISPO_WINDOW" \
+	--json number,body,state,mergedAt,headRefName,headRefOid 2>/dev/null || printf '')
+if [ -z "$closed_json" ]; then
+	printf 'triage: closed pull requests unreadable; no branch is reported dispositioned this pass\n' >&2
+	closed_json='[]'
+fi
+dispo_map=$(printf '%s' "$closed_json" | jq -c '
+  [ .[]
+    | select((.mergedAt // "") == "")
+    | select((.state // "CLOSED") != "MERGED")
+    | select((.headRefName // "") != "")
+    | select((.body // "") | test("should be dropped|close without merging|do not merge"; "i"))
+    | {branch: .headRefName, pr: .number, oid: .headRefOid}
+  ]
+  | group_by(.branch)
+  | map({(.[0].branch): max_by(.pr)})
+  | add // {}' 2>&1) || :
+# The same `|| :` and shape pair as the merged-branch scan above, for the same reason: a refusal
+# here costs the attribution and nothing else -- every branch keeps the verdict it had before
+# #134 -- and what is lost is said out loud rather than left as a silently shorter table.
+if ! printf '%s' "$dispo_map" | jq -e 'type == "object"' >/dev/null 2>&1; then
+	printf 'triage: the closed-PR disposition scan refused, so no branch is reported dispositioned this pass: %s\n' \
+		"${dispo_map:0:200}" >&2
+	dispo_map='{}'
+fi
 if [ -n "$main_sha" ]; then
 	# Tab-separated here is safe where it was not for the pull-request rows: every field is
 	# non-empty (an object name, a ref name, a literal), and a git ref name cannot contain a
@@ -1338,7 +1371,22 @@ if [ -n "$main_sha" ]; then
 		elif [ "$dup_skipped" -gt 0 ]; then
 			dup_note="[dup-scan-limited:$dup_skipped open pull request(s) past FACTORY_DUP_SCAN=$FACTORY_DUP_SCAN were not asked] "
 		fi
-		rows+="$(emit branch "$branch" branch_without_pr "$dup_note$content ahead of main, no open PR ($where)" "$branch" '')"$'\n'
+		# The disposition lookup (#134), and the head test that gives it its edge: the newest
+		# closed-unmerged pull request on this branch whose body carries the drop verdict, matched
+		# against the head it was closed at. A branch that moved since the closure owes a new
+		# verdict and keeps the ordinary row -- the disposition does not travel across a new head.
+		# When both marks could fire the disposition wins: a recorded verdict is the stronger
+		# statement about the work than content sitting on somebody else's open head.
+		dispo_note=''
+		dispo_rec=$(printf '%s' "$dispo_map" | jq -r --arg b "$branch" \
+			'.[$b] // empty | "\(.pr)\t\(.oid)"' 2>/dev/null || printf '')
+		if [ -n "$dispo_rec" ]; then
+			IFS=$'\t' read -r dispo_pr dispo_oid <<<"$dispo_rec" || :
+			if [ "$dispo_oid" = "$sha" ]; then
+				dispo_note="$FACTORY_DISPO_MARK$dispo_pr] the drop disposition of \`$branch\` is recorded: pull request #$dispo_pr was closed unmerged at this head with the verdict in its body, and the head has not moved since -- reported, not worked; "
+			fi
+		fi
+		rows+="$(emit branch "$branch" branch_without_pr "${dispo_note:-$dup_note}$content ahead of main, no open PR ($where)" "$branch" '')"$'\n'
 	done < <(
 		git -C "$FACTORY_ROOT" for-each-ref --format="%(objectname)"$'\t'"%(refname)"$'\torigin' \
 			refs/remotes/origin/ 2>/dev/null

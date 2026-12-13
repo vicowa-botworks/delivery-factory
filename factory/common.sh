@@ -7050,3 +7050,20 @@ factory_agent_preflight() {
 	log_event "PREFLIGHT-AGENT-MISSING agent=$FACTORY_AGENT cwd=$PWD -- the dispatch agent does not resolve in the dispatch project; no tick was opened"
 	return 1
 }
+
+# `FACTORY_DISPO_MARK` and `FACTORY_DISPO_WINDOW` (#134), appended HERE rather than beside their
+# sibling `FACTORY_DUP_MARK` above because every line north of this point is citation ground: merged
+# entries quote `common.sh` by line and a unit may not move their anchors (#771). The mark is the
+# same shape and the same reason as the dup mark: two files read one literal, the classifier writes
+# it as the first characters of a `branch_without_pr` detail, and `factory/factory.sh`'s dispatch
+# loop matches it at the START to refuse the unit -- a branch whose drop disposition is already
+# recorded on a closed-unmerged pull request AT ITS CURRENT HEAD is dispositioned, not stranded.
+# The measured loop it retires: parental-lockout's issue-248, five closures in six hours on
+# 12-13 Dec, each closure followed within the hour by a re-dispatch, because the scan had no word
+# for "decided" and read the kept branch as work already paid for and invisible.
+FACTORY_DISPO_MARK=${FACTORY_DISPO_MARK:-'[disposition:PR#'}
+
+# The bound on the closed-PR read that feeds the mark: the newest N closed pull requests, the same
+# default as `FACTORY_DELIVERED_WINDOW`. A disposition older than the window is not read, and the
+# branch keeps the verdict it had before -- the failure direction is the dispatch, never the silence.
+FACTORY_DISPO_WINDOW=${FACTORY_DISPO_WINDOW:-100}

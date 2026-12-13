@@ -2819,19 +2819,17 @@ factory_body() {
 	#
 	# The never-seen sentinel (999999999) sorts FIRST under a descending key, which is what `factory_age`
 	# has promised since it was written -- "huge when there is no timestamp, so \"never\" means
-	# \"ready\"" -- and it sorted last under the retired ascending one. That is the only behaviour that
-	# changes on the way, and it cannot reorder a queue whose ages are real: the row loop above stamps
-	# every workable unit before this loop ranks it, and the two states that skip a stamp -- a dry run
-	# (`factory_ledger_set` returns before writing) and a ledger that will not take a write -- skip it
-	# for EVERY row, so those rows all carry the sentinel and the tie-break decides, as it did before.
+	# \"ready\"" -- and it sorted last under the retired ascending one; the change cannot reorder a queue
+	# whose ages are real: the row loop above stamps every workable unit before this loop ranks it, and
+	# the two states that skip a stamp -- a dry run (`factory_ledger_set` returns before writing) and a
+	# ledger that will not take a write -- skip it for EVERY row, so the tie-break decides, as before.
 	workable=$(printf '%s' "$workable" | sed -e '/^[[:space:]]*$/d')
 	local ranked class2 key2 detail2 branch2 issue2 ask2 unit2 age2 rank2 row2 rank_now
 	ranked=''
-	# One clock reading for the whole ranking pass -- see the paragraph above. It is taken HERE, after
-	# the stamping loop has written every `first-seen`, so a unit stamped in this very second reads 0s
-	# and one stamped a second earlier reads 1s; taken before it, both would clamp to 0 and a real
-	# age gap would be thrown away. It is a snapshot only of the ranking: the dispatch loop below keeps
-	# its own `now` for the pass budget, because that one is supposed to notice the clock moving.
+	# One clock reading for the whole ranking pass -- taken HERE, after the stamping loop has written
+	# every `first-seen`, so a unit stamped this second does not clamp to 0 against one a second older.
+	# It is a snapshot only of the ranking: the dispatch loop below keeps its own `now` for the pass
+	# budget, because that one is supposed to notice the clock moving.
 	rank_now=$(date -u +%s)
 	while IFS=$'\037' read -r class2 key2 detail2 branch2 issue2 ask2 unit2; do
 		[ -n "${class2:-}" ] || continue
@@ -2854,19 +2852,21 @@ factory_body() {
 		# (H-0333) the unit this turn is about -- see the queue loop above for the same assignment.
 		factory_inflight="$bclass:$bkey"
 		if [ "$bclass" = "branch_without_pr" ]; then
-			# Two independent readings, both refusing, and the journal says which one fired -- because a
-			# queue that reports "refused" without saying why cannot be audited against the rule that
-			# refused it, and these two rules disagree about what a branch is.
+			# Three readings refuse a branch row, and the journal says which one fired: a queue that
+			# reports "refused" without saying why cannot be audited against the rule that refused it.
 			if factory_refuseto_work "$bkey"; then
 				log_event "REFUSED branch:$bkey the name says it is a backup, not a contribution -- reported, not worked"
 				continue
 			fi
 			case "$bdetail" in
+			"$FACTORY_DISPO_MARK"*)
+				dispo_pr=${bdetail#"$FACTORY_DISPO_MARK"}
+				dispo_pr=${dispo_pr%%]*}
+				log_event "REFUSED branch:$bkey its drop disposition is recorded on closed pull request #${dispo_pr} at this head -- reported, not worked"
+				continue
+				;;
 			"$FACTORY_DUP_MARK"*)
-				# Anchored, the way the `unclaimed` arm matches `$FACTORY_MERGED_MARK`: the detail is
-				# prose, and only its first characters are machine-claimed. The number is cut off the
-				# front rather than re-derived from git, so the sentence names the pull request the
-				# classifier actually looked at.
+				# Anchored match, as the `unclaimed` arm's: only the detail's first characters are machine-claimed; the number is cut off the front, never re-derived from git.
 				dup_pr=${bdetail#"$FACTORY_DUP_MARK"}
 				dup_pr=${dup_pr%%]*}
 				log_event "REFUSED branch:$bkey its content is already on the head of open pull request #${dup_pr} -- reported, not worked"
