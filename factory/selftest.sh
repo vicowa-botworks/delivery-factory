@@ -3820,7 +3820,7 @@ chmod +x "$proc_bin/gh"
 cat >"$proc_bin/opencode" <<'PROCRT'
 #!/usr/bin/env bash
 set -eu
-title=''
+title=''; if [ "${1:-}:${2:-}" = debug:agents ]; then printf '[{"id":"build"},{"id":"factory"},{"id":"plan"}]\n'; exit 0; fi # The dispatch preflight (#129, H-0506) probes this stub before any tick opens; the arm answers the fixture's agent list at the TOP, because the PROC_TICK arms below read a title a probe call never carries -- PROC_TICK_ALLOC among them exits 1 on the empty tree it would see.
 prev=''
 for a in "$@"; do
 	[ "$prev" = --title ] && title=$a

@@ -3696,3 +3696,75 @@ execs `-<the tree the service execs>/factory/harness-ff.sh` with
 `FACTORY_HARNESS` pointing at that same tree), a `--remove` that leaves nothing
 behind, and the `failure-repair` row's pass/warn polarity against planted unit
 bodies.
+
+## The dispatch preflight: the agent must resolve before a tick opens (#129, H-0506)
+
+The second gap #129 exposed. The supervisor dispatched
+`opencode run --auto --agent factory` without ever checking the agent
+resolves, and on rusty-crab that burned 114 activations at 2-3s each --
+every tick dying `Error: Agent not found: "factory"`, the queue spent on
+identical deaths while the escalation streak read 76/3. The reporting path
+worked the whole time; nothing ever checked the one fact that would have
+stopped it.
+
+The pass now runs `factory_agent_preflight` (`factory/common.sh`) inside
+the lock and ahead of the queue: `$FACTORY_OPENCODE debug agents` in the
+dispatch environment, membership-checked for `$FACTORY_AGENT` with `jq -e`
+-- the same client dispatch uses, answering the same question dispatch
+asks. CWD is what resolves the project, not `$PWD` (measured 12 Dec:
+`env PWD=<tree with the agent> opencode debug agents` from a tree without
+it still answers the tree without it, and `--standalone` changes nothing),
+and `factory_preflight` has already cd'd to `$FACTORY_ROOT` by the time
+the preflight runs -- so the probe answers for the project dispatch
+actually resolves from, and passes `env PWD="$FACTORY_HARNESS"` anyway,
+mirroring the dispatch call site under either resolution semantics.
+
+The probe is two-tier, and the split is #129's own lesson applied to the
+fix itself. Only the one DEFINITIVE fact the probe can establish -- a
+well-formed list in which the agent is absent, the rusty-crab shape --
+journals `PREFLIGHT-AGENT-MISSING` and fails the pass with
+`$FACTORY_EXIT_PREFLIGHT` (6): 6 is outside the unit's
+`SuccessExitStatus=8 9`, so the activation fails and the H-0505 OnFailure
+companion repairs the tree on the way out -- the two arms of #129
+interlock, the preflight keeping the deaths from happening and the
+companion repairing the ones that still do. Every other outcome -- a client
+that cannot answer, an answer `jq` cannot read, no `jq` at all -- is
+UNCERTAINTY: one loud line, and dispatch proceeds. A probe that killed a
+healthy queue on a hiccup would be the new single point of failure, an
+unverified assumption deciding the pass's life, the exact shape that spent
+114 activations; measured 13 Dec, the fail-closed first cut of this arm
+killed ten ask/wait legs whose fixture client exits 78 for every call,
+healthy queue and all. Success is silent by design: a pass that dispatches
+144 activations a day would otherwise journal a PREFLIGHT-OK line every
+one, and noise is what let 76/3 read as normal. The vocabulary:
+`PREFLIGHT-AGENT-MISSING` (the agent is absent -- the config problem, the
+only fatal outcome),
+`PREFLIGHT-AGENT-PROBE-FAILED rc=N [why=unreadable]` (the client could not
+answer, or answered with something jq cannot read -- dispatch proceeds, and
+the tick's own failures will name it), and
+`PREFLIGHT-AGENT-SKIPPED why=no-jq` (defensive: jq is a sanctioned
+dependency and a box without it cannot run the harness anyway; the skip is
+loud rather than fatal). The probe is bounded by
+`FACTORY_PREFLIGHT_TIMEOUT` (default 60s; measured answers take 0.1-1.4s,
+so the bound is for a hung client, not a budget), with a 5s kill-after grace
+against a client that ignores TERM -- #383's measured shape, where a trapped
+TERM made a bare `timeout` wait forever.
+
+What this does NOT cover: a client that answers a stale-but-parseable
+list in which the agent is absent is the miss case; one in which the agent
+is present but `run` still fails for a deeper reason is the tick's own
+`TICK-FAILED`, as before -- the probe tests membership, which is exactly
+what `run --agent` requires, and no more. A client that cannot answer at
+all proceeds by design -- the tick's own failure journals per-tick, and the
+companion repairs the tree on the way out if the pass dies of it.
+
+The leg: `factory/selftest.d/605-dispatch-preflight-fails-the-pass-loudly.sh`
+pins all four shapes against fixture clients -- end to end, a miss exits 6
+with `PREFLIGHT-AGENT-MISSING` naming the dispatch cwd and NO `TICK-START`;
+a resolvable agent keeps the journal silent; a client failure (exit 3) or an
+unreadable answer stays `PREFLIGHT-AGENT-PROBE-FAILED` at rc 0, never
+mislabeled `AGENT-MISSING` -- the config problem and the client drift send
+the person to different repairs, and a mislabel sends them to the wrong one;
+and end to end again, a client that cannot answer does not exit 6: the pass
+proceeds past the preflight, the journal names `PREFLIGHT-AGENT-PROBE-FAILED
+rc=3`, and no `PREFLIGHT-AGENT-MISSING` appears.
