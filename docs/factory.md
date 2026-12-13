@@ -3649,3 +3649,50 @@ pin -- the only push invocations ride `refs/heads/h-status-*`, never a force, an
 GitHub write verb exists in the file -- in text and in a mutant that plants a force
 push and demands the scan fire.
 
+
+### The failed pass gets its repair too (#129, H-0505)
+
+systemd skips `ExecStartPost=` on a FAILED oneshot activation, and the unit's
+`SuccessExitStatus=8 9` makes 0/8/9 the only success classes -- so the H-0458
+repair, armed as the service's post-exec, ran on every successful activation and
+on NONE of the failed ones. Measured 12 Dec on rusty-crab-factory: 114/114
+activations ended rc=4 (every tick dying in 2-3s on `Agent not found: "factory"`),
+zero `HARNESS-FF` lines in the instance journal, and the harness tree 5 commits
+behind for the whole outage while `supervisor.harness-streak` read 76/3 and the
+escalation fired every pass. Reporting worked and still spent the queue, because
+reporting is not repairing -- #21's exact shape, one layer down.
+
+The service now arms `OnFailure=@NAME@-ff.service`, a companion unit the generator
+writes beside the other two. It runs the same `factory/harness-ff.sh` under the
+same protocol -- the run lock with `flock -n`, the H-0340 claim, always exit 0 --
+so the harness checkout still has exactly one automated writer (AGENTS.md): one
+writer, two triggers. On a failed pass, orphaned ticks still hold descriptor 9,
+so the lock read refuses the companion rather than racing them; a tree at the
+trunk journals nothing; a dirty or diverged tree journals `HARNESS-FF-REFUSED`
+exactly as the post-exec arm does. The companion's `ExecStart=` carries the `-`
+prefix for the post-exec's reason: a tree moved back to a revision without the
+script fails at exec with status 203 and journals nothing, because the
+journalling code IS the missing file.
+
+`install.sh --verify` answers a `failure-repair` row for the companion, read off
+the manager (`show -p OnFailure --value`) like the `repair-hook` row: `pass` when
+the loaded unit names it, `warn` when it names nothing. Warn, never fail -- an
+install predating #129 is a working install. `--remove` takes all three files, and
+the `TIMER-REMOVED` journal line names all three.
+
+What this does NOT cover, and why: a pass whose companion starts while an
+orphaned tick of the failed pass still holds `factory/run/lock` journals
+`HARNESS-FF-REFUSED lock-held` and exits -- the repair declines that activation,
+and the next successful activation's post-exec moves the tree. That is the
+report-without-repairing shape as #21 for ONE activation, and it is accepted
+because the alternative -- a companion that waits for the lock -- holds the
+unit's deadline hostage to a stranger's session, the trade H-0458 already made
+for the post-exec arm.
+
+The leg: `factory/selftest.d/604-onfailure-companion-repairs-failed-pass.sh` pins
+the wiring against fixtures only -- a real install into a fixture units dir
+(exactly one `OnFailure=`, the companion file beside the other two, the companion
+execs `-<the tree the service execs>/factory/harness-ff.sh` with
+`FACTORY_HARNESS` pointing at that same tree), a `--remove` that leaves nothing
+behind, and the `failure-repair` row's pass/warn polarity against planted unit
+bodies.
