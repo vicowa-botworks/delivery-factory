@@ -1307,22 +1307,15 @@ if [ -n "$main_sha" ]; then
 		# if the head still has the file, that path differs, so the reading declines and the ref keeps its
 		# row. Ambiguity goes toward reporting.
 		#
-		# `git cherry` is NOT used, and the measurement that removed it is in the checkpoint commit: the
-		# three refs whose single ahead-commit is empty -- the `git commit --allow-empty` checkpoint
-		# Step 3 makes every tick take before a judgement call -- read as patch-equal to every one of
-		# the five open heads, because cherry marks a commit `-` when there is no patch to compare. A
-		# cherry-based arm refuses a tick's own checkpoint branch, which is the artifact this harness
-		# asks people to keep. The byte reading has no such hole: an empty commit touches no file, so the
-		# intersection is empty for the trivial reason that the ref's own file list is empty -- and that
-		# branch never reaches this line, because #291's content question already held it back.
+		# `git cherry` is NOT used: it reads an empty checkpoint commit as patch-equal to every open
+		# head -- the measurement is in the checkpoint commit -- so it would refuse a tick's own
+		# checkpoint, the artifact this harness asks people to keep. The byte reading has no such
+		# hole, and an empty-commit ref never reaches here anyway: #291's content question held it.
 		#
-		# Draft heads are NOT an input. A draft has not asked for anything, and the tombstone draft is
-		# not hypothetical: #285 was one titled "reference only, do not merge", and for three days it
-		# was the only record the queue had of #284 and #222. Refusing a ref whose content lives only on
-		# such a pull request hides the work for as long as the tombstone stands, which is the
-		# permanently-invisible failure; working it costs one ceiling of re-derivation, which is the
-		# recoverable one. So the tie-break goes the way #873 and the unjudgeable arm above go it:
-		# spend the ceiling rather than silence the artifact.
+		# Draft heads are NOT an input. #285's tombstone was a draft ("reference only, do not merge")
+		# and for three days was the only record the queue had of #284 and #222: refusing a ref whose
+		# content lives only on a draft hides the work while the tombstone stands -- permanently,
+		# against one ceiling of re-derivation, which is the recoverable one. Tie-break #873's.
 		#
 		# Bounded, and saying so when the bound bit. A scan that stops early and reports nothing looks
 		# identical to a scan that found nothing, which is the shape this file refuses everywhere else.
@@ -1384,8 +1377,15 @@ if [ -n "$main_sha" ]; then
 			fi
 		fi
 		lead_note=${dispo_note:-$dup_note}
-		# #139: a failed disposition read refuses the ordinary row too; a marked row keeps its mark.
-		if [ -z "$lead_note" ] && [ -n "${dispo_unreadable:-}" ]; then lead_note="$FACTORY_DISPO_UNREAD_MARK"; fi
+		# #139: a failed disposition read refuses every row carrying no machine mark -- the
+		# informational dup-scan-limited note is prose, not a refusal, so the unread mark goes
+		# in front of it (the dispatch arm matches at the head) and a machine mark keeps its own.
+		if [ -n "${dispo_unreadable:-}" ]; then
+			case "$lead_note" in
+			"$FACTORY_DISPO_MARK"*|"$FACTORY_DUP_MARK"*) : ;;
+			*) lead_note="$FACTORY_DISPO_UNREAD_MARK$lead_note" ;;
+			esac
+		fi
 		rows+="$(emit branch "$branch" branch_without_pr "${lead_note}$content ahead of main, no open PR ($where)" "$branch" '')"$'\n'
 	done < <(
 		git -C "$FACTORY_ROOT" for-each-ref --format="%(objectname)"$'\t'"%(refname)"$'\torigin' \

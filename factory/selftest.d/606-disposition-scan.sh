@@ -41,6 +41,9 @@
 #       alive, not merely guilty;
 #   (i) the unread control: blinding the unread mark takes the refusal back off the ordinary row --
 #       the leg that pins #139 can go red, not merely guilty.
+#   (j) the combination the review of #140 measured a hole in: a row carrying the informational
+#       dup-scan-limited note during a failed read takes the unread mark IN FRONT of the note --
+#       the note is prose, not a machine mark, and the row must not escape the refusal.
 
 # (a) The shipped text must carry the scan before any leg below reads it. The literals: the
 # classifier writes the mark, common.sh defines it, factory.sh refuses on it -- and the same trio
@@ -49,7 +52,7 @@ h606_ships_the_scan() {
 	grep -qF 'dispo_note="$FACTORY_DISPO_MARK$dispo_pr]' "$HERE/triage.sh" &&
 		grep -qF "FACTORY_DISPO_MARK=\${FACTORY_DISPO_MARK:-'[disposition:PR#'}" "$HERE/common.sh" &&
 		grep -qF '"$FACTORY_DISPO_MARK"*)' "$HERE/factory.sh" &&
-		grep -qF 'lead_note="$FACTORY_DISPO_UNREAD_MARK"' "$HERE/triage.sh" &&
+		grep -qF 'lead_note="$FACTORY_DISPO_UNREAD_MARK$lead_note"' "$HERE/triage.sh" &&
 		grep -qF "FACTORY_DISPO_UNREAD_MARK=\${FACTORY_DISPO_UNREAD_MARK:-'[disposition-unread]'}" "$HERE/common.sh" &&
 		grep -qF '"$FACTORY_DISPO_UNREAD_MARK"*)' "$HERE/factory.sh"
 }
@@ -284,10 +287,10 @@ claim_leg 'the mark comes off when blinded' h606_blinded_unmarked
 
 # (i) The unread control: blinding the mark the classifier writes under a failed read takes the
 # refusal back off the ordinary row -- the leg pinning #139 can go red, not merely guilty. The
-# anchor is the one-line if's assignment, which occurs exactly once in the shipped triage.sh.
+# anchor is the case arm's prepend assignment, which occurs exactly once in the shipped triage.sh.
 claim_leg 'the unread control edit lands once' claim_mutate_triage \
 	"$work/mutant/triage-unread.sh" \
-	'lead_note="$FACTORY_DISPO_UNREAD_MARK"' "lead_note='zz-blind'"
+	'lead_note="$FACTORY_DISPO_UNREAD_MARK$lead_note"' "lead_note='zz-blind'"
 branch_script=$work/mutant/triage-unread.sh
 export CLAIM_CLOSED_FAIL=1
 branch_rows >/dev/null
@@ -295,4 +298,51 @@ unset CLAIM_CLOSED_FAIL
 h606_blinded_unread_gone() { ! h606_unread_marked br-dispo; }
 claim_leg 'the unread mark comes off when blinded' h606_blinded_unread_gone
 branch_script=''
+branch_rows >/dev/null
+
+# (j) The combination the review of #140 measured a hole in: a row carrying the informational
+# dup-scan-limited note during a failed-read pass must not escape the refusal. The note is prose,
+# not a machine mark -- it matches none of the dispatch loop's three refusal arms -- so the unread
+# mark goes in FRONT of it and the loop refuses the row on the head match. This leg pins the row
+# half of the conjunction: the refused read says so on stderr, both notes ride, and the mark is at
+# the head. The fixture is the bound's own two-open-head shape -- the non-matching head first --
+# driven with FACTORY_DUP_SCAN=1 and CLAIM_CLOSED_FAIL=1 together, the pairing neither refusal leg
+# above plants. What this leg does not pin is the dispatch loop's refusal itself: that is the
+# shipped arm (a) carries into factory.sh and the supervisor's process-level pin.
+h606_dupscan_combo() {
+	local bak=$work/c606-open.bak
+	cp "$branch_fix/pr-open.json" "$bak" || return 1
+	branch_plant_open 902 br-div || {
+		cp "$bak" "$branch_fix/pr-open.json"
+		return 1
+	}
+	jq -c -n --slurpfile b "$branch_fix/pr-open.json" --argjson n 901 \
+		--arg h pr-anc --arg o "$(git -C "$branch_repo" rev-parse --verify -q 'pr-anc^{commit}')" \
+		'$b[0] + [{number:$n, title:"fixture: the matching head", headRefName:$h, isDraft:false,
+		   reviewDecision:"REVIEW_REQUIRED", mergeable:"MERGEABLE", mergeStateStatus:"BEHIND",
+		   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[], labels:[]}]' \
+		>"$branch_work/pr-open.combo.json" || {
+		cp "$bak" "$branch_fix/pr-open.json"
+		return 1
+	}
+	jq -e 'type == "array" and length == 2' "$branch_work/pr-open.combo.json" >/dev/null || {
+		cp "$bak" "$branch_fix/pr-open.json"
+		return 1
+	}
+	cp "$branch_work/pr-open.combo.json" "$branch_fix/pr-open.json"
+	export CLAIM_CLOSED_FAIL=1
+	FACTORY_DUP_SCAN=1 branch_rows >/dev/null
+	unset CLAIM_CLOSED_FAIL
+	local rc=0
+	if ! grep -qF 'closed pull requests unreadable' "$branch_err"; then
+		printf '            the refused read said nothing on stderr\n' >&2
+		rc=1
+	fi
+	h606_unread_marked br-dispo || rc=1
+	branch_detail_has br-dispo \
+		'[dup-scan-limited:1 open pull request(s) past FACTORY_DUP_SCAN=1 were not asked]' || rc=1
+	cp "$bak" "$branch_fix/pr-open.json"
+	return $rc
+}
+claim_leg 'the dup-scan-limited row takes the unread mark in front' h606_dupscan_combo
 branch_rows >/dev/null
