@@ -22,9 +22,9 @@
 #   (a) marker + red checks -> `parked`, and the row names the marker it read and says the merge is
 #       unaffected;
 #   (b) no marker + red checks -> `checks_failing`: the marker is the whole difference;
-#   (c) a change request NEWER than the head commit -> `checks_failing` under the same marker, and
-#       one OLDER -> still `parked`: a reviewer speaking outranks a marker a unit wrote for itself,
-#       an answered review does not;
+#   (c) a change request filed against the CURRENT head -> `checks_failing` under the same marker, and
+#       one filed against an older head -> still `parked`: a reviewer speaking outranks a marker a
+#       unit wrote for itself, an answered review does not;
 #   (d) marker + approved + clean + green -> `merge_now`: the park stops the tick, never the
 #       delivery, so a forgotten marker must not hold a mergeable pull request out of the trunk;
 #   (e) the control: one token in the park condition, and (a) comes back as work.
@@ -81,7 +81,7 @@ claim_leg 'the same red without the marker is work' claim_class_is 527 checks_fa
 
 # (c) Both sides of the comparison, because one of them alone cannot tell "a reviewer is waiting"
 # from "the head commit already answered". `claim_reviews` is one payload for every pull request and
-# the fixture's head commit is 2026-11-08T00:00:00Z, so the two stamps straddle it.
+# the fixture's head oid is 0000000, so the two plants straddle it: one filed against it, one not.
 claim_reset
 claim_open "$(park_pr_row)"
 claim_reviews '[{"state":"CHANGES_REQUESTED","submitted_at":"2026-11-09T00:00:00Z","user":{"login":"areviewer"},"body":"Move the tz fetch behind the digest gate and re-adjudicate the candidate days in the same change, or the green fetch only relocates the red.","commit_id":"0000000"}]'
@@ -90,7 +90,7 @@ claim_leg 'a reviewer waiting outranks a unit'"'"'s own marker' claim_class_is 5
 
 claim_reset
 claim_open "$(park_pr_row)"
-claim_reviews '[{"state":"CHANGES_REQUESTED","submitted_at":"2026-11-07T00:00:00Z","user":{"login":"areviewer"},"body":"Move the tz fetch behind the digest gate and re-adjudicate the candidate days in the same change.","commit_id":"0000000"}]'
+claim_reviews '[{"state":"CHANGES_REQUESTED","submitted_at":"2026-11-07T00:00:00Z","user":{"login":"areviewer"},"body":"Move the tz fetch behind the digest gate and re-adjudicate the candidate days in the same change.","commit_id":"1111111"}]'
 claim_rows >/dev/null
 claim_leg '…while an answered review leaves the park standing' claim_class_is 527 parked
 

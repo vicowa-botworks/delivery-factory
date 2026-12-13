@@ -161,6 +161,15 @@ else
 			gen_leg 'fence parses clean in systemd' \
 				'no , ignoring complaint for the shipped rendering' \
 				it476_leg_parses_clean "$gen_svc"
+			# The companion's own rendering gets the same parser arm (#129, H-0505): it is a
+			# third unit this generator writes, and the service arm cannot see a defect inside
+			# it. The capture stops at the next DRY-RUN line of any kind -- no write line
+			# follows the companion's, and the trailing systemctl lines are not the unit.
+			awk '/^DRY-RUN/ { if (f) exit; f = ($0 ~ /-ff\.service$/); next } f' \
+				"$gen_out" >"$it476_work/probe-ff.service"
+			gen_leg 'the companion parses clean in systemd' \
+				'no , ignoring complaint for the companion rendering' \
+				it476_leg_parses_clean "$it476_work/probe-ff.service"
 			if command -v systemd-analyze >/dev/null 2>&1; then
 				# The plant is an out-of-range NUMBER because a words-shaped garbage value
 				# parses silently on this systemd (measured 23 Nov, 14 values: only `-5` drew

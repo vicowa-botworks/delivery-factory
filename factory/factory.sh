@@ -42,7 +42,7 @@
 #      and the next activation (seconds away) runs the merged code (#342). Like the halt code it is
 #      listed in the unit's `SuccessExitStatus=`: it is a decision, not a failure.
 #
-# usage: factory.sh [--dry-run] [--max-ticks N] [--budget SECS] [--once] [--status]
+# usage: factory.sh [--dry-run] [--max-ticks N] [--budget SECS] [--once] [--status] | watch <url> | unwatch <url> | watch --list
 set -euo pipefail
 
 # shellcheck source=./common.sh
@@ -61,6 +61,15 @@ usage: factory.sh [--dry-run] [--max-ticks N] [--budget SECS] [--once] [--status
 --status      print one verdict -- WORKING, IDLE, HALTED, STALE, HARNESS-STALE or STALLED -- then the halt state and
               the ledger, and exit without reading GitHub. The verdict is local state only: the halt of
               9 Nov was exactly the moment a read of GitHub was not the useful one.
+watch <url>   add a repository to the watchlist -- one entry per line: forge, canonical url, reviewer
+              team, budget in seconds, enabled. --team T, --budget SECS and --disabled set the fields;
+              the url may be any form the origin check accepts. The entry is refused, not updated, when
+              the key is already watched.
+unwatch <url> remove a repository from the watchlist; the url finds the entry in whatever form either
+              was typed in. An absent store is a refusal, not a success.
+watch --list  print the watchlist verbatim -- what is in the store, nothing a second rendering can
+              disagree with.
+              Both verbs honour --dry-run: the line that would change is printed, nothing is written.
 
 A tick runs the `factory` agent in a per-unit worktree through
 `opencode run --auto --agent factory`. The instruction tells it to stop at the pull request and
@@ -185,6 +194,15 @@ EOF
 		;;
 	-h | --help)
 		usage
+		exit 0
+		;;
+	watch | unwatch)
+		# The verbs of #113: the operator's hands on the watchlist, and nothing else. The verb
+		# exits here, before the preflight and the pass, because watching a repository is not a
+		# pass -- it needs neither GitHub nor the run lock, and it answers in the store's own
+		# grammar. The rc is the verb's: 2 for an argument the grammar refuses, 1 for a state it
+		# refuses (already watched, not watched, a malformed store), 0 for the change or the list.
+		factory_watch_verb "$@" || exit $?
 		exit 0
 		;;
 	*)
@@ -326,6 +344,37 @@ if factory_halted; then
 		exit "$FACTORY_EXIT_HALT"
 	fi
 fi
+
+# The activation gate (#113): the watchlist decides whether THIS target gets a tick, and at what
+# budget. It reads the store through factory_watchlist_gate -- the third reader of the grammar the
+# verbs write -- and fails closed: a store it cannot trust refuses, an unwatched or disabled target
+# stands down. A stand-down exits 0, this pass's own "nothing failed" code, because it is a decision
+# the supervisor made and not something that broke -- the same distinction the halt code draws, and
+# the reason the unit re-arms on it rather than seeing a failure. The budget, when the gate answers
+# with one, replaces the harness ceiling for this activation here, before the sweep below reads
+# FACTORY_TICK_TIMEOUT for its claim bound, so a live tick's bound is the budget's and not the default's.
+gate_target=$(git -C "$FACTORY_ROOT" remote get-url origin 2>/dev/null) || gate_target=''
+if [ -z "$gate_target" ]; then
+	gate_target=$(git -C "$FACTORY_HARNESS" remote get-url origin 2>/dev/null) || gate_target=''
+fi
+gate_rc=0
+gate_out=$(factory_watchlist_gate "$gate_target") || gate_rc=$?
+case $gate_rc in
+0)
+	if [ -n "$gate_out" ]; then
+		FACTORY_TICK_TIMEOUT=$gate_out
+		log_event "WATCH-BUDGET $gate_target ceiling=${gate_out}s"
+	fi
+	;;
+2)
+	log_event "WATCH-STANDDOWN $gate_out"
+	exit 0
+	;;
+*)
+	log_event "WATCH-REFUSED the watchlist at $FACTORY_WATCHLIST cannot be trusted -- nothing is ticked until it is fixed"
+	exit 0
+	;;
+esac
 
 # `factory_worktree`'s stderr goes to a per-PID file so a refusal can be read back by name, and both
 # paths delete it now (#351). This sweep is the backstop for the one pass that cannot delete anything: a
@@ -740,11 +789,11 @@ again on its own. Nothing has been parked, and nothing will be."
 # runs every FACTORY_REVIEW_POKES and a comment per poke quoting a healthy review's byte count is
 # noise, so the pull request hears nothing unless the verdict says the ask is missing.
 factory_poke_ask_note() { # factory_poke_ask_note <pr>
-	local rec id when user verdict flat
-	rec=$(factory_newest_ask "$(api_get "pulls/$1/reviews" '.' '[]')" 2>/dev/null) || return 0
+	local rec id when user oid verdict flat
+	rec=$(factory_newest_ask "$(factory_pr_reviews "$1")" 2>/dev/null) || return 0
 	[ -n "$rec" ] || return 0
-	IFS=$'\t' read -r id when user verdict flat <<<"$rec"
-	log_event "ASK-READ pr:$1 review $id by ${user:-someone} at $when carries ${verdict##* } of body (${verdict%% *})"
+	IFS=$'\t' read -r id when user oid verdict flat <<<"$rec"
+	log_event "ASK-READ pr:$1 review $id by ${user:-someone} at $when against ${oid:0:7} carries ${verdict##* } of body (${verdict%% *})"
 	case "$verdict" in
 	unreadable:*) factory_review_note "$1" "Its body is ${verdict##* } bytes, which is ${verdict#unreadable:}, and its whole text is [$(printf '%s' "$flat" | cut -b1-160)]." ;;
 	esac
@@ -1868,6 +1917,24 @@ the tick ends; anything meant to survive belongs in a commit, in the tree."
 		log_event "SCRATCH-FAILED $unit mktemp -d under ${TMPDIR:-/tmp} refused; the tick is dispatched with no scratch directory and no sentence naming one"
 	fi
 
+	# The project context brief (#114): what this project is and where it is going, in the
+	# maintainers' own words, from the per-target state home (`factory_project_brief` in common.sh).
+	# The target is the queue's repository -- the same resolution `factory_worktree` cut this tree
+	# through -- so a fleet of targets each carries its own brief and one target's words never reach
+	# another's tick. Every failure of the read answers the empty string and dispatches the tick
+	# exactly as it would have without the feature: #114's acceptance is that a missing or empty brief
+	# changes nothing observable, and a state home that cannot be read is a missing brief, never a
+	# reason to stop a unit that is ready to work.
+	local brief_target='' brief_note=''
+	brief_target=$(factory_worktree_target '' 2>/dev/null) || brief_target=''
+	brief_note=$(factory_brief_note "$brief_target") || brief_note=''
+	if [ -n "$brief_note" ]; then
+		# One journal line per injection, because the question a human asks after planting a brief is
+		# "did it reach the tick?" -- and the injection that quietly stops happening is the same
+		# silence the H-0409 journal rule exists to end. No brief, no line: absence is the default.
+		log_event "BRIEF-INJECTED $unit target=$(factory_repo_key "$brief_target") file=$(factory_project_brief_file "$brief_target")"
+	fi
+
 	# `--auto` approves permissions that are not explicitly denied; the deny rules in
 	# .opencode/opencode.jsonc are what bounds that, and the `factory` agent denies `question`, so a
 	# headless tick cannot stall on an answer nobody is there to give. See the skill for what it is
@@ -1924,7 +1991,7 @@ the tick ends; anything meant to survive belongs in a commit, in the tree."
 Work only in this directory: $tree (branch \`$branch\`). Follow .opencode/skills/factory/SKILL.md
 exactly: checkpoint before a judgement call, one decision per commit carrying its own \`Decision:\`
 trailer, DECISIONS.md updated in the same commit as what it decides, and stop once the pull request
-is open or updated. Merging belongs to the supervisor and is denied to you.$scratch_note" \
+is open or updated. Merging belongs to the supervisor and is denied to you.$scratch_note$brief_note" \
 		</dev/null 9>&- >"$log" 2>&1 || status=$? # H-0454: a tick must not inherit the run lock's fd 9
 
 	# Teardown (#415): the scratch dies with the tick, on every path out of the session -- delivered,
@@ -2752,19 +2819,17 @@ factory_body() {
 	#
 	# The never-seen sentinel (999999999) sorts FIRST under a descending key, which is what `factory_age`
 	# has promised since it was written -- "huge when there is no timestamp, so \"never\" means
-	# \"ready\"" -- and it sorted last under the retired ascending one. That is the only behaviour that
-	# changes on the way, and it cannot reorder a queue whose ages are real: the row loop above stamps
-	# every workable unit before this loop ranks it, and the two states that skip a stamp -- a dry run
-	# (`factory_ledger_set` returns before writing) and a ledger that will not take a write -- skip it
-	# for EVERY row, so those rows all carry the sentinel and the tie-break decides, as it did before.
+	# \"ready\"" -- and it sorted last under the retired ascending one; the change cannot reorder a queue
+	# whose ages are real: the row loop above stamps every workable unit before this loop ranks it, and
+	# the two states that skip a stamp -- a dry run (`factory_ledger_set` returns before writing) and a
+	# ledger that will not take a write -- skip it for EVERY row, so the tie-break decides, as before.
 	workable=$(printf '%s' "$workable" | sed -e '/^[[:space:]]*$/d')
 	local ranked class2 key2 detail2 branch2 issue2 ask2 unit2 age2 rank2 row2 rank_now
 	ranked=''
-	# One clock reading for the whole ranking pass -- see the paragraph above. It is taken HERE, after
-	# the stamping loop has written every `first-seen`, so a unit stamped in this very second reads 0s
-	# and one stamped a second earlier reads 1s; taken before it, both would clamp to 0 and a real
-	# age gap would be thrown away. It is a snapshot only of the ranking: the dispatch loop below keeps
-	# its own `now` for the pass budget, because that one is supposed to notice the clock moving.
+	# One clock reading for the whole ranking pass -- taken HERE, after the stamping loop has written
+	# every `first-seen`, so a unit stamped this second does not clamp to 0 against one a second older.
+	# It is a snapshot only of the ranking: the dispatch loop below keeps its own `now` for the pass
+	# budget, because that one is supposed to notice the clock moving.
 	rank_now=$(date -u +%s)
 	while IFS=$'\037' read -r class2 key2 detail2 branch2 issue2 ask2 unit2; do
 		[ -n "${class2:-}" ] || continue
@@ -2787,19 +2852,21 @@ factory_body() {
 		# (H-0333) the unit this turn is about -- see the queue loop above for the same assignment.
 		factory_inflight="$bclass:$bkey"
 		if [ "$bclass" = "branch_without_pr" ]; then
-			# Two independent readings, both refusing, and the journal says which one fired -- because a
-			# queue that reports "refused" without saying why cannot be audited against the rule that
-			# refused it, and these two rules disagree about what a branch is.
+			# Three readings refuse a branch row, and the journal says which one fired: a queue that
+			# reports "refused" without saying why cannot be audited against the rule that refused it.
 			if factory_refuseto_work "$bkey"; then
 				log_event "REFUSED branch:$bkey the name says it is a backup, not a contribution -- reported, not worked"
 				continue
 			fi
 			case "$bdetail" in
+			"$FACTORY_DISPO_MARK"*)
+				dispo_pr=${bdetail#"$FACTORY_DISPO_MARK"}
+				dispo_pr=${dispo_pr%%]*}
+				log_event "REFUSED branch:$bkey its drop disposition is recorded on closed pull request #${dispo_pr} at this head -- reported, not worked"
+				continue
+				;;
 			"$FACTORY_DUP_MARK"*)
-				# Anchored, the way the `unclaimed` arm matches `$FACTORY_MERGED_MARK`: the detail is
-				# prose, and only its first characters are machine-claimed. The number is cut off the
-				# front rather than re-derived from git, so the sentence names the pull request the
-				# classifier actually looked at.
+				# Anchored match, as the `unclaimed` arm's: only the detail's first characters are machine-claimed; the number is cut off the front, never re-derived from git.
 				dup_pr=${bdetail#"$FACTORY_DUP_MARK"}
 				dup_pr=${dup_pr%%]*}
 				log_event "REFUSED branch:$bkey its content is already on the head of open pull request #${dup_pr} -- reported, not worked"
@@ -2933,6 +3000,21 @@ fi
 # the channel is never opened.
 bash "$FACTORY_DIR/stop-window-probe.sh" "$(factory_service_unit)" "$FACTORY_RUN/stop-window" \
 	9>&- </dev/null >/dev/null 2>&1 & # H-0454: this probe outlives this shell, so it must not inherit the lock's fd 9. The close goes FIRST: leg 477 pins the contiguous stdio pair `</dev/null >/dev/null 2>&1 &`, and redirection order among siblings changes nothing for the child.
+
+# The dispatch preflight (#129, H-0506): the agent every tick would open its session with must
+# resolve BEFORE any tick opens. Measured on rusty-crab, the pass dispatched 114 activations whose
+# every tick died `Agent not found: "factory"` at 2-3s each, because nothing ever checked that the
+# agent resolves in the project dispatch runs in. The probe is `opencode debug agents` in the
+# dispatch environment -- the same client dispatch uses, membership-checked for $FACTORY_AGENT --
+# and the probe is two-tier: a DEFINITIVE miss -- a well-formed list without the agent -- journals
+# one loud line and exits $FACTORY_EXIT_PREFLIGHT (6 is outside `SuccessExitStatus=8 9`, so the
+# activation fails and the H-0505 companion repairs the tree); a probe that cannot read the list is
+# uncertainty: one loud line, and dispatch proceeds. It runs here, inside the lock and ahead of the
+# queue -- after the lock because the answer describes this activation's dispatch, before factory_body
+# because a tick that cannot resolve its agent must never open.
+if ! factory_agent_preflight; then
+	exit "$FACTORY_EXIT_PREFLIGHT"
+fi
 
 factory_body
 exit $?

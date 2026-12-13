@@ -41,15 +41,18 @@ __pycache__/
 *.pyc
 
 # The delivery supervisor's own state, which H-0407 put beside the harness rather than in a state
-# directory of its own. All four are machine state and none of them may read as dirt: measured 26 Nov
+# directory of its own. All of it is machine state and none of it may read as dirt: measured 26 Nov
 # on the first pass after the re-arm -- `SUPERVISOR-AT 3fafef6 dirty=1378`, then
 # `MAIN-CHECKOUT-REFUSED cause=not-restorable shapes=untracked` and `SUPERVISOR-FF-REFUSED
 # not-this-pass`, the supervisor's own hygiene gate refusing to fast-forward the tree the unit execs
 # because the journal that pass had just written counted as untracked work. The product tree the box
 # moved OUT of already ignored all four (its `.gitignore:65-68`); the harness took the box and not the
 # rules. `HALT` is ignored for a second reason (#216): a halt one machine wrote must never be shipped
-# to another by a commit.
+# to another by a commit. The watchlist (#113) joins them on the first reason: `factory.sh watch`
+# writes it beside the marker, and a store that read as untracked work would meet the very gate this
+# block exists to keep quiet.
 /factory/log/
 /factory/ledger/
 /factory/run/
 /factory/HALT
+/factory/watchlist

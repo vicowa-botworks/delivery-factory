@@ -2110,6 +2110,7 @@ answering in a shell that has never sourced the harness.
 | `FACTORY_REVIEWER` | `hermesvicowa` | the individual a review is requested from -- used only when the team is set empty (`FACTORY_REVIEWER_TEAM=`), which is how a repository with no org team overrides this one |
 | `FACTORY_TREES` | `../wt` | where per-unit worktrees live; deliberately not under `/tmp` |
 | `FACTORY_AT_RISK` | `../at-risk` | where a stopped tick's unpushed commits are mirrored; beside `FACTORY_TREES`, never inside it |
+| `FACTORY_STATE_DIR` | `~/.local/state/factory` | the per-target state home, outside every tree: `<repo>/brief.md` is that target's project context brief, read at dispatch time and spliced into every one of its ticks (#114); the phase-3 plan (#112) puts the per-target clones and the rest of the state box here too |
 | `FACTORY_TICK_TIMEOUT` | `2700` | one session's ceiling, seconds |
 | `FACTORY_TICK_KILL_AFTER` | `60` | the grace between TERM and SIGKILL when a tick is reaped, seconds (#383) — the number `TICK-FAILED` prints in its 137 sentence, which is why it is a constant and not a literal inside the `timeout` argument |
 | `FACTORY_BUDGET` | `5400` | one pass's ceiling, so activations cannot overlap |
@@ -2127,6 +2128,25 @@ answering in a shell that has never sourced the harness.
 | `FACTORY_REAP_TAIL` | `400` | how many of the unit's journal lines the reaping read is allowed to look at -- a bound on the read, never the measurement |
 | `FACTORY_LOG_TAIL` | `400` | how many of the unit's journal lines the read of the journal's own location looks back for the last line that named a directory (#260); a line-count window, so a pass that outwrites it is told `LOG-MOVED-UNKNOWN rc=2`, never "it has not moved" |
 | `SHELLCHECK` etc. | — | see `make check-shell` |
+
+### The per-project brief (#114)
+
+`$FACTORY_STATE_DIR/<repo>/brief.md` -- the state home keyed by `factory_repo_key`'s
+host/owner/name, the same identity the #16 family answers "same repository?" with --
+holds the project's own words about what it is and where it is going. `factory_tick`
+reads it at dispatch time and splices it into the unit's instruction as framed
+quoted material: it informs the work and authorises nothing, in the shape the
+reviewer ask's framing already takes. One `BRIEF-INJECTED` journal line names the
+target and the file per injection, because the question after planting a brief is
+whether it reached the tick.
+
+A missing, empty or whitespace-only brief changes nothing observable: the tick
+runs exactly as it would without the feature, and no `BRIEF-INJECTED` line is
+written. That is deliberate -- the home is created by whoever plants the first
+brief (or by #112's per-target clones, when they land), and a dispatch must never
+fail over a file that does not exist yet. `factory/selftest.d/599-project-brief.sh`
+pins both ends: a planted brief reaching its own target and no other, and the
+absence shapes answering nothing.
 
 ## Stopping it
 
@@ -3500,3 +3520,251 @@ own work, and the rendered `TimeoutStartSec=` carries the hook's fetch-and-merge
 the start job, under the start deadline. A start job that FAILS skips the post-exec — systemd runs ExecStartPost only on
 a successful start — so a crash-looping pass never repairs itself, and the hand pull stays the floor for that case.
 `run/lock` still fences supervisors and not an editor left open in the checkout, which is the limit `H-0458` states.
+
+## The state box belongs to the target, not the checkout (#112; `H-0491`)
+
+The journal, the ledger, the run directory, the worktree claims and the HALT file are one box, and
+beside the code one harness checkout supervises one target's state: arming a second target from the
+same checkout shares one ledger, one lock and one halt — issue `#7` in two repositories writes the
+same ledger file, and a halt raised for either stops both. The box now lives outside every tree, at
+`$FACTORY_STATE_DIR/<repo>/` — `~/.local/state/factory/<repo>/` by default, honouring
+`XDG_STATE_HOME` — keyed by the same repository identity (`factory_repo_key`) the worktree-origin
+check and the target cache answer "same repository?" with, under the same slug expression the cache
+and the project brief use. Two checkouts of one repository share one box; two repositories never
+share one, so a halt raised for one target stops only that target.
+
+The four knobs — `FACTORY_LOG`, `FACTORY_LEDGER`, `FACTORY_RUN`, `FACTORY_HALT` — stay the knobs: a
+knob set in the environment keeps exactly the answer it was set to, and the installed unit exports
+none of them, so a pass needs no operator action. What changed is the default of the knobs nobody
+set, and the default resolves component by component: the per-target component wins when it exists;
+else the legacy component beside the code wins when the repository the code's own checkout names is
+the repository the target resolves to; else the per-target path wins and the component appears on
+first write. An install upgrading from beside-the-code therefore loses nothing — the journal keeps
+flowing where it was written, the lock keeps fencing, and a standing HALT keeps halting — until
+whoever owns them moves them on purpose; a box this target does not own is never adopted, and a box
+that names no repository (the fixture shape) keeps the legacy default exactly. No migration runs at
+source time, and that is the design: an auto-move is the one repair that can lose a journal
+mid-flight, out from under whatever is reading the old paths. `factory/selftest.d/600-per-target-state.sh`
+pins both ends — two targets armed from one harness checkout resolve disjoint boxes and a halt
+raised for one stops only that one, while an owned legacy box keeps its paths and a foreign one is
+left alone — belt control included.
+## The instance dashboard: one read-only view of every instance and every queue (#115)
+
+`factory/dashboard.sh` answers, in one table or in `--json`, the question an operator
+asks when several factory instances are running: which are alive, what each one's queue
+is doing, and where the budget goes. It reads; the one write is `--publish`, below.
+The decisions behind the shape are `H-0492` (the tool), `H-0493` (the publish path) and
+`H-0494` (the budget ledger). Every knob is an environment override with a default read in
+`factory/dashboard.sh`, not in `common.sh`: `FACTORY_DASHBOARD_REGISTRY`, `_UNITS_DIR`,
+`_STATE_DIR`, `_CACHE_DIR`, `_CACHE_TTL`, `_API`, `_GIT_HOST`, `_FETCH_TIMEOUT`, `_TRUNK` and
+`_SELF_CHECKOUT` (the `@self@` local locator).
+
+### What each column measures
+
+Per instance -- a `local` entry is a harness checkout on this box:
+
+- **pass** -- the holder of `factory/run/lock` (`fuser`, first pid wins), or `idle`;
+- **HALT** -- the marker and its age, when set;
+- **origin** -- the checkout's HEAD against `origin/<trunk>`: `measured` when this run
+  fetched, `unfetched` under `--no-fetch`, `fetch-failed` when the fetch was refused;
+- **last tick** -- the last `TICK-*` line of `factory/log/supervisor.log`;
+- **queue** -- the open-issue count of the project the instance derived;
+- **health** -- the timer unit armed to exec this checkout (the `.service` whose
+  `ExecStart` is this tree's `factory.sh`, the mapping #260 installed), its manager
+  state, and free memory and swap. A checkout with no unit answers `none-armed`, and
+  the service is named only on a match: a loop variable that survives the loop unmatched
+  lets every checkout read some other instance's unit -- measured in the fixture harness
+  before it landed, where a fake checkout saw the live box's `FACTORY_ROOT` as its own.
+
+Per project: open issues, open PRs, the newest `updated_at` across both, and the
+anonymous rate budget (`rem=`). Mergeability and the requested reviewers come from one
+single-PR GET per open PR -- the list endpoint answers `mergeable=null` for every row
+(#223) -- and a row the budget refused to fetch says `unknown (rate budget: not
+fetched)` rather than guessing.
+
+### The registry
+
+`factory/dashboard-registry.conf`, one entry per line: `<name> local <checkout-path>`
+or `<name> remote <repo>[@<ref>]`. A line the dashboard cannot read is refused with its
+line number -- a registry line the operator believes must not pass silently. `@self@` as
+a local locator is the checkout the script runs from. A remote locator is `owner/name`
+on the configured host (`FACTORY_DASHBOARD_GIT_HOST`, default `github.com`), a git URL,
+or a path, optionally with the ref under `refs/heads/` holding the snapshot (default
+`h-status-<name>`).
+
+### Publishing: the one write
+
+`--publish` commits a JSON snapshot of this checkout's view -- its local instance row
+and the project rows polled at publish time -- as a chained commit onto
+`refs/heads/h-status-<name>` on that checkout's origin. The ref is append-only: every
+publish chains on the ref's current tip, and the push is never a force, so a race
+between two publishers is lost honestly and the next cadence wins (H-0493). The first
+publish creates the ref with an orphan commit; there is no trunk history on it. The
+push is git-first -- `git push` works wherever credentials exist, and on a fixture's
+local bare origin -- and on a box where raw push has no credential (measured on this
+one) the broker's push is the fallback door; its allowlist covers `refs/heads/h-*`.
+Neither door is a dependency the other rules out: either alone would leave a box behind.
+
+A remote instance is read back through a throwaway repo that fetches the ref into
+FETCH_HEAD: an explicit refspec creates no remote-tracking ref anywhere, so the
+harness checkout's branch inventory never sees the snapshot. The row renders as-of its
+publish, labelled with its age; a published row is never presented as live, and an
+unreachable ref is an error row, not an empty one.
+
+**The known collision, deferred to its own decision.** `factory/triage.sh` scans every
+`refs/remotes/origin/*` ref and reports a PR-less branch as `branch_without_pr`, a
+dispatched class. A status ref materialized by a full fetch -- the standard refspec
+takes any branch on origin -- carries an orphan history with no merge base against
+main, so triage reads it as `content not comparable to main` and gives it a row on
+every pass after the first publish. Until a guard lands (excluding `h-status-*` from
+the branch scan, or giving the ref its own class), publishing against an origin that
+a triage pass scans is a decision to accept that row; this dashboard ships the publish
+path and the read path, and the guard is tracked as its own work rather than smuggled
+in here.
+
+### The rate budget
+
+The anonymous API is 60 requests/hour per IP, shared by every process on the box --
+units, the approval sweep, every dashboard run -- so the ledger is per-box too
+(H-0494). One full poll of one project costs `2 + open PRs` requests. Every response
+carries `X-RateLimit-Remaining`; the dashboard reads it as the budget's own ledger,
+tracks it run-wide across every project a poll touches, and refuses a poll the budget
+cannot pay for. The refusal falls back to the cache under the state home --
+`~/.local/state/factory/dashboard-cache`, one per box, outside every tree, so a probe
+can never leave untracked dirt in a worktree (#415's class) and every checkout's poll
+feeds the same fallback -- labelled with its age and bounded by a 600 s TTL
+(`FACTORY_DASHBOARD_CACHE_TTL`). With no cache the row is an error naming the budget
+and the cache's state. `--cache-only` serves any age, labelled; `--fresh` never reads
+the cache; the two together are refused as opposite answers to the same question.
+Cached rows are always labelled with their age and are never presented as live.
+
+### The leg
+
+`factory/selftest.d/600-dashboard-read-path.sh` pins the contract against fixtures
+only -- an empty units dir, a dead API port, scratch registry and cache: the registry
+refuses what it cannot read, naming the line; a fixture checkout answers every local
+field; the budget arithmetic pins `2 + open PRs`; the cache labels its age and honours
+its TTL; `--cache-only` answers an error row, never an empty table; and the read-only
+pin -- the only push invocations ride `refs/heads/h-status-*`, never a force, and no
+GitHub write verb exists in the file -- in text and in a mutant that plants a force
+push and demands the scan fire.
+
+
+### The failed pass gets its repair too (#129, H-0505)
+
+systemd skips `ExecStartPost=` on a FAILED oneshot activation, and the unit's
+`SuccessExitStatus=8 9` makes 0/8/9 the only success classes -- so the H-0458
+repair, armed as the service's post-exec, ran on every successful activation and
+on NONE of the failed ones. Measured 12 Dec on rusty-crab-factory: 114/114
+activations ended rc=4 (every tick dying in 2-3s on `Agent not found: "factory"`),
+zero `HARNESS-FF` lines in the instance journal, and the harness tree 5 commits
+behind for the whole outage while `supervisor.harness-streak` read 76/3 and the
+escalation fired every pass. Reporting worked and still spent the queue, because
+reporting is not repairing -- #21's exact shape, one layer down.
+
+The service now arms `OnFailure=@NAME@-ff.service`, a companion unit the generator
+writes beside the other two. It runs the same `factory/harness-ff.sh` under the
+same protocol -- the run lock with `flock -n`, the H-0340 claim, always exit 0 --
+so the harness checkout still has exactly one automated writer (AGENTS.md): one
+writer, two triggers. On a failed pass, orphaned ticks still hold descriptor 9,
+so the lock read refuses the companion rather than racing them; a tree at the
+trunk journals nothing; a dirty or diverged tree journals `HARNESS-FF-REFUSED`
+exactly as the post-exec arm does. The companion's `ExecStart=` carries the `-`
+prefix for the post-exec's reason: a tree moved back to a revision without the
+script fails at exec with status 203 and journals nothing, because the
+journalling code IS the missing file.
+
+`install.sh --verify` answers a `failure-repair` row for the companion, read off
+the manager (`show -p OnFailure --value`) like the `repair-hook` row: `pass` when
+the loaded unit names it, `warn` when it names nothing. Warn, never fail -- an
+install predating #129 is a working install. `--remove` takes all three files, and
+the `TIMER-REMOVED` journal line names all three.
+
+What this does NOT cover, and why: a pass whose companion starts while an
+orphaned tick of the failed pass still holds `factory/run/lock` journals
+`HARNESS-FF-REFUSED lock-held` and exits -- the repair declines that activation,
+and the next successful activation's post-exec moves the tree. That is the
+report-without-repairing shape as #21 for ONE activation, and it is accepted
+because the alternative -- a companion that waits for the lock -- holds the
+unit's deadline hostage to a stranger's session, the trade H-0458 already made
+for the post-exec arm.
+
+The leg: `factory/selftest.d/604-onfailure-companion-repairs-failed-pass.sh` pins
+the wiring against fixtures only -- a real install into a fixture units dir
+(exactly one `OnFailure=`, the companion file beside the other two, the companion
+execs `-<the tree the service execs>/factory/harness-ff.sh` with
+`FACTORY_HARNESS` pointing at that same tree), a `--remove` that leaves nothing
+behind, and the `failure-repair` row's pass/warn polarity against planted unit
+bodies.
+
+## The dispatch preflight: the agent must resolve before a tick opens (#129, H-0506)
+
+The second gap #129 exposed. The supervisor dispatched
+`opencode run --auto --agent factory` without ever checking the agent
+resolves, and on rusty-crab that burned 114 activations at 2-3s each --
+every tick dying `Error: Agent not found: "factory"`, the queue spent on
+identical deaths while the escalation streak read 76/3. The reporting path
+worked the whole time; nothing ever checked the one fact that would have
+stopped it.
+
+The pass now runs `factory_agent_preflight` (`factory/common.sh`) inside
+the lock and ahead of the queue: `$FACTORY_OPENCODE debug agents` in the
+dispatch environment, membership-checked for `$FACTORY_AGENT` with `jq -e`
+-- the same client dispatch uses, answering the same question dispatch
+asks. CWD is what resolves the project, not `$PWD` (measured 12 Dec:
+`env PWD=<tree with the agent> opencode debug agents` from a tree without
+it still answers the tree without it, and `--standalone` changes nothing),
+and `factory_preflight` has already cd'd to `$FACTORY_ROOT` by the time
+the preflight runs -- so the probe answers for the project dispatch
+actually resolves from, and passes `env PWD="$FACTORY_HARNESS"` anyway,
+mirroring the dispatch call site under either resolution semantics.
+
+The probe is two-tier, and the split is #129's own lesson applied to the
+fix itself. Only the one DEFINITIVE fact the probe can establish -- a
+well-formed list in which the agent is absent, the rusty-crab shape --
+journals `PREFLIGHT-AGENT-MISSING` and fails the pass with
+`$FACTORY_EXIT_PREFLIGHT` (6): 6 is outside the unit's
+`SuccessExitStatus=8 9`, so the activation fails and the H-0505 OnFailure
+companion repairs the tree on the way out -- the two arms of #129
+interlock, the preflight keeping the deaths from happening and the
+companion repairing the ones that still do. Every other outcome -- a client
+that cannot answer, an answer `jq` cannot read, no `jq` at all -- is
+UNCERTAINTY: one loud line, and dispatch proceeds. A probe that killed a
+healthy queue on a hiccup would be the new single point of failure, an
+unverified assumption deciding the pass's life, the exact shape that spent
+114 activations; measured 13 Dec, the fail-closed first cut of this arm
+killed ten ask/wait legs whose fixture client exits 78 for every call,
+healthy queue and all. Success is silent by design: a pass that dispatches
+144 activations a day would otherwise journal a PREFLIGHT-OK line every
+one, and noise is what let 76/3 read as normal. The vocabulary:
+`PREFLIGHT-AGENT-MISSING` (the agent is absent -- the config problem, the
+only fatal outcome),
+`PREFLIGHT-AGENT-PROBE-FAILED rc=N [why=unreadable]` (the client could not
+answer, or answered with something jq cannot read -- dispatch proceeds, and
+the tick's own failures will name it), and
+`PREFLIGHT-AGENT-SKIPPED why=no-jq` (defensive: jq is a sanctioned
+dependency and a box without it cannot run the harness anyway; the skip is
+loud rather than fatal). The probe is bounded by
+`FACTORY_PREFLIGHT_TIMEOUT` (default 60s; measured answers take 0.1-1.4s,
+so the bound is for a hung client, not a budget), with a 5s kill-after grace
+against a client that ignores TERM -- #383's measured shape, where a trapped
+TERM made a bare `timeout` wait forever.
+
+What this does NOT cover: a client that answers a stale-but-parseable
+list in which the agent is absent is the miss case; one in which the agent
+is present but `run` still fails for a deeper reason is the tick's own
+`TICK-FAILED`, as before -- the probe tests membership, which is exactly
+what `run --agent` requires, and no more. A client that cannot answer at
+all proceeds by design -- the tick's own failure journals per-tick, and the
+companion repairs the tree on the way out if the pass dies of it.
+
+The leg: `factory/selftest.d/605-dispatch-preflight-fails-the-pass-loudly.sh`
+pins all four shapes against fixture clients -- end to end, a miss exits 6
+with `PREFLIGHT-AGENT-MISSING` naming the dispatch cwd and NO `TICK-START`;
+a resolvable agent keeps the journal silent; a client failure (exit 3) or an
+unreadable answer stays `PREFLIGHT-AGENT-PROBE-FAILED` at rc 0, never
+mislabeled `AGENT-MISSING` -- the config problem and the client drift send
+the person to different repairs, and a mislabel sends them to the wrong one;
+and end to end again, a client that cannot answer does not exit 6: the pass
+proceeds past the preflight, the journal names `PREFLIGHT-AGENT-PROBE-FAILED
+rc=3`, and no `PREFLIGHT-AGENT-MISSING` appears.

@@ -7,6 +7,7 @@
 
 .PHONY: verify
 verify:
+	bash scripts/sweep-stale-fixtures.sh
 	bash -n factory/*.sh
 	python3 scripts/check-close-verb.py --self-test
 	python3 scripts/check-decisions.py

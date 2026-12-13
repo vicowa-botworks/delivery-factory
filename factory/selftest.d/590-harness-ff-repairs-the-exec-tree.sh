@@ -275,7 +275,7 @@ it590_genroot=$it590_work/genrepo
 it590_genarm() {
 	rm -rf "$it590_genroot"
 	mkdir -p "$it590_genroot/factory" || return 1
-	cp -- "$HERE/common.sh" "$HERE/factory.sh" "$it590_genroot/factory/" || return 1
+	cp -- "$HERE/common.sh" "$HERE/watchlist.sh" "$HERE/factory.sh" "$it590_genroot/factory/" || return 1
 	git init -q "$it590_genroot" >/dev/null 2>&1 || return 1
 	git -C "$it590_genroot" config user.email fixture@invalid || return 1
 	git -C "$it590_genroot" config user.name fixture || return 1
@@ -317,7 +317,11 @@ it590_unit_names_the_hook() {
 		post=${post#-}
 		;;
 	esac
-	exec=$(printf '%s\n' "$out" | sed -n 's/^ExecStart=//p')
+	# The companion unit (#129, H-0505) renders an `ExecStart=` of its own into the same dry-run
+	# output, so the extraction takes only the line that execs the PASS -- the one whose tail is
+	# `/factory/factory.sh`. Taking every `ExecStart=` line would compare the hook's tree against a
+	# two-line string and read the pairing as broken on a render that is exactly right.
+	exec=$(printf '%s\n' "$out" | grep -F '/factory/factory.sh' | sed -n 's/^ExecStart=//p')
 	envline=$(printf '%s\n' "$out" | sed -n 's/^Environment=FACTORY_HARNESS=//p' | head -1)
 	[ "${post##*/}" = "harness-ff.sh" ] || {
 		it590_say "the post-exec is not the repair script: ExecStartPost=$post"

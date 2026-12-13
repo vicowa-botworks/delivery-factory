@@ -228,7 +228,7 @@ git init -q -b main "$h5_harness"
 git -C "$h5_harness" config user.email front-door@example.invalid
 mkdir -p "$h5_harness/factory"
 cp "$h5_root/factory/common.sh" "$h5_root/factory/install.sh" "$h5_root/factory/install-timer.sh" \
-	"$h5_root/factory/factory.sh" "$h5_harness/factory/"
+	"$h5_root/factory/watchlist.sh" "$h5_root/factory/factory.sh" "$h5_harness/factory/"
 chmod +x "$h5_harness/factory/"*.sh
 printf 'fixture harness\n' >"$h5_harness/README"
 git -C "$h5_harness" add -A

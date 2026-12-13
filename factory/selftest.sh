@@ -86,7 +86,7 @@ HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # and the fence legs all do -- so nothing here needs them inherited, and `FACTORY_ID_MAX_AGE`
 # ambient would silently retune every reach arm.
 unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_ID_MAX_AGE \
-	FACTORY_MCP_FENCE OPENCODE_CONFIG_CONTENT
+	FACTORY_MCP_FENCE OPENCODE_CONFIG_CONTENT FACTORY_STATE_DIR
 # H-0407: the suite certifies the harness tree, and since H-0407 the default REFUSES an
 # implicit self-supervision -- so the suite says it explicitly, the accepted form for a
 # harness-owning tool. The value replicates the pre-split default (`_factory_main` over
@@ -130,7 +130,7 @@ export FACTORY_ROOT
 # `factory_units_dir` to `~/.config/systemd/user`: unsetting the name alone would still aim the read
 # at the operator's directory, just at a derived name. The name-blind arms were already load-bearing
 # here (the journalctl stub above); the installed-tree read is name-aware, and it does not merely read.
-unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR
+unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR FACTORY_STATE_DIR
 # #18 adds the installer pair to the same door, with a different shape of reason: an ambient
 # `FACTORY_HARNESS` survives common.sh's source-time binding (`${FACTORY_HARNESS:-…}`) and
 # `install-timer.sh` treats it as the tree under supervision -- so under a tick the install legs
@@ -442,6 +442,13 @@ FACTORY_LEDGER=$FACTORY_DIR/ledger
 # shellcheck disable=SC2034  # likewise: the lock and per-unit state live here
 FACTORY_RUN=$FACTORY_DIR/run
 FACTORY_HALT=$FACTORY_DIR/HALT
+# The state home joins the same fixture box (#112): common.sh's source-time derivation keys the
+# per-target state box off `$FACTORY_STATE_DIR`, and a leg that re-sources with its own pins would
+# otherwise resolve the OPERATOR's real state home and journal fixture rows into it. RE-BOUND, never
+# unset -- the H-0419 shape: an unset name still defaults, and the default is the live path.
+FACTORY_STATE_DIR=$work/state-home
+mkdir -p -- "$FACTORY_STATE_DIR"
+export FACTORY_STATE_DIR
 
 # halt_pair_problems TICK_SENTENCE TICK_LINES CONFLICT_SENTENCE CONFLICT_LINES
 #   One line per way the two markers the queue leaves behind differ from each other; empty when the
@@ -1608,14 +1615,14 @@ halt_call_sites_shaped
 # deleted -- which is exactly why the text half exists.
 scrub_at_the_door() {
 	local label="the tick attribution is scrubbed at the door" self="$HERE/selftest.sh" stripped
-	# The pattern names six variables because #489 added the installed-unit pair to the door: a run
-	# from a tick inherits `FACTORY_SERVICE_UNIT` (the unit exports it about itself), the shipped
-	# supervisor env list forwards it, `factory_service_unit`'s first arm honours it ahead of every
-	# derivation, and the stale-repair arm merges whatever tree the name resolves to -- the
-	# operator's checkout. A tick's `make verify` fast-forwarded the real tree 22 unjournalled times.
-	if grep -qE '^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR$' "$self"; then
+	# The pattern names seven variables: #489 added the installed-unit pair (a tick's `make verify`
+	# fast-forwarded the real tree 22 unjournalled times through it) and #112 the state home, because
+	# a leaked `FACTORY_STATE_DIR` would aim every fixture box at the live path: `FACTORY_SERVICE_UNIT`
+	# is inherited from the tick, `factory_service_unit` honours it ahead of every derivation, and the
+	# stale-repair arm merges whatever tree the name resolves to -- the operator's checkout.
+	if grep -qE '^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR FACTORY_STATE_DIR$' "$self"; then
 		pass=$((pass + 1))
-		printf '  ok    %-40s %s\n' "$label" 'the preamble clears LOG, both TICK variables, the scratch path and the installed-unit pair before any fixture runs'
+		printf '  ok    %-40s %s\n' "$label" 'the preamble clears LOG, both TICK variables, the scratch path, the installed-unit pair and the state home before any fixture runs'
 	else
 		fail=$((fail + 1))
 		printf '  FAIL  %-40s the preamble no longer unsets the tick'"'"'s attribution variables, so\n' "$label"
@@ -1625,8 +1632,8 @@ scrub_at_the_door() {
 	fi
 	mkdir -p -- "$work/scrub"
 	stripped=$work/scrub/selftest.sh
-	sed '/^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR$/d' "$self" >"$stripped"
-	if grep -qE '^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR$' "$stripped"; then
+	sed '/^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR FACTORY_STATE_DIR$/d' "$self" >"$stripped"
+	if grep -qE '^unset FACTORY_TICK_UNIT FACTORY_TICK_BRANCH FACTORY_LOG FACTORY_SCRATCH FACTORY_SERVICE_UNIT FACTORY_UNITS_DIR FACTORY_STATE_DIR$' "$stripped"; then
 		fail=$((fail + 1))
 		printf '  FAIL  %-40s the scan still finds the unset after its line is deleted, so the\n' "control: $label"
 		printf '          ok above matches something else and means nothing.\n'
@@ -3118,6 +3125,7 @@ streak_reset_wired() {
 	mkdir -p "$work/streak/factory"
 	sed '/factory_quarantine_after_tick "\$unit" "\$tree"/d' "$root/factory/factory.sh" >"$work/streak/factory/factory.sh"
 	cp "$root/factory/common.sh" "$work/streak/factory/common.sh"
+	cp "$root/factory/watchlist.sh" "$work/streak/factory/watchlist.sh"
 	if streak_reset_after_tick_end "$work/streak"; then
 		fail=$((fail + 1))
 		printf '  FAIL  %-34s still finds the call after deleting it, so the scan\n' "control: $label"
@@ -3524,7 +3532,7 @@ git init -q "$proc_up"
 git -C "$proc_up" config user.email fixture@invalid
 git -C "$proc_up" config user.name fixture
 git -C "$proc_up" checkout -qb main
-cp "$HERE/common.sh" "$HERE/factory.sh" "$HERE/triage.sh" "$HERE/next-decision-id.sh" "$proc_up/factory/"
+cp "$HERE/common.sh" "$HERE/watchlist.sh" "$HERE/factory.sh" "$HERE/triage.sh" "$HERE/next-decision-id.sh" "$proc_up/factory/"
 chmod +x "$proc_up/factory/factory.sh" "$proc_up/factory/triage.sh" "$proc_up/factory/next-decision-id.sh"
 # The allocator and the decision log joined the trunk for #345's wiring legs: the subject there is
 # the dispatch leaving the SESSION an environment in which `factory/next-decision-id.sh` journals its
@@ -3553,7 +3561,7 @@ printf '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},
 printf '[{"name":"bug"},{"name":"%s"}]\n' "$(bash "$HERE/escalation-label.sh")" >"$proc_fix/labels.json"
 printf '[]\n' >"$proc_fix/pr-open.json"
 printf '[]\n' >"$proc_fix/pr-bodies.json"
-printf '[]\n' >"$proc_fix/pr-merged.json"
+printf '[]\n' >"$proc_fix/pr-merged.json" && printf '[]\n' >"$proc_fix/pr-closed.json"
 printf '[{"number":900,"title":"unit A: the tree a dead tick left dirty","updatedAt":"2026-11-10T00:00:00Z"},{"number":901,"title":"unit B: the clean unit behind it","updatedAt":"2026-11-10T00:00:01Z"}]\n' >"$proc_fix/issues.json"
 # The tick's delivery read (`gh pr list --head <branch>`). It is not what any leg below asserts; it
 # is answered so a tick ends the way a delivered tick ends, and the journal carries only the property
@@ -3785,7 +3793,7 @@ case "$1 $2" in
 		*body*) emit "$here/pr-bodies.json" ;;
 		*) emit "$here/pr-open.json" ;;
 		esac ;;
-	merged) emit "$here/pr-merged.json" ;;
+	merged|closed) if [ "$state" = closed ]; then if [ -f "$here/pr-closed.json" ]; then emit "$here/pr-closed.json"; else printf 'proc-shim: pr-closed.json was never planted\n' >&2; exit 8; fi; else emit "$here/pr-merged.json"; fi ;;
 	*)
 		printf 'proc-shim: unhandled pr list --state %s\n' "$state" >&2
 		exit 9 ;;
@@ -3812,7 +3820,7 @@ chmod +x "$proc_bin/gh"
 cat >"$proc_bin/opencode" <<'PROCRT'
 #!/usr/bin/env bash
 set -eu
-title=''
+title=''; if [ "${1:-}:${2:-}" = debug:agents ]; then printf '[{"id":"build"},{"id":"factory"},{"id":"plan"}]\n'; exit 0; fi # The dispatch preflight (#129, H-0506) probes this stub before any tick opens; the arm answers the fixture's agent list at the TOP, because the PROC_TICK arms below read a title a probe call never carries -- PROC_TICK_ALLOC among them exits 1 on the empty tree it would see.
 prev=''
 for a in "$@"; do
 	[ "$prev" = --title ] && title=$a
@@ -4377,6 +4385,8 @@ proc_leg 'the next activation still works' 'exits 0, both units ticked, streak c
 mm=$work/midmerge
 mm_risk=$FACTORY_AT_RISK
 mkdir -p "$mm"
+# the rewritten common.sh copies this section sources resolve ./watchlist.sh beside themselves
+cp -- "$HERE/watchlist.sh" "$mm/watchlist.sh"
 
 mm_leg() { # mm_leg <label> <requires> command...
 	local label=$1 requires=$2
@@ -8754,7 +8764,7 @@ fi
 q_pair_control() {
 	local root=$q_pair_dir/ctrl mut
 	mkdir -p "$root/factory" "$root/mut/factory" || return 1
-	cp -- "$HERE/factory.sh" "$HERE/common.sh" "$root/factory/" || return 1
+	cp -- "$HERE/factory.sh" "$HERE/common.sh" "$HERE/watchlist.sh" "$root/factory/" || return 1
 	cp -R -- "$root/factory/." "$root/mut/factory/" || return 1
 	if [ "$(grep -c 'halt_asking=guarded' "$root/mut/factory/common.sh")" != 1 ]; then
 		printf '            the mutant anchor `halt_asking=guarded` does not occur exactly once in\n' >&2
@@ -8979,7 +8989,7 @@ git init -q "$claim_repo"
 git -C "$claim_repo" -c user.email=fixture@invalid -c user.name=fixture \
 	commit -q --allow-empty -m 'fixture seed'
 
-install_gh_fields "$claim_fix"
+install_gh_fields "$claim_fix" && printf '[]' >"$claim_fix/pr-closed.json"
 
 cat >"$claim_bin/gh" <<'CLAIMSHIM'
 #!/usr/bin/env bash
@@ -9065,11 +9075,11 @@ case "$1 $2" in
 		*body*) emit "$here/pr-bodies.json" ;;
 		*) emit "$here/pr-open.json" ;;
 		esac ;;
-	merged)
-		[ -z "${CLAIM_MERGED_FAIL:-}" ] || {
+	merged|closed)
+		if [ "$state" = merged ] && [ -n "${CLAIM_MERGED_FAIL:-}" ]; then
 			printf 'claim-shim: the merged read fails on purpose\n' >&2
 			exit 6
-		}
+		fi
 		# Not a guess at a bad day: `gh` answers a rate-limited or half-written response on stdout
 		# with prose while still exiting 0, which is how the payload arrived non-JSON in the report
 		# this leg is modelled on. The verb is run through jq on every other call, so this one has
@@ -9078,11 +9088,21 @@ case "$1 $2" in
 			printf 'gh: could not read the pull request bodies (http 502)\n'
 			exit 0
 		}
-		emit "$here/pr-merged.json" ;;
+		if [ "$state" = closed ]; then [ -z "${CLAIM_CLOSED_FAIL:-}" ] || exit 6; if [ -f "$here/pr-closed.json" ]; then emit "$here/pr-closed.json"; else printf 'claim-shim: pr-closed.json was never planted\n' >&2; exit 8; fi; else emit "$here/pr-merged.json"; fi ;;
 	*)
 		printf 'claim-shim: unhandled pr list --state %s\n' "$state" >&2
 		exit 9 ;;
 	esac ;;
+'pr view')
+	# factory_pr_reviews' read: `gh pr view <N> --json reviews --jq <projection>`. reviews.json holds
+	# the REST shape factory_newest_ask parses; the wire answers GraphQL, so the plant is converted to
+	# that shape and the CALLER's own --jq program is replayed over it -- the bytes under test are the
+	# bytes on the wire, and a second reader cannot grow a dialect the first did not exercise.
+	case "$json" in
+	*reviews*) ;;
+	*) printf 'claim-shim: unhandled pr view --json %s\n' "$json" >&2; exit 9 ;;
+	esac
+	jq -c '{reviews:[.[]|{id:(.id|tostring),author:{login:(.user.login//"")},state:(.state//""),body:(.body//""),submittedAt:(.submitted_at//""),commit:{oid:(.commit_id//"")}}]}' "$here/reviews.json" | jq -r "$jqprog" ;;
 'issue list') emit "$here/issues.json" ;;
 'label list')
 	# #313's second read, and it needs the same three answers as every other read in this shim: it
@@ -9100,28 +9120,18 @@ case "$1 $2" in
 	}
 	emit "$here/labels.json" ;;
 'api '*)
-	# ${2}, the PATH -- not ${3}. This is written here because the wrong index shipped for the whole
-	# life of this fixture and it is the reason #242 had no leg: `api_get` calls
-	# `gh api <path> --jq <filter>`, so ${3} is the literal `--jq`, every one of the three per-pull-
-	# request REST reads fell through to `exit 9`, and `api_get` answered its own default -- `[]`
-	# for reviews, `` for the head commit's date, `` for the outstanding requests. Three plant files
-	# (`reviews.json`, `commit.json`, `reviewers.json`) sat in the fixture unreachable by any call,
-	# and no leg could produce a pull request in any review state at all. Which is precisely why the
-	# class that consumed a tick on a 21-byte body had never been exercised: not one leg could say
-	# `address_review`. Measured at this commit by planting a CHANGES_REQUESTED review on an open
-	# pull request whose head predates it: the shipped fixture answered `needs_reviewer` with the
-	# detail `answered by the head commit ` -- the head commit missing from a sentence that prints
-	# `$head_date`, which is the read failing rather than the state being empty.
-	#
-	# #241's legs found the same index independently, from the other payload: a planted team request
-	# read `needs_reviewer` because the shim never emitted `reviewers.json`, and the fixture answered
-	# with `api_get`'s default -- an empty list, indistinguishable from a correct answer. Two sections
-	# each rediscovering one character is the reason both stories are told here: an unreachable arm
-	# fails as an empty queue, never as an error.
+	# ${2}, the PATH -- not ${3}. The wrong index shipped here for this fixture's whole life, so every
+	# per-pull-request REST read fell through to `exit 9` and `api_get` answered its own default -- `[]`
+	# for reviews, `` for the outstanding requests. The plants sat unreachable and no leg could put a
+	# pull request into ANY review state: the reason `address_review` had never been exercised (#242,
+	# measured at this commit as `answered by the head commit ` with the head missing), and why a planted
+	# team request once read `needs_reviewer` off an empty default (#241). An unreachable arm fails as an
+	# empty queue, never as an error. The per-pull-request `reviews` and `commits` arms are GONE on
+	# purpose: triage reads reviews through `gh pr view` now (H-0502), the one path the broker shim
+	# answers, and a fixture arm serving a path the real shim refuses is the trap that let the arm die.
+	# `requested_reviewers` stays -- the poke still reads it, and the shim answers that path.
 	case "${2:-}" in
 	*requested_reviewers*) emit "$here/reviewers.json" ;;
-	*/reviews*) emit "$here/reviews.json" ;;
-	*/commits/*) emit "$here/commit.json" ;;
 	*)
 		printf 'claim-shim: unhandled api path %s\n' "${2:-}" >&2
 		exit 9 ;;
@@ -10114,6 +10124,7 @@ claim_mutate_text() { # claim_mutate_text <dest> <exact old> <new>
 	local dest=$work/$1/triage.sh old=$2 new=$3
 	mkdir -p "$work/$1" || return 1
 	cp "$HERE/common.sh" "$work/$1/common.sh" || return 1
+	cp "$HERE/watchlist.sh" "$work/$1/watchlist.sh" || return 1
 	python3 - "$HERE/triage.sh" "$dest" "$old" "$new" <<'PY' || return 1
 import io
 import sys
@@ -10506,6 +10517,7 @@ claim_mutate_triage() { # <dest> <anchor> <replacement> -> one edit of the shipp
 	local dest=$1 anchor=$2 repl=$3 hits
 	mkdir -p "$work/mutant"
 	cp "$HERE/common.sh" "$work/mutant/common.sh" || return 1
+	cp "$HERE/watchlist.sh" "$work/mutant/watchlist.sh" || return 1
 	hits=$(awk -v a="$anchor" 'index($0, a) { c++ } END { print c + 0 }' "$HERE/triage.sh")
 	[ "$hits" = 1 ] || {
 		printf '            the anchor occurs %s time(s) in factory/triage.sh, so the edit would\n' "$hits" >&2
@@ -10753,12 +10765,12 @@ claim_reset
 #      that started it, the 1002-byte shortest real ask, and the 40-byte boundary at both sides.
 #   B  `factory_newest_ask`: that the right review is chosen and that the record cannot be spliced.
 #   C  the shipped `triage.sh` end to end, which doubles as the proof the fixture plants are now
-#      reachable: the detail has to quote a head-commit date that only `commit.json` can supply.
+#      reachable: the detail has to interpolate the filed-against/head oid identity the arm compares.
 #   D  the shipped `factory.sh --dry-run`, which is the only way to watch the ask cross the two
 #      re-serialisations between triage's row and the tick's argument without starting a model.
 claim_harness=$claim_work/harness
 mkdir -p "$claim_harness"
-cp "$HERE/triage.sh" "$HERE/common.sh" "$HERE/factory.sh" "$claim_harness/"
+cp "$HERE/triage.sh" "$HERE/common.sh" "$HERE/watchlist.sh" "$HERE/factory.sh" "$claim_harness/"
 
 # The predicate, asked directly: common.sh is sourced at the top of this file, so these legs test the
 # shipped function rather than a copy of its logic. `expect` is the whole answer, verdict and byte
@@ -10884,15 +10896,15 @@ ask_newest_is() { # ask_newest_is <expected review id>
 	}
 }
 ask_newest_shape_is() { # every field of the record for the 4002 row planted below
-	local rec when user verdict
+	local rec oid when user verdict
 	rec=$(ask_planted_newest)
 	when=$(printf '%s' "$rec" | cut -f2)
 	user=$(printf '%s' "$rec" | cut -f3)
-	verdict=$(printf '%s' "$rec" | cut -f4)
+	oid=$(printf '%s' "$rec" | cut -f4)
+	verdict=$(printf '%s' "$rec" | cut -f5)
 	if [ "$when" != "2026-11-08T18:19:17Z" ] || [ "$user" != "hermesvicowa" ] ||
-		[ "$verdict" != "unreadable:reference 21" ]; then
-		printf '            the record is %s | %s | %s, not the submitter, instant and\n' "$user" "$when" "$verdict" >&2
-		printf '            verdict the planted review carries.\n' >&2
+		[ "$oid" != "deadbeef" ] || [ "$verdict" != "unreadable:reference 21" ]; then
+		printf '            the record is %s | %s | %s | %s, not the submitter, oid, instant and verdict\n' "$user" "$when" "$oid" "$verdict" >&2
 		return 1
 	fi
 }
@@ -10914,7 +10926,7 @@ ask_newest_refuses() { # no change request, and an unreadable payload, both mean
 }
 claim_reviews "$(jq -cn '[
 	{"id":4001,"user":{"login":"hermesvicowa"},"state":"COMMENTED","submitted_at":"2026-11-08T21:00:00Z","body":"a comment, later than both reviews"},
-	{"id":4002,"user":{"login":"hermesvicowa"},"state":"CHANGES_REQUESTED","submitted_at":"2026-11-08T18:19:17Z","body":"@/tmp/pr240-review.md"},
+	{"id":4002,"user":{"login":"hermesvicowa"},"state":"CHANGES_REQUESTED","submitted_at":"2026-11-08T18:19:17Z","commit_id":"deadbeef","body":"@/tmp/pr240-review.md"},
 	{"id":4003,"user":{"login":"someone-else"},"state":"CHANGES_REQUESTED","submitted_at":"2026-11-07T10:00:00Z","body":"an older change request, with far more words in it than the newest one has"}
 ]')"
 claim_leg 'the newest change request is the subject, not the newest review' \
@@ -10943,7 +10955,7 @@ ask_pr240() { # ask_pr240 <review-row-json> -> one open PR, one review, one unre
 	claim_open '[{"number":240,"title":"An address_review dispatch carries no ask","body":"no claim here","claims":[],"reviewDecision":"CHANGES_REQUESTED"}]'
 	claim_reviews "$1"
 }
-ask_iso() { printf '%s' "$1" | jq -Rs '{id:4001,user:{login:"hermesvicowa"},state:"CHANGES_REQUESTED",submitted_at:"2026-11-08T18:19:17Z",body:.}' | jq -c '[.]'; }
+ask_iso() { printf '%s' "$1" | jq -Rs '{id:4001,user:{login:"hermesvicowa"},state:"CHANGES_REQUESTED",submitted_at:"2026-11-08T18:19:17Z",commit_id:"0000000",body:.}' | jq -c '[.]'; }
 
 ask_pr240 "$(ask_iso "$ASK_PLANTED_BODY")"
 claim_rows >/dev/null
@@ -10977,16 +10989,16 @@ claim_leg 'an empty body is refused the same way' claim_class_is 240 review_unre
 claim_leg '…and says zero bytes rather than an empty quote' claim_detail_has 240 '0 bytes'
 
 # The polarity that says the new class is about a live dispatch and not about any unreadable review
-# ever filed. Same pull request, same 21 bytes, same reviewer: the review is 25 hours older than the
-# head commit, so it has been answered and the head is what is waiting. This is also the leg that
-# proves the fixture is being read at all -- the detail has to interpolate a date that only
-# `commit.json` can supply, and it could not while the shim was dispatching on `--jq`.
+# ever filed. Same pull request, same 21 bytes, same reviewer: the review was filed against an OLDER
+# head -- its commit_id is not the current head -- so it has been answered and the head is what is
+# waiting. This is also the leg that proves the fixture is being read at all -- the detail has to
+# interpolate the filed-against oid and the head oid, which only a reachable review read can supply.
 ask_pr240 "$(jq -cn '[{id:4001,user:{login:"hermesvicowa"},state:"CHANGES_REQUESTED",
-	submitted_at:"2026-11-06T23:00:00Z",body:"@/tmp/pr240-review.md"}]')"
+	submitted_at:"2026-11-06T23:00:00Z",commit_id:"1111111",body:"@/tmp/pr240-review.md"}]')"
 claim_rows >/dev/null
 claim_leg 'an ANSWERED unreadable review is not the new class' claim_class_is 240 needs_reviewer
-claim_leg '…and the head commit it was answered by is in the detail' \
-	claim_detail_has 240 'answered by the head commit 2026-11-08T00:00:00Z'
+claim_leg '…and the detail names the commit it was answered against and the head' \
+	claim_detail_has 240 'filed against 1111111, head is 0000000'
 
 # The bound. `emit` caps nothing and the journal prints one line per unit, so an unbounded ask would
 # put a 14863-byte review into a log line and a model prompt without either file saying so. The body
@@ -11029,7 +11041,7 @@ ask_splice() {
 	claim_ask_is 240 'a newline a tab and the row delimiter itself , in one review body'
 }
 ask_pr240 "$(jq -cn '[{id:4001,user:{login:"hermesvicowa"},state:"CHANGES_REQUESTED",
-	submitted_at:"2026-11-08T18:19:17Z",
+	submitted_at:"2026-11-08T18:19:17Z",commit_id:"0000000",
 	body:"a newline\na tab\tand the row delimiter itself\u001f, in one review body"}]')"
 claim_rows >/dev/null
 claim_leg 'a body holding the row delimiter cannot splice the row' ask_splice
@@ -11218,6 +11230,10 @@ esc_ctrl_copy() { # esc_ctrl_copy <dest-root> -- the live files, outside the rep
 	done <<LIST
 $(esc_live)
 LIST
+	# The module is not in the census list above -- a file's mentions are instructions,
+	# and a mention of watchlist.sh is one -- but a planted tree that runs common.sh
+	# runs the module it sources, so the plant carries it beside the copy.
+	cp "$HERE/../factory/watchlist.sh" "$dest/factory/watchlist.sh" || return 1
 	return 0
 }
 
@@ -12418,9 +12434,9 @@ printf '%s' '{"login":"someone-else"}' >"$branch_fix/user.json"
 printf '%s' '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},
 	"nodes":[]},"issues":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' |
 	jq -c . >"$branch_fix/graphql.json"
-# No merged pull request in the window, so every branch below is judged on its content alone and a
-# `delivered` row here can only have come from the branch half of the scan.
-printf '[]' >"$branch_fix/pr-merged.json"
+# No merged pull request in the window, and no closed disposition either, so every branch below
+# is judged on its content alone and a `delivered` row here can only have come from the branch half of the scan.
+printf '[]' >"$branch_fix/pr-merged.json" && printf '[]' >"$branch_fix/pr-closed.json"
 cp "$branch_fix/pr-merged.json" "$branch_work/pr-merged.live.json"
 
 git init -q -b main "$branch_repo"
@@ -12588,6 +12604,7 @@ claim_leg '…whole, not re-applied from a split format' branch_err_has \
 branch_mutant_dir=$work/branch-mut/factory
 mkdir -p "$branch_mutant_dir"
 cp "$HERE/common.sh" "$branch_mutant_dir/common.sh"
+cp "$HERE/watchlist.sh" "$branch_mutant_dir/watchlist.sh"
 branch_mutate() { # branch_mutate <sed-expr>
 	local expr=$1
 	sed "$expr" "$HERE/triage.sh" >"$branch_mutant_dir/triage.sh" || return 1
@@ -13840,7 +13857,7 @@ if old not in text:
     sys.exit(3)
 open(dst, 'w', encoding='utf-8').write(text.replace(old, new, 1))
 PY
-cp "$HERE/common.sh" "$poke_root/clstriage/common.sh"
+cp "$HERE/common.sh" "$HERE/watchlist.sh" "$poke_root/clstriage/"
 chmod +x "$poke_root/clstriage/triage.sh"
 claim_reset
 claim_open '[{"number":246,"title":"fix(factory): the poke asks the team","body":"Planted for the #241 legs; no issue reference.\n","claims":[]}]'
@@ -13938,7 +13955,7 @@ if text.count(old) != 1:
     sys.exit(3)
 open(dst, 'w', encoding='utf-8').write(text.replace(old, "\t*) : ;;", 1))
 PY
-cp "$HERE/common.sh" "$claim_work/mut-q430/common.sh"
+cp "$HERE/common.sh" "$HERE/watchlist.sh" "$claim_work/mut-q430/"
 chmod +x "$claim_work/mut-q430/triage.sh"
 claim_reset
 claim_open "$(q430_row ',"reviewDecision":"APPROVED","mergeable":"UNKNOWN","mergeStateStatus":"UNKNOWN"')"
@@ -14036,7 +14053,7 @@ if text.count(old) != 1:
 open(dst, 'w', encoding='utf-8').write(text.replace(old,
 	"awaiting_review | checks_pending | draft)", 1))
 PY
-cp "$claim_harness/common.sh" "$claim_work/mut-q430-wait/common.sh"
+cp "$claim_harness/common.sh" "$claim_harness/watchlist.sh" "$claim_work/mut-q430-wait/"
 cp "$claim_harness/triage.sh" "$claim_work/mut-q430-wait/triage.sh"
 chmod +x "$claim_work/mut-q430-wait/factory.sh"
 quiet_plant
@@ -14109,7 +14126,7 @@ if text.count(old) != 1:
 open(dst, 'w', encoding='utf-8').write(text.replace(old,
 	'\tif [ "reset-disabled-by-control" = "$class" ] &&\n\t\t[ "$(factory_ledger_get "$id" last-class)" != "$class" ]; then', 1))
 PY
-cp "$claim_harness/common.sh" "$claim_work/mut-q430-reset/common.sh"
+cp "$claim_harness/common.sh" "$claim_harness/watchlist.sh" "$claim_work/mut-q430-reset/"
 cp "$claim_harness/triage.sh" "$claim_work/mut-q430-reset/triage.sh"
 chmod +x "$claim_work/mut-q430-reset/factory.sh"
 shared_clock_blamed_a_maintainer() {
@@ -14240,7 +14257,7 @@ if text.count(old) != 1:
 open(dst, 'w', encoding='utf-8').write(text.replace(old,
 	'\tif [ -z "$requested" ]; then\n\t\tevidence="A review request is outstanding with', 1))
 PY
-cp "$claim_harness/common.sh" "$claim_work/mut-q430-evid/common.sh"
+cp "$claim_harness/common.sh" "$claim_harness/watchlist.sh" "$claim_work/mut-q430-evid/"
 cp "$claim_harness/triage.sh" "$claim_work/mut-q430-evid/triage.sh"
 chmod +x "$claim_work/mut-q430-evid/factory.sh"
 evidence_blinds_test() {
@@ -14660,8 +14677,8 @@ claim_leg 'install refuses a stale tree, writes none' install_refuses_stale
 install_force_installs() {
 	pos_install "$pos_stale" "$pos_stale" --install --force
 	[ "$pos_rc" -eq 0 ] || { pos_say "--force did not install (rc=$pos_rc):"; pos_say "$pos_out"; return 1; }
-	[ "$(pos_units_written)" = 2 ] || {
-		pos_say "--force wrote $(pos_units_written) unit file(s), want 2:"; pos_say "$pos_out"; return 1; }
+	[ "$(pos_units_written)" = 3 ] && [ -n "$(find "$pos_units" -name '*-ff.service' -type f 2>/dev/null | head -1)" ] || {
+		pos_say "--force wrote $(pos_units_written) unit file(s), want 3 (service, timer, companion):"; pos_say "$pos_out"; return 1; }
 	printf '%s' "$pos_out" | grep -qF -- '--force given, installing' || {
 		pos_say 'the forced install did not say it was forced:'; pos_say "$pos_out"; return 1; }
 	# The journal is where the next reader looks, so the override has to be a line there with the
@@ -14751,6 +14768,7 @@ split_tree_plant() { # split_tree_plant <name> [common.sh] -> the box; harness/ 
 	box=$(mktemp -d "$work/split-$1-XXXX") || return 1
 	mkdir -p "$box/harness/factory" "$box/target" || return 1
 	cp "$src" "$box/harness/factory/common.sh" || return 1
+	cp "$HERE/watchlist.sh" "$box/harness/factory/" || return 1
 	cp "$HERE/escalation-label.sh" "$box/harness/factory/" || return 1
 	git init -q "$box/harness" >/dev/null 2>&1 || return 1
 	git -C "$box/harness" -c user.email=fixture@invalid -c user.name=fixture \
@@ -14783,19 +14801,35 @@ split_state_box_beside_the_code() { # [common.sh] -- the control hands it a muta
 	[ "${v[1]:-}" = "$t" ] || {
 		pos_say 'the tree the reader is standing in is not the target it resolves:'
 		pos_say "expected $t, got ${v[1]:-<none>}"; return 1; }
-	# The state box: every one of the four beside the code, none of it inside the target.
-	[ "${v[2]:-}" = "$h/factory/log" ] || {
-		pos_say "the journal is not beside the code: ${v[2]:-<none>}"; return 1; }
-	[ "${v[3]:-}" = "$h/factory/ledger" ] || {
-		pos_say "the ledger is not beside the code: ${v[3]:-<none>}"; return 1; }
-	[ "${v[4]:-}" = "$h/factory/run" ] || {
-		pos_say "the run lock is not beside the code: ${v[4]:-<none>}"; return 1; }
-	[ "${v[5]:-}" = "$h/factory/HALT" ] || {
-		pos_say "the HALT marker is not beside the code: ${v[5]:-<none>}"; return 1; }
+	# The state box (#112): every one of the four lives in the per-target state home, keyed by the
+	# resolved target, under `$FACTORY_STATE_DIR` -- NOT beside the code. None of it is inside either
+	# tree: the box is outside the target (H-0407 keeps it there) and outside the harness too.
+	local sd=${FACTORY_STATE_DIR:-}
+	[ -n "$sd" ] || { pos_say 'FACTORY_STATE_DIR is unset; the per-target box cannot be judged'; return 1; }
+	case "${v[2]:-}" in
+	"$sd"/*) : ;;
+	*) pos_say "the journal is not in the per-target state home: ${v[2]:-<none>} (want $sd/…)"; return 1 ;;
+	esac
+	case "${v[3]:-}" in
+	"$sd"/*) : ;;
+	*) pos_say "the ledger is not in the per-target state home: ${v[3]:-<none>} (want $sd/…)"; return 1 ;;
+	esac
+	case "${v[4]:-}" in
+	"$sd"/*) : ;;
+	*) pos_say "the run lock is not in the per-target state home: ${v[4]:-<none>} (want $sd/…)"; return 1 ;;
+	esac
+	case "${v[5]:-}" in
+	"$sd"/*) : ;;
+	*) pos_say "the HALT marker is not in the per-target state home: ${v[5]:-<none>} (want $sd/…)"; return 1 ;;
+	esac
 	case "${v[2]}" in
 	"$t"/*)
-		pos_say 'the journal resolves inside the target tree while the install notice says'
-		pos_say 'it moves with the code -- one of the two is a lie the operator follows:'
+		pos_say 'the journal resolves inside the target tree; the box is keyed by the target but'
+		pos_say 'lives OUTSIDE it -- one of the two is a lie the operator follows:'
+		pos_say "got ${v[2]}"; return 1 ;;
+	"$h"/*)
+		pos_say 'the journal resolves beside the code again; the box is keyed by the target and'
+		pos_say 'lives in the per-target state home, not next to the harness:'
 		pos_say "got ${v[2]}"; return 1 ;;
 	esac
 	# The working trees are the one thing that follows the target: `<target's parent>/wt`.
@@ -14808,33 +14842,35 @@ split_state_box_beside_the_code() { # [common.sh] -- the control hands it a muta
 	esac
 	return 0
 }
-claim_leg 'state box lives by the code, trees by the target' split_state_box_beside_the_code
+claim_leg 'state box in the state home, trees by the target' split_state_box_beside_the_code
 
-# The control that says the leg above is a reading and not a recital: point the journal at the
-# TARGET -- the sentence these legs were written to retire -- and the leg has to go red. The
-# mutation is pinned by its own line read, because a `sed` that matches nothing turns every
-# control in this suite into a comment.
+# The control that says the leg above is a reading and not a recital: switch the per-target move
+# OFF for the journal -- invert the re-default guard so FACTORY_LOG keeps the beside-the-code
+# default -- and the leg has to go red, because the box no longer resolves under the state home.
+# (Aiming the default line at the target no longer works: the #112 re-default overrides it, so the
+# mutation would land in the state home anyway and the control would pass on a leg that never read
+# the shipped resolution.) The mutation is pinned by its own line read, because a `sed` that matches
+# nothing turns every control in this suite into a comment.
 split_state_box_control_red() {
 	local mut=$work/split-ctrl-common.sh line
-	line=$(grep -nF 'FACTORY_LOG=${FACTORY_LOG:-$FACTORY_DIR/log}' "$HERE/common.sh" |
+	line=$(grep -nF 'if [ -z "${FACTORY_STATE_ENV_LOG:-}" ]; then' "$HERE/common.sh" |
 		cut -d: -f1 | head -n 1)
 	[ -n "$line" ] || {
-		pos_say 'the default line this control aims at is not in common.sh any more; the'
+		pos_say 'the re-default guard this control aims at is not in common.sh any more; the'
 		pos_say 'control is aimed at nothing and the leg above it reads untested.'; return 1; }
-	sed "${line}s#\$FACTORY_DIR/log#\$\{FACTORY_ROOT:-\$FACTORY_DIR\}/log#" \
-		"$HERE/common.sh" >"$mut" || return 1
+	sed "${line}s/-z /-n /" "$HERE/common.sh" >"$mut" || return 1
 	if cmp -s "$mut" "$HERE/common.sh"; then
 		pos_say "the control mutated nothing at common.sh:$line, so nothing could go red:"
-		pos_say 'the sed pattern and the shipped default have parted'; return 1
+		pos_say 'the sed pattern and the shipped guard have parted'; return 1
 	fi
 	if split_state_box_beside_the_code "$mut" >/dev/null 2>&1; then
-		pos_say 'the leg passed with the journal resolved under the TARGET: it is not reading'
-		pos_say 'the shipped default, and no wording of the banner would ever fail it again'
+		pos_say 'the leg passed with the journal resolved beside the code: it is not reading'
+		pos_say 'the shipped per-target default, and no wording of the banner would ever fail it again'
 		return 1
 	fi
 	return 0
 }
-claim_leg 'control: a journal aimed at the target goes red' split_state_box_control_red
+claim_leg 'control: the per-target move off goes red' split_state_box_control_red
 
 # Four arms of the H-0407 default, on the same two plants: the harness is never its own target
 # by silence; a person standing in a watched checkout still gets that checkout; an operator who
@@ -14873,7 +14909,7 @@ split_refuses_implicit_self_target() { # [common.sh] -- the control hands it a m
 		pos_say 'decision, and a decision said out loud must be obeyed (rc='"$rc"'):'
 		pos_say "$out"; return 1; }
 	bare=$(mktemp -d "$work/split-bare-XXXX") || return 1
-	mkdir -p "$bare/factory" && cp "$src" "$bare/factory/common.sh" || return 1
+	mkdir -p "$bare/factory" && cp "$src" "$bare/factory/common.sh" && cp "$HERE/watchlist.sh" "$bare/factory/" || return 1
 	out=$(cd -- "$bare" && env -u FACTORY_DIR -u FACTORY_ROOT -u FACTORY_HARNESS \
 		-u FACTORY_TREES -u FACTORY_LOG -u FACTORY_LEDGER -u FACTORY_RUN -u FACTORY_HALT \
 		-u FACTORY_AT_RISK \
@@ -15692,19 +15728,14 @@ install_move_is_said() {
 		pos_say 'an install that moves the loop does not say so:'; pos_say "$pos_out"; return 1; }
 	printf '%s' "$pos_out" | grep -qF 'the HALT path' || {
 		pos_say 'the move notice omits what moves with the tree:'; pos_say "$pos_out"; return 1; }
-	# H-0407: the clause that says WHERE that state lives, and the absence of the sentence this
-	# head first shipped -- "the journal, HALT path and dirty tree follow FACTORY_ROOT ... not with
-	# a code move" -- which is backwards from `common.sh`, where every one of them resolves under
-	# `$FACTORY_DIR`, beside the code. An operator following the false sentence tails a journal the
-	# install they just ran has moved: #260's silence with a printed alibi.
-	printf '%s' "$pos_out" | grep -qF 'live beside the harness' || {
+	# #112: the clause that says WHERE that state lives. It is no longer beside the code -- the
+	# box is keyed by the target's repository under `$FACTORY_STATE_DIR`, and a code move does
+	# not carry it, so the notice has to say the state stays put across the move, or an operator
+	# tails a journal the move just left behind.
+	printf '%s' "$pos_out" | grep -qF 'keyed by the target' || {
 		pos_say 'the move notice does not say where the state it names lives:'; pos_say "$pos_out"; return 1; }
-	if printf '%s' "$pos_out" | grep -qF 'follow FACTORY_ROOT'; then
-		pos_say 'the move notice promises the journal travels with the TARGET again, which is'
-		pos_say 'the opposite of what common.sh resolves, and would leave a healthy-looking'
-		pos_say 'install writing a journal nobody is told to look in:'
-		pos_say "$pos_out"; return 1
-	fi
+	printf '%s' "$pos_out" | grep -qF 'stay put' || {
+		pos_say 'the move notice does not say the state stays put across the move:'; pos_say "$pos_out"; return 1; }
 	jline=$(grep -h 'UNIT-TREE' "$pos_log/supervisor.log" 2>/dev/null | tail -n 1 || true)
 	printf '%s' "$jline" | grep -qF "UNIT-TREE old=$pos_stale" || {
 		pos_say 'the move is not in the journal, where the next reader looks:'
@@ -15721,7 +15752,7 @@ install_move_is_said() {
 	pos_install "$pos_current" "$pos_current" --install --name posfix-factory --dry-run
 	printf '%s' "$pos_out" | grep -qF 'the loop MOVES from' || {
 		pos_say 'a dry run that would move the loop is silent about it:'; pos_say "$pos_out"; return 1; }
-	printf '%s' "$pos_out" | grep -qF 'live beside the harness' || {
+	printf '%s' "$pos_out" | grep -qF 'keyed by the target' || {
 		pos_say 'the dry run shows the move without showing what it carries:'; pos_say "$pos_out"; return 1; }
 	after=$(find "$pos_u" -type f 2>/dev/null | sort)
 	[ "$before" = "$after" ] || {
@@ -16011,7 +16042,7 @@ exit 0
 STUB
 	printf '#!/bin/sh\nexit 0\n' >"$gen_stub/opencode" || return 1
 	chmod +x -- "$gen_stub/gh" "$gen_stub/opencode" || return 1
-	cp -- "$HERE/common.sh" "$HERE/factory.sh" "$root/factory/" || return 1
+	cp -- "$HERE/common.sh" "$HERE/watchlist.sh" "$HERE/factory.sh" "$root/factory/" || return 1
 	chmod +x -- "$root/factory/factory.sh" || return 1
 	# Identity is planted where the repository is created, the way every other fixture repository in
 	# this file does it (H-0059): a CI runner has no `~/.gitconfig`, and the commit below dies there
@@ -16053,10 +16084,10 @@ gen_dry_run() { # <generator> [VAR=value...]
 		"$@" bash "$gen" --install --dry-run >"$gen_out" 2>"$gen_err"
 }
 
-# The two units, split out of the dry run's output by the `DRY-RUN  write <path>` lines that head them.
+# The units, split out by the `DRY-RUN  write` lines; each capture stops at the next write line, because the companion's `-ff.service` write also matches `/\.service$/` (#129, H-0505).
 gen_split() {
-	awk '/^DRY-RUN  write / { f = ($0 ~ /\.service$/); next } f' "$gen_out" >"$gen_svc"
-	awk '/^DRY-RUN  write / { f = ($0 ~ /\.timer$/); next } f' "$gen_out" >"$gen_tim"
+	awk '/^DRY-RUN  write / { if (f) exit; f = ($0 ~ /\.service$/); next } f' "$gen_out" >"$gen_svc"
+	awk '/^DRY-RUN  write / { if (f) exit; f = ($0 ~ /\.timer$/); next } f' "$gen_out" >"$gen_tim"
 }
 
 deadline_value() { # <unit file> <KEY> -> the value on the un-commented `KEY=` line
@@ -16231,7 +16262,7 @@ gen_leg() { # <label> <what an ok means here> <predicate> [args...]
 gen_planted() { # <dir> <sed expression> -> the planted generator's path
 	local d=$1 expr=$2
 	mkdir -p -- "$d" || return 1
-	cp -- "$HERE/install-timer.sh" "$HERE/common.sh" "$d/" || return 1
+	cp -- "$HERE/install-timer.sh" "$HERE/common.sh" "$HERE/watchlist.sh" "$d/" || return 1
 	sed "$expr" "$d/install-timer.sh" >"$d/install-timer.new" || return 1
 	mv -- "$d/install-timer.new" "$d/install-timer.sh" || return 1
 	printf '%s' "$d/install-timer.sh"
@@ -24670,6 +24701,7 @@ bw_mutant_rc() { # sed-script tree -> exit status of factory_worktree_busy with 
 	local seds=$1 tree=$2 d="$work/busyctl" rc=0
 	rm -rf -- "$d"
 	mkdir -p -- "$d"
+	cp -- "$HERE/watchlist.sh" "$d/watchlist.sh" || return 9
 	sed "$seds" "$HERE/common.sh" >"$d/common.sh" || return 9
 	(
 		# shellcheck disable=SC1091  # the mutated copy is what the control is measuring
@@ -24867,6 +24899,7 @@ cl_mutant_rc() { # sed-script tree -> exit status of factory_claim_held with com
 	local seds=$1 tree=$2 d=$work/claimctl rc=0
 	rm -rf -- "$d"
 	mkdir -p -- "$d"
+	cp -- "$HERE/watchlist.sh" "$d/watchlist.sh" || { printf '9\n'; return; }
 	if ! sed "$seds" "$HERE/common.sh" >"$d/common.sh"; then printf '9\n'; return; fi
 	(
 		# shellcheck disable=SC1091  # the mutated copy is what the control is measuring
@@ -27301,6 +27334,12 @@ jc_leg_busy_needs_the_start_line() { # the guard a renaming rotation disarms, pi
 	local x=$work/jc/busy-tree bad="" rc=0 rc_pair=0 rc_solo=0 now
 	local anchor line
 	mkdir -p -- "$x"
+	# common.sh sources ./watchlist.sh relative to itself (H-0487), and the mutant jc_busy_rc
+	# sources from this directory, so the module has to stand beside it or the source dies and the
+	# guard answers 9 instead of busy or free -- the same staging bw_mutant_rc and cl_mutant_rc do
+	# for their own common.sh mutants.
+	cp -- "$HERE/watchlist.sh" "$work/jc/watchlist.sh" ||
+		bad="${bad:+$bad; }the watchlist module could not be staged beside the busy mutant"
 	jc_seed_journal
 	bw_plant_start 'jc:900' "$x"
 	rc=0
