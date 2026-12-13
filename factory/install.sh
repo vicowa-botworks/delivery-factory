@@ -393,21 +393,42 @@ do_verify() {
 	else
 		check repair-hook warn "ExecStartPost=$postline is not factory/harness-ff.sh, so the fenced repair (#21) is not what is armed"
 	fi
+	# Is the success-independent repair armed (#129, H-0505)? Same reading rule as the row above:
+	# ask the MANAGER what it holds (`show -p OnFailure --value`), not the file, because a box that
+	# edited the unit without `daemon-reload` would read `pass` from the disk while the manager
+	# still ran the pre-#129 unit -- the false reassurance in the direction that lets a queue keep
+	# failing without ever repairing the tree it execs. Measured 12 Dec on rusty-crab-factory: 114/114
+	# activations rc=4, zero HARNESS-FF lines, the tree 5 commits behind for the whole outage.
+	# `warn`, never `fail`, for the same reason as the row above: an install predating #129 is a
+	# working install, and a row that reddens one would make `--verify` refuse the diagnosis it is
+	# for.
+	loadedonfail=$( { systemctl --user show "$NAME.service" -p OnFailure --value 2>/dev/null || true; } | awk 'NF{print $1}')
+	if [ -z "$loadedonfail" ]; then
+		check failure-repair warn "no OnFailure, so a pass that fails skips the harness repair entirely (#129) -- re-run install.sh --target ${rootline:-<the target the unit names>} to arm the companion"
+	elif [ "${loadedonfail%.service}" = "${NAME}-ff" ]; then
+		check failure-repair pass "$loadedonfail"
+	else
+		check failure-repair warn "OnFailure=$loadedonfail is not the companion this generator arms (${NAME}-ff.service), so the failed-pass repair (#129) is not what is armed"
+	fi
 	[ "$BLOCK" = "1" ] && finish false "$REASONS" 1
 	finish true "healthy" 0
 }
 
 # ---------- uninstall ----------
 do_uninstall() {
-	local units_dir service timer had out rc=0 dry=() left
+	local units_dir service timer companion had out rc=0 dry=() left
 	units_dir=$(factory_units_dir)
 	service="$units_dir/$NAME.service"
 	timer="$units_dir/$NAME.timer"
+	# The companion the service's OnFailure= arms (#129, H-0505) is part of the install: a teardown
+	# that leaves it behind is a timer that still fires, one unit name away. Same formula as the
+	# generator's own (`${SERVICE%.service}-ff.service`), so the three files cannot drift apart.
+	companion="$units_dir/${NAME}-ff.service"
 	# Was there anything under this name at all? Recorded BEFORE the handoff, because the only
 	# honest difference between "removed it" and "there was nothing to remove" is a look taken
 	# while both were still true.
 	had=0
-	{ [ -f "$service" ] || [ -f "$timer" ]; } && had=1
+	{ [ -f "$service" ] || [ -f "$timer" ] || [ -f "$companion" ]; } && had=1
 	[ "$DRY" = "1" ] && dry=(--dry-run)
 	out=$("$FACTORY_DIR/install-timer.sh" --remove "${dry[@]}" --name "$NAME" 2>&1) || rc=$?
 	if [ -n "$out" ]; then
@@ -423,7 +444,7 @@ do_uninstall() {
 	# ends up convinced the timer is off. Same rule as the install path, same words.
 	if [ "$DRY" = "1" ]; then
 		if [ "$had" = "1" ]; then
-			check install-timer-remove pass "dry run: it would remove $service and $timer, nothing was written"
+			check install-timer-remove pass "dry run: it would remove $service, $timer and $companion, nothing was written"
 		else
 			check install-timer-remove pass "dry run: nothing is installed under $NAME, nothing to remove"
 		fi
@@ -435,13 +456,15 @@ do_uninstall() {
 	left=
 	[ -f "$service" ] && left="$left $service"
 	[ -f "$timer" ] && left="$left $timer"
+	[ -f "$companion" ] && left="$left $companion"
 	if [ -n "$left" ]; then
 		check read-back fail "unit files survived the removal:$left"
 		check install-timer-remove pass "install-timer.sh returned 0"
 		finish false "removal not confirmed" 1
 	fi
 	if systemctl --user list-unit-files --no-legend --no-pager "$NAME.service" 2>/dev/null | grep -q . ||
-		systemctl --user list-unit-files --no-legend --no-pager "$NAME.timer" 2>/dev/null | grep -q .; then
+		systemctl --user list-unit-files --no-legend --no-pager "$NAME.timer" 2>/dev/null | grep -q . ||
+		systemctl --user list-unit-files --no-legend --no-pager "${NAME}-ff.service" 2>/dev/null | grep -q .; then
 		check read-back fail "systemd still lists $NAME -- run 'systemctl --user daemon-reload'"
 		check install-timer-remove pass "install-timer.sh returned 0"
 		finish false "removal not confirmed" 1

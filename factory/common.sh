@@ -6968,3 +6968,85 @@ factory_pr_reviews() {
 	fi
 	printf '%s' "$out"
 }
+
+# The exit code a pass leaves behind when the dispatch preflight refuses to dispatch (#129,
+# H-0506): the agent every tick would open its session with does not resolve in the project
+# dispatch runs in, and opening ticks anyway spends the queue on identical deaths -- measured on
+# rusty-crab, 114 activations at 2-3s each, every one `Agent not found: "factory"`. Six is free
+# in the pass's vocabulary (0/2/7/8/9/1/128+n are taken) and -- the point -- it is OUTSIDE the
+# unit's `SuccessExitStatus=8 9`, so the activation fails and the H-0505 OnFailure companion
+# repairs the tree on the way out. The header vocabulary block in factory.sh sits above a
+# citation the decision logs freeze, so a new code cannot be added there without moving it
+# (#771); it is documented at the call site and in docs/factory.md instead.
+# shellcheck disable=SC2034  # read by factory.sh; common.sh analysed alone cannot see the reader.
+FACTORY_EXIT_PREFLIGHT=6
+
+# The bound on the dispatch preflight's probe: how long `$FACTORY_OPENCODE debug agents` may
+# take before the pass calls the client dead and refuses to dispatch. Measured 12 Dec: 0.1-1.4s
+# per answer, so 60s is a hung-client bound, not a budget.
+FACTORY_PREFLIGHT_TIMEOUT=${FACTORY_PREFLIGHT_TIMEOUT:-60}
+
+# factory_agent_preflight -- #129 (H-0506): the agent every tick would open its session with
+# must resolve in the project dispatch runs in, BEFORE a tick opens.
+#
+# The defect: the supervisor dispatched `opencode run --auto --agent "$FACTORY_AGENT"` without
+# ever checking the agent exists. The probe answers the same question with the same client
+# dispatch uses: `opencode debug agents` lists the agents the CLI resolves for this project,
+# and membership of $FACTORY_AGENT is exactly what `run --agent` requires.
+#
+# CWD is what resolves the project, not $PWD -- measured 12 Dec: `env PWD=<tree with the agent>
+# opencode debug agents` run from a tree without it answers the tree without it, and
+# `--standalone` changes nothing (both forms answer getcwd); on that same day rusty-crab's ticks
+# died `Agent not found` with $PWD pointing at a tree that CARRIES the agent. The call site in
+# factory.sh runs after `factory_preflight`, which cd's to $FACTORY_ROOT -- so this function
+# runs in the dispatch cwd, the unit's WorkingDirectory, what dispatch inherits -- and passes
+# `env PWD="$FACTORY_HARNESS"` anyway, mirroring the dispatch call site under either resolution
+# semantics a future client may pick.
+#
+# Success is silent by design: a pass that dispatches 144 activations a day would otherwise
+# journal a PREFLIGHT-OK line every one, and noise is what let 76/3 read as normal. The probe
+# is two-tier, and the split is the lesson of #129 applied to the fix itself: only the one
+# DEFINITIVE fact the probe can establish -- a well-formed list in which the agent is absent,
+# the rusty-crab shape -- fails the pass ($FACTORY_EXIT_PREFLIGHT, caller-side). Every other
+# outcome (a client that cannot answer, an answer jq cannot read, no jq at all) is
+# UNCERTAINTY: one loud line, and dispatch proceeds. A probe that killed a healthy queue on a
+# hiccup would be the new single point of failure -- an unverified assumption deciding the
+# pass's life, the exact shape that spent 114 activations.
+factory_agent_preflight() {
+	local out rc=0 jrc=0
+	# jq absent: skip loudly rather than fail a working instance on a missing JSON tool. The arm
+	# is defensive, not leg-pinned: the PATH that exercises it starves bash itself (measured),
+	# and jq is a sanctioned dependency -- this file is written around it -- so a box without jq
+	# cannot run the harness anyway.
+	if ! command -v jq >/dev/null 2>&1; then
+		log_event "PREFLIGHT-AGENT-SKIPPED why=no-jq -- the probe needs jq; dispatch proceeds unprobed"
+		return 0
+	fi
+	out=$(env PWD="$FACTORY_HARNESS" timeout --kill-after=5 "$FACTORY_PREFLIGHT_TIMEOUT" \
+		"$FACTORY_OPENCODE" debug agents 2>&1) || rc=$?
+	if [ "$rc" -ne 0 ]; then
+		# Uncertainty, not fact: the client could not answer at all. Dispatch proceeds -- the
+		# tick's own failures stay visible per-tick, and the H-0505 companion repairs the tree
+		# on the way out if they fail the pass. The probe's incapacity must not decide the
+		# pass's life; measured 13 Dec: the fail-closed shape of this arm killed ten ask/wait
+		# legs whose fixture client exits 78 for every call, healthy queue and all.
+		log_event "PREFLIGHT-AGENT-PROBE-FAILED rc=$rc agent=$FACTORY_AGENT cwd=$PWD -- opencode debug agents could not be read; dispatch proceeds, the tick's own failures will name it"
+		return 0
+	fi
+	# jq -e: 0 = the list carries the agent, 1 = it parsed and the agent is absent, >=2 = the
+	# answer is not the list shape (a client drift, not an agent miss -- uncertainty, proceeds).
+	printf '%s\n' "$out" | jq -e --arg a "$FACTORY_AGENT" 'map(.id) | index($a) != null' >/dev/null 2>&1 || jrc=$?
+	if [ "$jrc" -eq 0 ]; then
+		return 0
+	fi
+	if [ "$jrc" -ge 2 ]; then
+		log_event "PREFLIGHT-AGENT-PROBE-FAILED rc=$jrc why=unreadable agent=$FACTORY_AGENT cwd=$PWD -- the client answered with something jq cannot read; dispatch proceeds"
+		return 0
+	fi
+	# The one definitive fact: the client answered with a well-formed list, and the dispatch
+	# agent is not on it. That is the rusty-crab shape -- 114 identical deaths -- and the only
+	# case that fails the pass: the caller exits $FACTORY_EXIT_PREFLIGHT, outside the unit's
+	# SuccessExitStatus=8 9, so the H-0505 companion repairs the tree on the way out.
+	log_event "PREFLIGHT-AGENT-MISSING agent=$FACTORY_AGENT cwd=$PWD -- the dispatch agent does not resolve in the dispatch project; no tick was opened"
+	return 1
+}
