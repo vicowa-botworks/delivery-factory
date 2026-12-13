@@ -1,0 +1,218 @@
+# shellcheck shell=bash
+# shellcheck disable=SC2016,SC2034,SC2154
+# 606-disposition-scan.sh -- a branch whose drop disposition is already recorded is reported, not
+# re-dispatched (#134).
+#
+# The defect, measured on parental-lockout over 12-13 Dec: the branch `issue-248` carries WIP that
+# two recorded verdicts forbid merging (D-0111), the reviewer closed five "please close this" pull
+# requests in six hours, and the stranded-branch sweep re-fired within the hour of every closure --
+# because `branch_without_pr` had no word for "decided". The head had not moved, the verdict sat on
+# the closed pull request's own body ("should be dropped", "close without merging"), and the scan
+# still read the ref as work already paid for and invisible. The fix is a mark, not a new class:
+# the classifier writes `$FACTORY_DISPO_MARK` at the front of the detail and the dispatch loop
+# refuses the row -- the shape `FACTORY_DUP_MARK` wears for content already on an open head.
+#
+# The fixture is the branch family's own repository ($branch_repo) and the claim shim's gh copy.
+# The shim serves the closed read through its merged arm (`merged|closed)`), because a separate
+# `closed)` arm would be an inserted line at factory/selftest.sh:9092 and the gate's own citation
+# regex counts 155 merged entries' anchors above that line (#771 forbids moving them; the file
+# holds its 30721 lines). The payload is this leg's own file -- the branch family's setup plants
+# `[]` beside `pr-merged.json`, and the shim exits 8 naming the missing file rather than shrugging,
+# so an absent plant is loud here and a planted empty scan keeps the rest of the suite clean.
+#
+# The polarities:
+#   (a) the shipped text carries the scan, the mark and the refusal arm, so nothing below can pass
+#       about a plant that matches nothing;
+#   (b) the specimen -- closed-unmerged at the branch's CURRENT head, verdict vocabulary in the
+#       body -- is marked, and the class is still branch_without_pr: the mark qualifies the row,
+#       it does not replace the class;
+#   (b2) of two verdict pull requests on one branch the newest-numbered names the mark: a min_by
+#       or first-in-group mutant picks the older one, whose frozen head no longer matches;
+#   (c) a head that moved past the verdict keeps the ordinary row: a disposition does not travel
+#       across a new head, and the branch owes a fresh assessment;
+#   (d) a closure WITHOUT the vocabulary keeps the ordinary row: the rule is the verdict, not the
+#       closure -- retiring every closed-unmerged branch would strand real work by proxy;
+#   (e) a merged pull request never marks, verdict body or not: the merged read owns that story;
+#   (f) the branch half is the baseline plus exactly the five specimens;
+#   (g) a refused read degrades to the dispatch, never to the silence: the pass says so on stderr
+#       and the specimen keeps its ordinary row;
+#   (h) the control: blinding the head test in a mutant takes the mark back off -- the control is
+#       alive, not merely guilty.
+
+# (a) The shipped text must carry the scan before any leg below reads it. Three files, one literal
+# each: the classifier writes the mark, common.sh defines it, factory.sh refuses on it.
+h606_ships_the_scan() {
+	grep -qF 'dispo_note="$FACTORY_DISPO_MARK$dispo_pr]' "$HERE/triage.sh" &&
+		grep -qF "FACTORY_DISPO_MARK=\${FACTORY_DISPO_MARK:-'[disposition:PR#'}" "$HERE/common.sh" &&
+		grep -qF '"$FACTORY_DISPO_MARK"*)' "$HERE/factory.sh"
+}
+claim_leg 'the shipped scan carries the mark' h606_ships_the_scan
+
+# The baseline is measured before the plant, so (f)'s count is a measurement of this fixture and
+# not a number remembered from whenever the disposition scan was written.
+branch_rows >/dev/null
+h606_base=$(awk -F'\t' '$1 == "branch"' "$branch_rows_file" | wc -l | tr -d '[:space:]')
+
+# The specimens. Five branches in the fixture repo, six closed pull requests in this leg's own
+# payload file -- five unmerged, one merged -- and the head shas are read off the fixture, never
+# typed, so the head test below is a git answer and not a remembered constant.
+h606_plant() {
+	local tip1 tip2 tip3 tip4 tipA
+	git -C "$branch_repo" checkout -qb br-dispo main || return 1
+	printf 'the work that is to be dropped\n' >"$branch_repo/dispo.txt"
+	git -C "$branch_repo" add -A || return 1
+	git -C "$branch_repo" commit -qm 'fixture: the dropped work' || return 1
+	tip1=$(git -C "$branch_repo" rev-parse br-dispo) || return 1
+	git -C "$branch_repo" checkout -qb br-dispo-moved br-dispo || return 1
+	printf 'and then the branch moved on\n' >>"$branch_repo/dispo.txt"
+	git -C "$branch_repo" commit -qam 'fixture: moved past the verdict' || return 1
+	git -C "$branch_repo" checkout -qb br-novocab main || return 1
+	printf 'ordinary stranded work\n' >"$branch_repo/plain.txt"
+	git -C "$branch_repo" add -A || return 1
+	git -C "$branch_repo" commit -qm 'fixture: work with no verdict recorded' || return 1
+	tip3=$(git -C "$branch_repo" rev-parse br-novocab) || return 1
+	git -C "$branch_repo" checkout -qb br-mergedonly main || return 1
+	printf 'merged and forgotten\n' >"$branch_repo/merged.txt"
+	git -C "$branch_repo" add -A || return 1
+	git -C "$branch_repo" commit -qm 'fixture: the merged-only specimen' || return 1
+	tip4=$(git -C "$branch_repo" rev-parse br-mergedonly) || return 1
+	git -C "$branch_repo" checkout -qb br-two main || return 1
+	printf 'two verdicts, one branch\n' >"$branch_repo/two.txt"
+	git -C "$branch_repo" add -A || return 1
+	git -C "$branch_repo" commit -qm 'fixture: the first attempt' || return 1
+	tipA=$(git -C "$branch_repo" rev-parse br-two) || return 1
+	printf 'and the branch tried again\n' >>"$branch_repo/two.txt"
+	git -C "$branch_repo" commit -qam 'fixture: the second attempt' || return 1
+	tip2=$(git -C "$branch_repo" rev-parse br-two) || return 1
+	git -C "$branch_repo" checkout -q main || return 1
+	# #605's payload head is tip1 -- the head that pull request was closed AT -- while
+	# br-dispo-moved now stands one commit past it: that gap is the whole of (c). #608 closed
+	# at tipA, #609 at tip2 where br-two stands: the newest number names (b2).
+	jq -n --arg o1 "$tip1" --arg o2 "$tip2" --arg o3 "$tip3" --arg o4 "$tip4" --arg oA "$tipA" \
+		'[{number: 604, state: "CLOSED", mergedAt: null, headRefName: "br-dispo", headRefOid: $o1, body: "**The work inside should be dropped.** Close without merging, per the disposition recorded in D-0111. Do not merge."}, {number: 605, state: "CLOSED", mergedAt: null, headRefName: "br-dispo-moved", headRefOid: $o1, body: "The work inside should be dropped; close without merging."}, {number: 606, state: "CLOSED", mergedAt: null, headRefName: "br-novocab", headRefOid: $o3, body: "Superseded by a later pull request. See the linked issue for the context."}, {number: 607, state: "MERGED", mergedAt: "2026-12-13T00:00:00Z", headRefName: "br-mergedonly", headRefOid: $o4, body: "The work inside should be dropped."}, {number: 608, state: "CLOSED", mergedAt: null, headRefName: "br-two", headRefOid: $oA, body: "The work inside should be dropped; close without merging."}, {number: 609, state: "CLOSED", mergedAt: null, headRefName: "br-two", headRefOid: $o2, body: "The work inside should be dropped. Close without merging."}]' \
+		>"$branch_fix/pr-closed.json" || return 1
+	return 0
+}
+claim_leg 'the fixture plants five specimens' h606_plant
+
+branch_rows >/dev/null
+
+# (b) The mark qualifies the row; the class does not change. A detail without the mark prefix is
+# the defect exactly as measured: the row prints, the sweep dispatches, the unit opens a PR whose
+# body says drop it, the reviewer closes it, and the cycle restarts.
+h606_specimen_marked() {
+	local row detail
+	row=$(branch_row_for br-dispo)
+	[ -n "$row" ] || {
+		printf '            no row for br-dispo; the pass printed:\n' >&2
+		branch_rows_printed
+		return 1
+	}
+	detail=$(printf '%s' "$row" | cut -f4)
+	printf '%s' "$detail" | grep -qF '[disposition:PR#604]' || {
+		printf '            br-dispo detail lacks the mark: %s\n' "$detail" >&2
+		return 1
+	}
+	[ "$(printf '%s' "$row" | cut -f3)" = branch_without_pr ]
+}
+claim_leg 'the specimen is marked at its head' h606_specimen_marked
+
+# (b2) The newest verdict names the mark. #608 closed at the head br-two has moved past and #609
+# at the head it stands at, so max_by(.pr) picks #609 and the head test passes; a min_by or
+# first-in-group mutant picks #608, whose frozen head is no longer the branch's, and the mark
+# vanishes.
+h606_newest_names() {
+	local row detail
+	row=$(branch_row_for br-two)
+	[ -n "$row" ] || {
+		printf '            no row for br-two; the pass printed:\n' >&2
+		branch_rows_printed
+		return 1
+	}
+	detail=$(printf '%s' "$row" | cut -f4)
+	printf '%s' "$detail" | grep -qF '[disposition:PR#609]' || {
+		printf '            br-two detail lacks the newest-pr mark: %s\n' "$detail" >&2
+		return 1
+	}
+	[ "$(printf '%s' "$row" | cut -f3)" = branch_without_pr ]
+}
+claim_leg 'the newest verdict pr names the mark' h606_newest_names
+
+# (c)-(e) share one reader: the row exists, it is branch_without_pr, and its detail carries no
+# disposition mark. Each polarity below plants a different reason the mark must NOT fire.
+h606_unmarked() { # <branch>
+	local row detail
+	row=$(branch_row_for "$1")
+	[ -n "$row" ] || {
+		printf '            no row for %s; the pass printed:\n' "$1" >&2
+		branch_rows_printed
+		return 1
+	}
+	[ "$(printf '%s' "$row" | cut -f3)" = branch_without_pr ] || {
+		printf '            %s is not branch_without_pr\n' "$1" >&2
+		return 1
+	}
+	detail=$(printf '%s' "$row" | cut -f4)
+	if printf '%s' "$detail" | grep -qF '[disposition:'; then
+		printf '            %s is marked although its verdict does not apply: %s\n' "$1" "$detail" >&2
+		return 1
+	fi
+	return 0
+}
+
+h606_moved_keeps() { h606_unmarked br-dispo-moved; }
+claim_leg 'a moved head keeps its ordinary row' h606_moved_keeps
+
+h606_novocab_keeps() { h606_unmarked br-novocab; }
+claim_leg 'a verdict-less closure keeps its row' h606_novocab_keeps
+
+h606_merged_never_marks() { h606_unmarked br-mergedonly; }
+claim_leg 'a merged pull request never marks' h606_merged_never_marks
+
+h606_count_is_base_plus_five() {
+	local n want=$((h606_base + 5))
+	n=$(awk -F'\t' '$1 == "branch"' "$branch_rows_file" | wc -l | tr -d '[:space:]')
+	[ "$n" = "$want" ] || {
+		printf '            %s branch rows, not %s (baseline %s + five specimens):\n' \
+			"$n" "$want" "$h606_base" >&2
+		branch_rows_printed
+		return 1
+	}
+	return 0
+}
+claim_leg 'the branch half is baseline plus five' h606_count_is_base_plus_five
+
+# (g) The failure direction is the dispatch, never the silence: a closed read that refuses leaves
+# its notice on stderr and the specimen keeps the ordinary row it had before the scan existed.
+h606_refused_read_says_so() {
+	local bak=$work/c606-payload.bak
+	cp "$branch_fix/pr-closed.json" "$bak" || return 1
+	rm -f "$branch_fix/pr-closed.json"
+	export CLAIM_CLOSED_FAIL=1
+	branch_rows >/dev/null
+	unset CLAIM_CLOSED_FAIL
+	if ! grep -qF 'closed pull requests unreadable' "$branch_err"; then
+		printf '            the refused read said nothing on stderr\n' >&2
+		cp "$bak" "$branch_fix/pr-closed.json"
+		return 1
+	fi
+	h606_unmarked br-dispo || {
+		cp "$bak" "$branch_fix/pr-closed.json"
+		return 1
+	}
+	cp "$bak" "$branch_fix/pr-closed.json"
+	return 0
+}
+claim_leg 'a refused read says so, row kept' h606_refused_read_says_so
+
+# (h) The control. The anchor carries the comparison's closing bracket so the replacement does not
+# contain it -- claim_mutate_triage refuses an edit whose anchor survives beside it.
+claim_leg 'the control edit lands once' claim_mutate_triage \
+	"$work/mutant/triage-dispo.sh" \
+	'dispo_oid" = "$sha" ]' 'dispo_oid" = "zz" ]'
+branch_script=$work/mutant/triage-dispo.sh
+branch_rows >/dev/null
+h606_blinded_unmarked() { h606_unmarked br-dispo; }
+claim_leg 'the mark comes off when blinded' h606_blinded_unmarked
+branch_script=''
+branch_rows >/dev/null
