@@ -110,13 +110,17 @@ claim is live: the refusal names holder, pid, and deadline. Both supervisor disp
 same check; the journal vocabulary is `TREE-HELD`, `TREE-CLAIM`, `TREE-CLAIM-EXPIRED`,
 `TREE-CLAIM-FOREIGN` (H-0340, `docs/factory.md`).
 
-The harness checkout has exactly one automated writer: `factory/harness-ff.sh`, armed as the
-installed service's `ExecStartPost=` (H-0458, #21). It takes `factory/run/lock` with `flock -n`, mints
+The harness checkout has exactly one automated writer: `factory/harness-ff.sh`, armed twice over — as
+the installed service's `ExecStartPost=` (H-0458, #21) and, since #129 (H-0505), as the `OnFailure=`
+companion unit `<name>-ff.service`, because systemd skips `ExecStartPost=` on a failed oneshot and a
+pass exiting with anything but 0/8/9 otherwise never moves the tree at all. It takes
+`factory/run/lock` with `flock -n`, mints
 its claim as `harness-ff`, merges `--ff-only` or journals `HARNESS-FF-REFUSED <condition>`, exits 0 on
 every arm, and refuses a tree it cannot prove it stands in. Do not add a second writer and do not
 widen the pass's `#489` gate to let the pass move its own harness tree — that refusal is the design,
 withheld twice (H-0056, H-0418). `install.sh --verify` answers the `repair-hook` row for whether the
-arm is live: a `warn` there means the tree the timer execs will wait for a hand pull, the state #21
+success arm is live and the `failure-repair` row for the companion: a `warn` on either means the tree
+the timer execs will wait for a hand pull, the state #21
 priced at 26,108 s of tick ceiling on one parked row.
 
 Descriptor 9 is the run lock and it belongs to the process that took it. A background spawn from

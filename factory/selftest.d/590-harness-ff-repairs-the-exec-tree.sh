@@ -317,7 +317,11 @@ it590_unit_names_the_hook() {
 		post=${post#-}
 		;;
 	esac
-	exec=$(printf '%s\n' "$out" | sed -n 's/^ExecStart=//p')
+	# The companion unit (#129, H-0505) renders an `ExecStart=` of its own into the same dry-run
+	# output, so the extraction takes only the line that execs the PASS -- the one whose tail is
+	# `/factory/factory.sh`. Taking every `ExecStart=` line would compare the hook's tree against a
+	# two-line string and read the pairing as broken on a render that is exactly right.
+	exec=$(printf '%s\n' "$out" | grep -F '/factory/factory.sh' | sed -n 's/^ExecStart=//p')
 	envline=$(printf '%s\n' "$out" | sed -n 's/^Environment=FACTORY_HARNESS=//p' | head -1)
 	[ "${post##*/}" = "harness-ff.sh" ] || {
 		it590_say "the post-exec is not the repair script: ExecStartPost=$post"

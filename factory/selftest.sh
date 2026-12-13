@@ -3820,7 +3820,7 @@ chmod +x "$proc_bin/gh"
 cat >"$proc_bin/opencode" <<'PROCRT'
 #!/usr/bin/env bash
 set -eu
-title=''
+title=''; if [ "${1:-}:${2:-}" = debug:agents ]; then printf '[{"id":"build"},{"id":"factory"},{"id":"plan"}]\n'; exit 0; fi # The dispatch preflight (#129, H-0506) probes this stub before any tick opens; the arm answers the fixture's agent list at the TOP, because the PROC_TICK arms below read a title a probe call never carries -- PROC_TICK_ALLOC among them exits 1 on the empty tree it would see.
 prev=''
 for a in "$@"; do
 	[ "$prev" = --title ] && title=$a
@@ -14677,8 +14677,8 @@ claim_leg 'install refuses a stale tree, writes none' install_refuses_stale
 install_force_installs() {
 	pos_install "$pos_stale" "$pos_stale" --install --force
 	[ "$pos_rc" -eq 0 ] || { pos_say "--force did not install (rc=$pos_rc):"; pos_say "$pos_out"; return 1; }
-	[ "$(pos_units_written)" = 2 ] || {
-		pos_say "--force wrote $(pos_units_written) unit file(s), want 2:"; pos_say "$pos_out"; return 1; }
+	[ "$(pos_units_written)" = 3 ] && [ -n "$(find "$pos_units" -name '*-ff.service' -type f 2>/dev/null | head -1)" ] || {
+		pos_say "--force wrote $(pos_units_written) unit file(s), want 3 (service, timer, companion):"; pos_say "$pos_out"; return 1; }
 	printf '%s' "$pos_out" | grep -qF -- '--force given, installing' || {
 		pos_say 'the forced install did not say it was forced:'; pos_say "$pos_out"; return 1; }
 	# The journal is where the next reader looks, so the override has to be a line there with the
@@ -16084,10 +16084,10 @@ gen_dry_run() { # <generator> [VAR=value...]
 		"$@" bash "$gen" --install --dry-run >"$gen_out" 2>"$gen_err"
 }
 
-# The two units, split out of the dry run's output by the `DRY-RUN  write <path>` lines that head them.
+# The units, split out by the `DRY-RUN  write` lines; each capture stops at the next write line, because the companion's `-ff.service` write also matches `/\.service$/` (#129, H-0505).
 gen_split() {
-	awk '/^DRY-RUN  write / { f = ($0 ~ /\.service$/); next } f' "$gen_out" >"$gen_svc"
-	awk '/^DRY-RUN  write / { f = ($0 ~ /\.timer$/); next } f' "$gen_out" >"$gen_tim"
+	awk '/^DRY-RUN  write / { if (f) exit; f = ($0 ~ /\.service$/); next } f' "$gen_out" >"$gen_svc"
+	awk '/^DRY-RUN  write / { if (f) exit; f = ($0 ~ /\.timer$/); next } f' "$gen_out" >"$gen_tim"
 }
 
 deadline_value() { # <unit file> <KEY> -> the value on the un-commented `KEY=` line

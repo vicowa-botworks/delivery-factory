@@ -16,10 +16,17 @@
 # Why THIS instant is the safe one, and why the actor is not the pass. The pass may never move
 # this tree while it runs: the merge rewrites the bytes of the script bash reads incrementally
 # (#260, #332), and it would rewrite them mid-dispatch. The generated unit therefore runs this
-# script as `ExecStartPost=` -- after the main process and every synchronous tick it started have
-# finished, and before the timer re-arms (`OnUnitInactiveSec=` counts from unit inactivation, and
-# a post-exec keeps the unit active). That is the instant nothing dispatches, and the repair holds
-# `factory/run/lock` across the whole protocol: AGENTS.md calls it the designed safe instant,
+# script twice over, on the two triggers that bracket a pass: `ExecStartPost=` for the successful
+# one -- after the main process and every synchronous tick it started have finished, and before
+# the timer re-arms (`OnUnitInactiveSec=` counts from unit inactivation, and a post-exec keeps the
+# unit active) -- and, since #129 (H-0505), the `OnFailure=` companion unit for the failed one:
+# systemd skips `ExecStartPost=` on a failed oneshot, so without the companion a pass exiting with
+# anything but 0/8/9 never moved this tree at all (measured 12 Dec on rusty-crab-factory: 114/114
+# activations rc=4, zero HARNESS-FF lines, the tree 5 commits behind for the whole outage). Same
+# script, same protocol, same actor -- the two triggers are the one writer AGENTS.md names, armed
+# twice. Both instants are ones nothing dispatches: a failed pass's orphaned ticks still hold
+# descriptor 9, so the lock read below refuses the companion rather than racing them. The repair
+# holds `factory/run/lock` across the whole protocol: AGENTS.md calls it the designed safe instant,
 # `flock -n` keeps out any supervisor a person starts by hand for as long as the merge runs, and
 # the H-0340 claim protocol keeps out any writer who mints under it -- AGENTS.md makes the claim
 # the precondition of EVERY writer into a harness tree, this tool included, so it checks, mints,
@@ -28,7 +35,7 @@
 # Why the #489 "which tree?" question is answered here by a directory, not a unit-file read. #489
 # was filed because a pass composed the target path and a stale export made it name someone else's
 # checkout. This script has a stronger authority than the pass does: it is the unit's own
-# `ExecStartPost`, started by systemd with the unit's own `Environment=` lines, so the copy being
+# `ExecStartPost` (the companion's own `ExecStart`, same path), started by systemd with the unit's own `Environment=` lines, so the copy being
 # executed STANDS INSIDE the tree the next `ExecStart` will run. The outer block therefore compares
 # its own directory with `$FACTORY_HARNESS/factory` and refuses when they differ -- which retires
 # the stale-export case (a terminal that exports another box's `$FACTORY_HARNESS` and runs this
@@ -43,7 +50,8 @@
 # process's own remaining lines would otherwise be read from the churned original after the copy
 # returns.
 #
-# Exit contract: always 0. This is an `ExecStartPost`, and a non-zero one marks the unit failed --
+# Exit contract: always 0. This is an `ExecStartPost` and an `OnFailure` companion, and a non-zero
+# exit marks the unit failed on both --
 # `Failed with result 'exit-code'` four lines beside the one that explains anything, the defect
 # class H-0246/H-0305 removed for exits 8 and 9. Every failure of this repair is therefore a
 # journalled line in `supervisor.log`, not a status code: `HARNESS-FF from=<sha> to=<sha>` when
@@ -170,7 +178,8 @@ usage() {
 usage: harness-ff.sh [--dry-run]
 
 The fenced repair of the harness checkout the installed unit execs (#21). Runs as the unit's
-ExecStartPost -- after the pass and every tick it started. Fast-forwards $FACTORY_HARNESS onto
+ExecStartPost -- after the pass and every tick it started -- and as the OnFailure companion
+unit on a failed pass (#129). Fast-forwards $FACTORY_HARNESS onto
 origin/<FACTORY_BASE> when the tree is clean, a pure descendant, and both locks are held free
 and re-held for the move: the supervisor run lock (`flock -n`) and an H-0340 claim. Refusals
 journal `HARNESS-FF-REFUSED <condition>` into supervisor.log and exit 0; a tree at the trunk

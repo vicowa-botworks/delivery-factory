@@ -3001,5 +3001,20 @@ fi
 bash "$FACTORY_DIR/stop-window-probe.sh" "$(factory_service_unit)" "$FACTORY_RUN/stop-window" \
 	9>&- </dev/null >/dev/null 2>&1 & # H-0454: this probe outlives this shell, so it must not inherit the lock's fd 9. The close goes FIRST: leg 477 pins the contiguous stdio pair `</dev/null >/dev/null 2>&1 &`, and redirection order among siblings changes nothing for the child.
 
+# The dispatch preflight (#129, H-0506): the agent every tick would open its session with must
+# resolve BEFORE any tick opens. Measured on rusty-crab, the pass dispatched 114 activations whose
+# every tick died `Agent not found: "factory"` at 2-3s each, because nothing ever checked that the
+# agent resolves in the project dispatch runs in. The probe is `opencode debug agents` in the
+# dispatch environment -- the same client dispatch uses, membership-checked for $FACTORY_AGENT --
+# and the probe is two-tier: a DEFINITIVE miss -- a well-formed list without the agent -- journals
+# one loud line and exits $FACTORY_EXIT_PREFLIGHT (6 is outside `SuccessExitStatus=8 9`, so the
+# activation fails and the H-0505 companion repairs the tree); a probe that cannot read the list is
+# uncertainty: one loud line, and dispatch proceeds. It runs here, inside the lock and ahead of the
+# queue -- after the lock because the answer describes this activation's dispatch, before factory_body
+# because a tick that cannot resolve its agent must never open.
+if ! factory_agent_preflight; then
+	exit "$FACTORY_EXIT_PREFLIGHT"
+fi
+
 factory_body
 exit $?
