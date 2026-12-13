@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2016,SC2034,SC2154
 # 606-disposition-scan.sh -- a branch whose drop disposition is already recorded is reported, not
-# re-dispatched (#134).
+# re-dispatched (#134); and a disposition read that fails refuses the row rather than re-dispatching
+# it (#139, measured re-dispatching a dispositioned branch twice).
 #
 # The defect, measured on parental-lockout over 12-13 Dec: the branch `issue-248` carries WIP that
 # two recorded verdicts forbid merging (D-0111), the reviewer closed five "please close this" pull
@@ -21,8 +22,8 @@
 # so an absent plant is loud here and a planted empty scan keeps the rest of the suite clean.
 #
 # The polarities:
-#   (a) the shipped text carries the scan, the mark and the refusal arm, so nothing below can pass
-#       about a plant that matches nothing;
+#   (a) the shipped text carries the scan, the mark, the refusal arm and the unread mark's wiring,
+#       so nothing below can pass about a plant that matches nothing;
 #   (b) the specimen -- closed-unmerged at the branch's CURRENT head, verdict vocabulary in the
 #       body -- is marked, and the class is still branch_without_pr: the mark qualifies the row,
 #       it does not replace the class;
@@ -34,17 +35,26 @@
 #       closure -- retiring every closed-unmerged branch would strand real work by proxy;
 #   (e) a merged pull request never marks, verdict body or not: the merged read owns that story;
 #   (f) the branch half is the baseline plus exactly the five specimens;
-#   (g) a refused read degrades to the dispatch, never to the silence: the pass says so on stderr
-#       and the specimen keeps its ordinary row;
+#   (g) a refused read fails closed: the pass says so on stderr and EVERY ordinary row -- the
+#       specimens included -- takes the unread mark the dispatch loop refuses (#139);
 #   (h) the control: blinding the head test in a mutant takes the mark back off -- the control is
-#       alive, not merely guilty.
+#       alive, not merely guilty;
+#   (i) the unread control: blinding the unread mark takes the refusal back off the ordinary row --
+#       the leg that pins #139 can go red, not merely guilty.
+#   (j) the combination the review of #140 measured a hole in: a row carrying the informational
+#       dup-scan-limited note during a failed read takes the unread mark IN FRONT of the note --
+#       the note is prose, not a machine mark, and the row must not escape the refusal.
 
-# (a) The shipped text must carry the scan before any leg below reads it. Three files, one literal
-# each: the classifier writes the mark, common.sh defines it, factory.sh refuses on it.
+# (a) The shipped text must carry the scan before any leg below reads it. The literals: the
+# classifier writes the mark, common.sh defines it, factory.sh refuses on it -- and the same trio
+# for the unread mark #139's fail-closed wiring rides on.
 h606_ships_the_scan() {
 	grep -qF 'dispo_note="$FACTORY_DISPO_MARK$dispo_pr]' "$HERE/triage.sh" &&
 		grep -qF "FACTORY_DISPO_MARK=\${FACTORY_DISPO_MARK:-'[disposition:PR#'}" "$HERE/common.sh" &&
-		grep -qF '"$FACTORY_DISPO_MARK"*)' "$HERE/factory.sh"
+		grep -qF '"$FACTORY_DISPO_MARK"*)' "$HERE/factory.sh" &&
+		grep -qF 'lead_note="$FACTORY_DISPO_UNREAD_MARK$lead_note"' "$HERE/triage.sh" &&
+		grep -qF "FACTORY_DISPO_UNREAD_MARK=\${FACTORY_DISPO_UNREAD_MARK:-'[disposition-unread]'}" "$HERE/common.sh" &&
+		grep -qF '"$FACTORY_DISPO_UNREAD_MARK"*)' "$HERE/factory.sh"
 }
 claim_leg 'the shipped scan carries the mark' h606_ships_the_scan
 
@@ -163,6 +173,36 @@ h606_unmarked() { # <branch>
 h606_moved_keeps() { h606_unmarked br-dispo-moved; }
 claim_leg 'a moved head keeps its ordinary row' h606_moved_keeps
 
+# The reader (g) and (i) need: the row exists, it is branch_without_pr, its detail carries the
+# unread mark at the front, and no disposition mark rides it -- under a failed read nothing was
+# disposition-checked, so a disposition mark there would mean the mark fired on stale data.
+h606_unread_marked() { # <branch>
+	local row detail
+	row=$(branch_row_for "$1")
+	[ -n "$row" ] || {
+		printf '            no row for %s; the pass printed:\n' "$1" >&2
+		branch_rows_printed
+		return 1
+	}
+	[ "$(printf '%s' "$row" | cut -f3)" = branch_without_pr ] || {
+		printf '            %s is not branch_without_pr\n' "$1" >&2
+		return 1
+	}
+	detail=$(printf '%s' "$row" | cut -f4)
+	case "$detail" in
+	"$FACTORY_DISPO_UNREAD_MARK"*) : ;;
+	*)
+		printf '            %s detail lacks the unread mark: %s\n' "$1" "$detail" >&2
+		return 1
+		;;
+	esac
+	if printf '%s' "$detail" | grep -qF '[disposition:PR#'; then
+		printf '            %s carries a disposition mark although the read failed: %s\n' "$1" "$detail" >&2
+		return 1
+	fi
+	return 0
+}
+
 h606_novocab_keeps() { h606_unmarked br-novocab; }
 claim_leg 'a verdict-less closure keeps its row' h606_novocab_keeps
 
@@ -182,10 +222,12 @@ h606_count_is_base_plus_five() {
 }
 claim_leg 'the branch half is baseline plus five' h606_count_is_base_plus_five
 
-# (g) The failure direction is the dispatch, never the silence: a closed read that refuses leaves
-# its notice on stderr and the specimen keeps the ordinary row it had before the scan existed.
-h606_refused_read_says_so() {
-	local bak=$work/c606-payload.bak
+# (g) The failure direction is the refusal, never the re-dispatch (#139): a closed read that
+# refuses leaves its notice on stderr and EVERY ordinary row -- the specimens included -- takes the
+# unread mark the dispatch loop refuses. The measured cost of the old fail-open: a dispositioned
+# branch re-dispatched twice within the hour, each cycle re-arming the loop #134 was filed to end.
+h606_refused_read_fails_closed() {
+	local bak=$work/c606-payload.bak b
 	cp "$branch_fix/pr-closed.json" "$bak" || return 1
 	rm -f "$branch_fix/pr-closed.json"
 	export CLAIM_CLOSED_FAIL=1
@@ -196,14 +238,42 @@ h606_refused_read_says_so() {
 		cp "$bak" "$branch_fix/pr-closed.json"
 		return 1
 	fi
-	h606_unmarked br-dispo || {
+	for b in br-dispo br-dispo-moved br-novocab br-mergedonly br-two; do
+		h606_unread_marked "$b" || {
+			cp "$bak" "$branch_fix/pr-closed.json"
+			return 1
+		}
+	done
+	cp "$bak" "$branch_fix/pr-closed.json"
+	return 0
+}
+claim_leg 'a refused read fails closed on every row' h606_refused_read_fails_closed
+
+# The same failure direction for the second refusal arm: a payload the jq scan cannot read costs
+# the attribution and nothing else -- but no branch was disposition-checked, so the rows take the
+# unread mark exactly as the unread read does. The payload's values are dead data -- the point is
+# its SHAPE: a row whose body is a number survives the shim's field check (the key is present, and
+# the shim only refuses what gh itself would refuse) and kills triage's jq program at `test`, which
+# is what a malformed broker answer looks like from here. Unparseable bytes never reach this arm:
+# the shim refuses them first and the read lands on the unread-read branch (g) pins.
+h606_refused_scan_fails_closed() {
+	local bak=$work/c606-payload.bak
+	printf '[{"number": 1, "state": "CLOSED", "mergedAt": null, "headRefName": "br-dispo", "headRefOid": "0000000000000000000000000000000000000000", "body": 42}]' \
+		>"$branch_fix/pr-closed.json"
+	branch_rows >/dev/null
+	if ! grep -qF 'closed-PR disposition scan refused' "$branch_err"; then
+		printf '            the refused scan said nothing on stderr\n' >&2
+		cp "$bak" "$branch_fix/pr-closed.json"
+		return 1
+	fi
+	h606_unread_marked br-dispo || {
 		cp "$bak" "$branch_fix/pr-closed.json"
 		return 1
 	}
 	cp "$bak" "$branch_fix/pr-closed.json"
 	return 0
 }
-claim_leg 'a refused read says so, row kept' h606_refused_read_says_so
+claim_leg 'a refused scan fails closed too' h606_refused_scan_fails_closed
 
 # (h) The control. The anchor carries the comparison's closing bracket so the replacement does not
 # contain it -- claim_mutate_triage refuses an edit whose anchor survives beside it.
@@ -214,5 +284,65 @@ branch_script=$work/mutant/triage-dispo.sh
 branch_rows >/dev/null
 h606_blinded_unmarked() { h606_unmarked br-dispo; }
 claim_leg 'the mark comes off when blinded' h606_blinded_unmarked
+
+# (i) The unread control: blinding the mark the classifier writes under a failed read takes the
+# refusal back off the ordinary row -- the leg pinning #139 can go red, not merely guilty. The
+# anchor is the case arm's prepend assignment, which occurs exactly once in the shipped triage.sh.
+claim_leg 'the unread control edit lands once' claim_mutate_triage \
+	"$work/mutant/triage-unread.sh" \
+	'lead_note="$FACTORY_DISPO_UNREAD_MARK$lead_note"' "lead_note='zz-blind'"
+branch_script=$work/mutant/triage-unread.sh
+export CLAIM_CLOSED_FAIL=1
+branch_rows >/dev/null
+unset CLAIM_CLOSED_FAIL
+h606_blinded_unread_gone() { ! h606_unread_marked br-dispo; }
+claim_leg 'the unread mark comes off when blinded' h606_blinded_unread_gone
 branch_script=''
+branch_rows >/dev/null
+
+# (j) The combination the review of #140 measured a hole in: a row carrying the informational
+# dup-scan-limited note during a failed-read pass must not escape the refusal. The note is prose,
+# not a machine mark -- it matches none of the dispatch loop's three refusal arms -- so the unread
+# mark goes in FRONT of it and the loop refuses the row on the head match. This leg pins the row
+# half of the conjunction: the refused read says so on stderr, both notes ride, and the mark is at
+# the head. The fixture is the bound's own two-open-head shape -- the non-matching head first --
+# driven with FACTORY_DUP_SCAN=1 and CLAIM_CLOSED_FAIL=1 together, the pairing neither refusal leg
+# above plants. What this leg does not pin is the dispatch loop's refusal itself: that is the
+# shipped arm (a) carries into factory.sh and the supervisor's process-level pin.
+h606_dupscan_combo() {
+	local bak=$work/c606-open.bak
+	cp "$branch_fix/pr-open.json" "$bak" || return 1
+	branch_plant_open 902 br-div || {
+		cp "$bak" "$branch_fix/pr-open.json"
+		return 1
+	}
+	jq -c -n --slurpfile b "$branch_fix/pr-open.json" --argjson n 901 \
+		--arg h pr-anc --arg o "$(git -C "$branch_repo" rev-parse --verify -q 'pr-anc^{commit}')" \
+		'$b[0] + [{number:$n, title:"fixture: the matching head", headRefName:$h, isDraft:false,
+		   reviewDecision:"REVIEW_REQUIRED", mergeable:"MERGEABLE", mergeStateStatus:"BEHIND",
+		   updatedAt:"2026-11-13T00:00:00Z", headRefOid:$o, statusCheckRollup:[], labels:[]}]' \
+		>"$branch_work/pr-open.combo.json" || {
+		cp "$bak" "$branch_fix/pr-open.json"
+		return 1
+	}
+	jq -e 'type == "array" and length == 2' "$branch_work/pr-open.combo.json" >/dev/null || {
+		cp "$bak" "$branch_fix/pr-open.json"
+		return 1
+	}
+	cp "$branch_work/pr-open.combo.json" "$branch_fix/pr-open.json"
+	export CLAIM_CLOSED_FAIL=1
+	FACTORY_DUP_SCAN=1 branch_rows >/dev/null
+	unset CLAIM_CLOSED_FAIL
+	local rc=0
+	if ! grep -qF 'closed pull requests unreadable' "$branch_err"; then
+		printf '            the refused read said nothing on stderr\n' >&2
+		rc=1
+	fi
+	h606_unread_marked br-dispo || rc=1
+	branch_detail_has br-dispo \
+		'[dup-scan-limited:1 open pull request(s) past FACTORY_DUP_SCAN=1 were not asked]' || rc=1
+	cp "$bak" "$branch_fix/pr-open.json"
+	return $rc
+}
+claim_leg 'the dup-scan-limited row takes the unread mark in front' h606_dupscan_combo
 branch_rows >/dev/null

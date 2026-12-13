@@ -1127,15 +1127,15 @@ current_branch=$(git -C "$FACTORY_DIR" symbolic-ref --short -q HEAD || printf ''
 # verdict is already recorded -- a pull request closed unmerged whose body carries the verdict, at
 # the branch's CURRENT head -- is dispositioned, not stranded, and the scan's job is to say so
 # rather than offer it for yet another assessment. The verdict vocabulary is the one the dispatched
-# units themselves write (#544-#548's bodies on parental-lockout all carry it), the head-unchanged
-# test in the loop below is what keeps a moved branch dispatchable -- a disposition does not
-# travel across a new head -- and a read that fails degrades to the verdict the branch had before
-# (#134): dispatch, never silence. A dropped row is work nobody will look for again.
+# units themselves write (#544-#548's bodies on parental-lockout all carry it); the head-unchanged
+# test below keeps a moved branch dispatchable. A failed read is no verdict in either direction
+# (#139): every ordinary row below takes `$FACTORY_DISPO_UNREAD_MARK` and the dispatch loop refuses
+# it -- the fail-open re-armed the very loop #134 was filed to end. A marked row is work refused.
 closed_json=$(gh pr list --state closed --limit "$FACTORY_DISPO_WINDOW" \
 	--json number,body,state,mergedAt,headRefName,headRefOid 2>/dev/null || printf '')
 if [ -z "$closed_json" ]; then
-	printf 'triage: closed pull requests unreadable; no branch is reported dispositioned this pass\n' >&2
-	closed_json='[]'
+	printf 'triage: closed pull requests unreadable; no branch is reported dispositioned and none is dispatched this pass (#139)\n' >&2
+	closed_json='[]'; dispo_unreadable=1
 fi
 dispo_map=$(printf '%s' "$closed_json" | jq -c '
   [ .[]
@@ -1152,9 +1152,9 @@ dispo_map=$(printf '%s' "$closed_json" | jq -c '
 # here costs the attribution and nothing else -- every branch keeps the verdict it had before
 # #134 -- and what is lost is said out loud rather than left as a silently shorter table.
 if ! printf '%s' "$dispo_map" | jq -e 'type == "object"' >/dev/null 2>&1; then
-	printf 'triage: the closed-PR disposition scan refused, so no branch is reported dispositioned this pass: %s\n' \
+	printf 'triage: the closed-PR disposition scan refused, so no branch is reported dispositioned and none is dispatched this pass: %s\n' \
 		"${dispo_map:0:200}" >&2
-	dispo_map='{}'
+	dispo_map='{}'; dispo_unreadable=1
 fi
 if [ -n "$main_sha" ]; then
 	# Tab-separated here is safe where it was not for the pull-request rows: every field is
@@ -1307,22 +1307,15 @@ if [ -n "$main_sha" ]; then
 		# if the head still has the file, that path differs, so the reading declines and the ref keeps its
 		# row. Ambiguity goes toward reporting.
 		#
-		# `git cherry` is NOT used, and the measurement that removed it is in the checkpoint commit: the
-		# three refs whose single ahead-commit is empty -- the `git commit --allow-empty` checkpoint
-		# Step 3 makes every tick take before a judgement call -- read as patch-equal to every one of
-		# the five open heads, because cherry marks a commit `-` when there is no patch to compare. A
-		# cherry-based arm refuses a tick's own checkpoint branch, which is the artifact this harness
-		# asks people to keep. The byte reading has no such hole: an empty commit touches no file, so the
-		# intersection is empty for the trivial reason that the ref's own file list is empty -- and that
-		# branch never reaches this line, because #291's content question already held it back.
+		# `git cherry` is NOT used: it reads an empty checkpoint commit as patch-equal to every open
+		# head -- the measurement is in the checkpoint commit -- so it would refuse a tick's own
+		# checkpoint, the artifact this harness asks people to keep. The byte reading has no such
+		# hole, and an empty-commit ref never reaches here anyway: #291's content question held it.
 		#
-		# Draft heads are NOT an input. A draft has not asked for anything, and the tombstone draft is
-		# not hypothetical: #285 was one titled "reference only, do not merge", and for three days it
-		# was the only record the queue had of #284 and #222. Refusing a ref whose content lives only on
-		# such a pull request hides the work for as long as the tombstone stands, which is the
-		# permanently-invisible failure; working it costs one ceiling of re-derivation, which is the
-		# recoverable one. So the tie-break goes the way #873 and the unjudgeable arm above go it:
-		# spend the ceiling rather than silence the artifact.
+		# Draft heads are NOT an input. #285's tombstone was a draft ("reference only, do not merge")
+		# and for three days was the only record the queue had of #284 and #222: refusing a ref whose
+		# content lives only on a draft hides the work while the tombstone stands -- permanently,
+		# against one ceiling of re-derivation, which is the recoverable one. Tie-break #873's.
 		#
 		# Bounded, and saying so when the bound bit. A scan that stops early and reports nothing looks
 		# identical to a scan that found nothing, which is the shape this file refuses everywhere else.
@@ -1371,12 +1364,9 @@ if [ -n "$main_sha" ]; then
 		elif [ "$dup_skipped" -gt 0 ]; then
 			dup_note="[dup-scan-limited:$dup_skipped open pull request(s) past FACTORY_DUP_SCAN=$FACTORY_DUP_SCAN were not asked] "
 		fi
-		# The disposition lookup (#134), and the head test that gives it its edge: the newest
-		# closed-unmerged pull request on this branch whose body carries the drop verdict, matched
-		# against the head it was closed at. A branch that moved since the closure owes a new
-		# verdict and keeps the ordinary row -- the disposition does not travel across a new head.
-		# When both marks could fire the disposition wins: a recorded verdict is the stronger
-		# statement about the work than content sitting on somebody else's open head.
+		# The disposition lookup (#134): the newest closed-unmerged pull request on this branch whose
+		# body carries the drop verdict, matched against the head it was closed at -- a moved branch
+		# owes a new verdict. When both marks could fire the disposition wins: it is the stronger claim.
 		dispo_note=''
 		dispo_rec=$(printf '%s' "$dispo_map" | jq -r --arg b "$branch" \
 			'.[$b] // empty | "\(.pr)\t\(.oid)"' 2>/dev/null || printf '')
@@ -1386,7 +1376,17 @@ if [ -n "$main_sha" ]; then
 				dispo_note="$FACTORY_DISPO_MARK$dispo_pr] the drop disposition of \`$branch\` is recorded: pull request #$dispo_pr was closed unmerged at this head with the verdict in its body, and the head has not moved since -- reported, not worked; "
 			fi
 		fi
-		rows+="$(emit branch "$branch" branch_without_pr "${dispo_note:-$dup_note}$content ahead of main, no open PR ($where)" "$branch" '')"$'\n'
+		lead_note=${dispo_note:-$dup_note}
+		# #139: a failed disposition read refuses every row carrying no machine mark -- the
+		# informational dup-scan-limited note is prose, not a refusal, so the unread mark goes
+		# in front of it (the dispatch arm matches at the head) and a machine mark keeps its own.
+		if [ -n "${dispo_unreadable:-}" ]; then
+			case "$lead_note" in
+			"$FACTORY_DISPO_MARK"*|"$FACTORY_DUP_MARK"*) : ;;
+			*) lead_note="$FACTORY_DISPO_UNREAD_MARK$lead_note" ;;
+			esac
+		fi
+		rows+="$(emit branch "$branch" branch_without_pr "${lead_note}$content ahead of main, no open PR ($where)" "$branch" '')"$'\n'
 	done < <(
 		git -C "$FACTORY_ROOT" for-each-ref --format="%(objectname)"$'\t'"%(refname)"$'\torigin' \
 			refs/remotes/origin/ 2>/dev/null
