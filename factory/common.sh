@@ -7067,3 +7067,16 @@ FACTORY_DISPO_MARK=${FACTORY_DISPO_MARK:-'[disposition:PR#'}
 # default as `FACTORY_DELIVERED_WINDOW`. A disposition older than the window is not read, and the
 # branch keeps the verdict it had before -- the failure direction is the dispatch, never the silence.
 FACTORY_DISPO_WINDOW=${FACTORY_DISPO_WINDOW:-100}
+
+# The fail-closed mark for #139, appended here for the same reason as its two siblings above: the
+# merged entries cite this file by line, and new wiring goes past the last anchor (#771). When the
+# closed-PR disposition read fails -- `gh pr list --state closed` answering empty, or the jq scan
+# refusing -- no branch was disposition-checked this pass, and the classifier prefixes every
+# ordinary `branch_without_pr` row with this literal. The dispatch loop in `factory/factory.sh`
+# matches it at the START and refuses the unit: a transient broker/gh failure must not re-dispatch
+# a branch whose drop verdict is recorded (measured twice on parental-lockout, `issue-248`, where
+# the fail-open re-dispatch re-armed the loop #134 was filed to end). A row that already carries
+# the disposition or content mark keeps it -- that refusal's own read did not fail -- and the
+# mark travels with the row, so the refusal is journaled and the row reappears unmarked on the
+# first pass whose read succeeds: fail-closed for the pass, never a permanent stall.
+FACTORY_DISPO_UNREAD_MARK=${FACTORY_DISPO_UNREAD_MARK:-'[disposition-unread]'}

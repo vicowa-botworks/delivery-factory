@@ -2852,7 +2852,7 @@ factory_body() {
 		# (H-0333) the unit this turn is about -- see the queue loop above for the same assignment.
 		factory_inflight="$bclass:$bkey"
 		if [ "$bclass" = "branch_without_pr" ]; then
-			# Three readings refuse a branch row, and the journal says which one fired: a queue that
+			# Three readings refuse a branch row, and since H-0510 a fourth; the journal says which one fired: a queue that
 			# reports "refused" without saying why cannot be audited against the rule that refused it.
 			if factory_refuseto_work "$bkey"; then
 				log_event "REFUSED branch:$bkey the name says it is a backup, not a contribution -- reported, not worked"
@@ -2872,6 +2872,10 @@ factory_body() {
 				log_event "REFUSED branch:$bkey its content is already on the head of open pull request #${dup_pr} -- reported, not worked"
 				continue
 				;;
+			"$FACTORY_DISPO_UNREAD_MARK"*)
+				log_event "REFUSED branch:$bkey the closed-PR disposition read failed this pass, so no branch was disposition-checked; a transient read failure must not re-dispatch a dispositioned branch -- reported, not worked"
+				continue
+				;;
 			esac
 		fi
 		if [ "$started" -ge "$FACTORY_MAX_TICKS" ]; then
@@ -2885,24 +2889,20 @@ factory_body() {
 		log_event "NEXT $bclass $bkey age=${_age}s ($bdetail)"
 		if [ "$DRY_RUN" = "1" ]; then
 			printf 'DRY-RUN  tick unit=%s:%s detail=%s\n' "$bclass" "$bkey" "$bdetail"
-			# The ask, in full, on the line below -- and here only. A dry run exists to answer "what
-			# would a tick be told?", and this is the one place the transport can be watched end to
-			# end (triage's row, the dispatcher's two re-serialisations, the tick's argument) without
-			# starting a model, which is why factory/selftest.sh drives it this way. The journal line
-			# above deliberately keeps carrying the detail alone.
+			# The ask, in full, on the line below -- and here only: a dry run answers "what would a tick
+			# be told?", the one place the transport can be watched end to end (triage's row, the
+			# dispatcher's re-serialisations, the tick's argument) without starting a model.
 			if [ -n "$bask" ]; then
 				printf 'DRY-RUN    ask: %s\n' "$bask"
 			fi
 			started=$((started + 1))
 			continue
 		fi
-		# `started` counts ticks that actually ran, not attempts. A unit whose worktree could not be
+		# `started` counts ticks that actually ran, not attempts: a unit whose worktree could not be
 		# created did no work and must not eat one of the three slots -- otherwise one broken unit
-		# starves the whole queue for the pass while the journal claims three ticks ran, which is
-		# precisely what the first timer pass did before this was split out.
-		# `|| rc_tick=$?` and not a bare call: under `set -e` a tick that refuses to start (5) ended the
-		# whole pass on the spot, so the units behind it were never reached and the supervisor exited 5
-		# with eight units still queued -- measured on the first pass after the worktree fixes.
+		# starves the whole queue for the pass while the journal claims three ticks ran. `|| rc_tick=$?`
+		# and not a bare call: under `set -e` a tick that refuses to start (5) ended the whole pass on
+		# the spot, so the units behind it were never reached and the supervisor exited 5.
 		rc_tick=0
 		factory_tick "$bclass" "$bkey" "$bdetail" "$bbranch" "$bissue" "$bask" || rc_tick=$?
 		case $rc_tick in
