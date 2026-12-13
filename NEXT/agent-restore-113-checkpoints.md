@@ -13,7 +13,7 @@
   `factory/DECISIONS/H-0487.md`) and `e9ac118df` (cited by `factory/DECISIONS/H-0488.md`) become
   ancestors of the branch, hence of main when the supervisor merges PR #138.
 - The decision entry `factory/DECISIONS/H-0509.md` (checkpoint `201768e76`, taken before the merge)
-  and the gate re-measurement, quoted in the merge commit message and in the PR comment of record
+  and the gate re-measurement, quoted in the PR comment of record
   (https://github.com/vicowa-botworks/delivery-factory/pull/138#issuecomment-7665661941 -- the
   broker on this box carries no PR-body-edit verb, so the PR body still reads as the earlier unit
   wrote it and the comment is the update of record).
@@ -32,9 +32,11 @@
 - The supervisor's disposition of PR #138: merge (which lands the two checkpoints in main's
   ancestry, the outcome the resolution was built for) or drop (which must first give `871f46391` and
   `e9ac118df` another remote carrier -- tagging is not a unit verb -- before the branch is deleted).
-  The earlier unit's "drop, do not merge" verdict on the PR body is superseded by the rewrite that
-  accompanied this push, but the disposition itself remains the supervisor's call.
-- Nothing else: the gate ran at this head and its last line is quoted in the merge commit message.
+  The earlier unit's "drop, do not merge" verdict stands on the PR body, which no unit can rewrite
+  on this box -- the broker carries no body-edit verb, so the update of record is the PR comment
+  linked above -- and the disposition itself remains the supervisor's call.
+- Nothing else: the full gate ran green at every pushed head, and its last line is quoted in the
+  PR comment of record and in the follow-up comment at the final head.
 
 ## Constraints a stranger would break
 
