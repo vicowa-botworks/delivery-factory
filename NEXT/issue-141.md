@@ -53,3 +53,27 @@
   loop the issue documents.
 - This page is this wave's hand-off; a later wave on this issue appends a dated section or
   supersedes it in its own page, never rewrites the older belief away.
+
+## 2026-12-16 wave: the supervisor-mandated pull request (supersedes the no-PR decision above)
+
+- The stranded-branch sweep reported this branch `branch_without_pr` -- 2 files, 3 commits ahead
+  of main, no open PR -- and directed an assessment against the gate, then a pull request either
+  way: the supervisor counts no pull request as nothing delivered, and a branch dropped only in a
+  local log is indistinguishable from one never attempted.
+- Verdict: deliver, not drop. The record was re-measured live before the verdict, not taken from
+  the sections above: issue 141 OPEN with the `question` label; `abox issue-view` still answering
+  the same seven keys and no comments field; the broker inventory still carrying no
+  comment-listing verb; PR #145 (open, unmerged) is retiring the issue-143 freeze the no-PR
+  decision cited. The defect the issue reports is unchanged one day after the record was written.
+- The branch merged current main (`730a9ab2a`, carrying #142/H-0513) with no conflict -- it adds
+  two files main does not carry -- and the full gate ran on these exact bytes before the commit
+  recording this section was taken; its verdict line is quoted on the pull request, not here, so
+  these bytes and the gated bytes are the same bytes.
+- H-0512's Effect section carries a dated superseding note: the no-PR decision is retired for
+  delivery; the decision itself (escalate, ship no code) stands. Nothing was rewritten away.
+- The pull request: head `issue-141`, base `main`, body `Refs #141` with no closing verb
+  (`scripts/check-close-verb.py` run on the body before the PR was opened). Merging and the
+  reviewer poke belong to the supervisor; this wave asked no reviewer.
+- Still owed, unchanged from the sections above: the human decision on issue 141 (the broker verb,
+  option 1, recommended, vs the direction-2 recipe change), and whoever lands a comment read path
+  re-reads issue 141 against it -- the issue body is the requirement list.
