@@ -3768,3 +3768,53 @@ the person to different repairs, and a mislabel sends them to the wrong one;
 and end to end again, a client that cannot answer does not exit 6: the pass
 proceeds past the preflight, the journal names `PREFLIGHT-AGENT-PROBE-FAILED
 rc=3`, and no `PREFLIGHT-AGENT-MISSING` appears.
+
+## Phase markers: where a tick's time goes (#148)
+
+The gap #148 measured: a tick's transcript carries no timestamps of its own,
+so per-phase time attribution needed forensic reconstruction -- the only
+timeline was the mtime of OpenCode's shell-output files, written atomically,
+so completions only and never starts, and a gap between two completions is a
+model turn plus a command, never separable. A tick that ran forty minutes
+could say what happened in it but not where the time went.
+
+The repair is a marker line at each phase boundary, in the tick's own log:
+`factory/phase.sh <phase> <start|end>` prints `PHASE <unit> <phase>
+<start|end> <epoch-utc>` to stdout, and the transcript captures tool output
+verbatim, so a marker a unit emits is a marker on the record. The vocabulary
+is fixed -- `recon decision implement verify push pr` -- and an unknown phase
+is REFUSED, not emitted: a typo accepted is a phase that never aggregates,
+and the hole it leaves reads as time nobody worked in. The unit comes from
+the dispatch's own `FACTORY_TICK_UNIT` (#345's attribution env), and unset
+means refusal: a marker that names no unit names nothing. The epoch is
+stamped at emission, never typed by the caller -- a hand-written epoch is a
+hallucination with a timestamp, and the point of the marker is that a clock,
+not a model, says when.
+
+The read side is `factory/phase-report.sh`: a human-readable report, or a
+`--line <unit>` journal line (`spans=N attributed=Ns span=Ns gaps=Ns
+<phase>=Ns ...`). Pairing is FIFO per (unit, phase), so a phase reopened
+without an end is two spans, not one; an end with no open start is `stray`;
+a start with no end is `open`, named by its epoch -- for a ceiling death that
+is the phase the ceiling fired in; an end earlier than its start counts
+`odd` and contributes 0s, never a negative span; a `PHASE` line that does not
+parse is `malformed`, counted transcript-wide and never aggregated; and an
+unreadable transcript is a refusal (rc 2), never a silent `none` -- "no
+markers" and "could not read the record" are different answers. `gaps` can
+read negative when phases overlapped; that is information, not an error to
+hide.
+
+What this does NOT yet carry: the supervisor's journal does not yet hold a
+TICK-PHASES line -- the reporter's `--line` shape is what that line will
+carry. That wiring is owed -- filed as #149 -- because it touches
+`factory/factory.sh`'s cited regions and deserves its own checkpoint, its own
+decision and its own unit. The mechanism lands first so units can start
+emitting markers; the journal line lands when the wiring does.
+
+The gates: `make check-phases` -- the fast loop, wired into `verify` beside
+the other script checks -- pins the emitter's grammar and refusals and the
+reporter's exact numbers against a planted transcript; the selftest leg
+`factory/selftest.d/608-phase-markers.sh` pins the same, plus the FIFO
+reopens, the clock-step counts, the gate script holding on this tree, and the
+Makefile wiring. The skill's phase-marker section is where a unit learns when
+to emit.
