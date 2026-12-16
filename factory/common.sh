@@ -7080,3 +7080,36 @@ FACTORY_DISPO_WINDOW=${FACTORY_DISPO_WINDOW:-100}
 # mark travels with the row, so the refusal is journaled and the row reappears unmarked on the
 # first pass whose read succeeds: fail-closed for the pass, never a permanent stall.
 FACTORY_DISPO_UNREAD_MARK=${FACTORY_DISPO_UNREAD_MARK:-'[disposition-unread]'}
+
+# #142: the conflict arm's push door, appended past the last anchor like every new wiring here
+# (#771). This box holds no git credential -- raw `git push` cannot authenticate, and a resolution
+# merged locally but never pushed is merged-but-never-pushed forever (measured: 82 consecutive
+# CONFLICT-UNPUSHED rows on parental-lockout pr:567, every activation since 2026-12-15T03:02Z).
+# The broker is the harness's only authenticated door -- the same one `factory/dashboard.sh`
+# publishes through (H-0493): `abox push --repo owner/name --ref heads/<branch> --cwd <tree>`,
+# behind `FACTORY_PUSH_TIMEOUT` (H-0332's bound; the bound rides here because `timeout` cannot
+# exec a shell function), never a force. #183: the broker can answer silence or a lie, so an exit
+# code is not the verdict -- `git ls-remote` is. This returns 0 only when origin reads the very
+# tip the tree holds; anything else is 1 with the reason on stderr, for the caller's journal.
+factory_broker_push() { # <tree> <branch> <owner/name> -> 0 pushed and corroborated, 1 refused
+	local tree=$1 branch=$2 repo=$3 remote head
+	if [ -z "$repo" ] || ! factory_valid_repo "$repo"; then
+		printf '%s\n' "the origin of $tree does not name an owner/name repo, and the broker needs one" >&2
+		return 1
+	fi
+	if ! command -v abox >/dev/null 2>&1; then
+		printf '%s\n' "abox is not on PATH; this machine's only door to GitHub is the broker" >&2
+		return 1
+	fi
+	timeout --signal=TERM --kill-after=5 "$FACTORY_PUSH_TIMEOUT" abox push --repo "$repo" --ref "heads/$branch" --cwd "$tree" || return $?
+	remote=$(timeout --signal=TERM --kill-after=5 "$FACTORY_PUSH_TIMEOUT" git -C "$tree" ls-remote origin "refs/heads/$branch" 2>/dev/null | awk '{print $1}') || remote=''
+	head=$(git -C "$tree" rev-parse HEAD 2>/dev/null) || {
+		printf '%s\n' "the tree's HEAD could not be read, so the push cannot be corroborated" >&2
+		return 1
+	}
+	if [ "$remote" != "$head" ]; then
+		printf '%s\n' "the broker took the push but the read-back could not confirm origin's refs/heads/$branch at this tip${remote:+ -- it reads ${remote:0:7}}" >&2
+		return 1
+	fi
+	return 0
+}

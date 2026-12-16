@@ -1539,35 +1539,35 @@ factory_resolve_conflict() {
 			return 1
 		fi
 	fi
-	# H-0332 (#419 repair 1): the one network write a pass makes was the last harness git call with
-	# no deadline. It fails in the shape #419 measured for the fetches -- ssh accepts the connection
-	# and stops answering -- so it goes behind `FACTORY_PUSH_TIMEOUT` like every read, and it leaves
-	# `run_action` for the same reason the fetch arm did (#417): `run_action` answers 1 for every
-	# failed command, and this arm must tell a parked write (124 from `timeout`) from git's own 128
-	# to write the right sentence, with the stderr kept in the swept directory the deferral line
-	# points a person at. What the arm DECIDES is unchanged: a failed push is `CONFLICT-UNPUSHED`,
-	# return 2, retried next activation -- the merge is local, the remote did not move, and nothing
-	# a model could do helps either cause.
-	local push_err push_rc=0 push_why
+	# #142: the push rides the broker. This box holds no git credential -- raw `git push`
+	# answered `fatal: could not read Username for 'https://github.com'`, and on pr:567 it
+	# re-fired every activation (82 CONFLICT-UNPUSHED rows): a resolution merged locally but
+	# never pushed is merged-but-never-pushed forever. The door is the harness's own (H-0493,
+	# the dashboard's publish): `abox push --repo owner/name --ref heads/<branch> --cwd
+	# <tree>`, behind the same H-0332 bound -- the timeout now rides inside the helper, since
+	# `timeout` cannot exec a shell function -- and never a force. The broker can answer
+	# silence (#183), so the act is corroborated, not retried: `factory_broker_push` returns
+	# 0 only when origin reads this very tip. A push the door cannot serve -- no owner/name
+	# origin, no abox, an unconfirmed ref -- refuses the same way: `CONFLICT-UNPUSHED`,
+	# return 2, retried next activation. The merge is local; the remote did not move.
+	local push_err push_rc=0 push_why push_repo
 	push_err=$(factory_push_stream)
+	push_repo=$(git -C "$tree" remote get-url origin 2>/dev/null |
+		sed -E -e 's#\.git$##' -e 's#^[^/]+://##' -e 's#.*[:/]([^/]+/[^/]+)$#\1#')
 	if [ "$DRY_RUN" = "1" ]; then
-		printf 'DRY-RUN  timeout --signal=TERM --kill-after=5 %s git -C %s push origin HEAD:refs/heads/%s\n' \
-			"$FACTORY_PUSH_TIMEOUT" "$tree" "$branch"
+		printf 'DRY-RUN  timeout --signal=TERM --kill-after=5 %s abox push --repo %s --ref heads/%s --cwd %s\n' \
+			"$FACTORY_PUSH_TIMEOUT" "$push_repo" "$branch" "$tree"
 	else
-		log_event "ACTION timeout --signal=TERM --kill-after=5 $FACTORY_PUSH_TIMEOUT git -C $tree push origin HEAD:refs/heads/$branch"
-		timeout --signal=TERM --kill-after=5 "$FACTORY_PUSH_TIMEOUT" git -C "$tree" push origin "HEAD:refs/heads/$branch" 2>"$push_err" || push_rc=$?
+		log_event "ACTION timeout --signal=TERM --kill-after=5 $FACTORY_PUSH_TIMEOUT abox push --repo $push_repo --ref heads/$branch --cwd $tree"
+		factory_broker_push "$tree" "$branch" "$push_repo" 2>"$push_err" || push_rc=$?
 		if [ "$push_rc" -ne 0 ]; then
-			log_event "FAILED ($push_rc) timeout --signal=TERM --kill-after=5 $FACTORY_PUSH_TIMEOUT git -C $tree push origin HEAD:refs/heads/$branch"
+			log_event "FAILED ($push_rc) timeout --signal=TERM --kill-after=5 $FACTORY_PUSH_TIMEOUT abox push --repo $push_repo --ref heads/$branch --cwd $tree"
 			push_why=$(factory_git_said "$push_err")
 			if [ -n "$push_why" ]; then
-				push_why="git said: $push_why"
+				push_why="the push said: $push_why"
 			elif [ "$push_rc" -eq 124 ] || [ "$push_rc" -eq 137 ]; then
 				push_why="killed at the ${FACTORY_PUSH_TIMEOUT}s push bound with nothing written, which is what a parked connection looks like"
 			fi
-			# The merge is in the local tree and the branch on origin has not moved. That is not a
-			# conflict a model can resolve -- it is a push that failed -- and leaving it as `1` would
-			# spend a tick on a permissions problem. The next pass re-merges (already up to date) and
-			# pushes again.
 			log_event "CONFLICT-UNPUSHED pr:$pr merged locally, the push failed${push_why:+; $push_why} -- retried next activation"
 			rm -f -- "$push_err"
 			return 2
