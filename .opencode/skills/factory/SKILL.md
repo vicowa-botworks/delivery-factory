@@ -736,3 +736,22 @@ run it in the worktree rather than over a pipe; `--branch NAME` overrides what i
 `--branch ''` or `--span-blind` silences the leg. Practical rule: name your own ticket in the body
 in the same breath as the body's first line -- not as a post-create edit, which nothing re-checks --
 and run the checker against the body file before `gh pr create`, not after.
+
+## The comment thread is readable: `issue-comments` (#141)
+
+An escalation's answer arrives as a comment, and a comment used to be a dead end: no verb carried the
+thread, so a tick re-dispatched after a human answered could not see the answer and re-escalated -- the
+loop #141 documents. That premise is retired. Measured 16 Dec in the tick dispatched on #141, on both
+surfaces a unit is allowed:
+
+```bash
+abox issue-comments --repo <repo> --number N     # the full thread: author, body, createdAt, url
+gh issue view N --json comments                  # the same thread; the shim translates it
+```
+
+So the read path a tick owes itself is: before acting on an issue, read the thread, not only the body
+and the labels. A `question`-label removal without a body edit leaves the verdict in the comments, and
+the comments are where it now is readable. Two limits, both measured: there is no remove-label verb
+(`gh issue edit --remove-label` exits 2 with "no abox equivalent"), so releasing a park from this box
+is a web-UI act; and a comment is not a write channel -- `issue-comment` posts, nothing edits or
+deletes one.

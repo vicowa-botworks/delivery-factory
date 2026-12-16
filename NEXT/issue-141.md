@@ -77,3 +77,31 @@
 - Still owed, unchanged from the sections above: the human decision on issue 141 (the broker verb,
   option 1, recommended, vs the direction-2 recipe change), and whoever lands a comment read path
   re-reads issue 141 against it -- the issue body is the requirement list.
+## 2026-12-16 wave: the read path lands -- contract, not code (this section supersedes the "still owed" above)
+
+- The premise cleared from outside the box: the broker gained `issue-comments`, and the issue body
+  was amended -- "abox now has a verb to read issue comments, please continue on" -- with the
+  `question` label removed through the web UI (labels read back `[]`). H-0512's `Awaiting:` is
+  cleared; the entry itself is untouched, as the record requires.
+- Measured before wiring, every command re-runnable: `abox issue-comments --repo
+  vicowa-botworks/delivery-factory --number 141` returns both escalation comments; `gh issue view
+  141 --json comments` returns the same thread (the shim translates it -- the identical call was
+  refused at H-0512's measurement 4); and the issue's own consequence case is readable end-to-end:
+  `abox issue-comments --repo vicowa-botworks/parental-lockout --number 566` returns the human
+  answer "Recapture using the testfarm route..." (2026-12-15T14:59:52Z) that the issue cites as
+  never picked up.
+- What shipped: the premise correction inside `docs/factory.md`'s release paragraph (net-zero in
+  line count, H-0273's discipline -- the paragraph's anchors and the pointer at `:239` do not
+  move; gate on these exact bytes: 0 refused, debt 361 held), the skill's new final section making
+  the thread a read a tick owes itself before acting on an issue (appended after the last cited
+  line, shifting nothing), `factory/DECISIONS/H-0515.md`, and this section.
+- What did NOT ship, deliberately: direction 2's recipe change (the human word named the verb, not
+  the recipe), any shim or broker write (the verb landed off-box), any label write, any reviewer
+  request, any merge, any close. The limits the contract states are measured, not assumed: no
+  remove-label verb (exit 2, "no abox equivalent") and the thread is read-only -- no verb edits or
+  deletes a comment.
+- The requirement list, re-read against the live issue at the moment of action: "A durable read
+  path for issue comments, so an answer posted where the ask was posted is actually read" -- the
+  path exists on both surfaces a unit is allowed, and measurement 3 shows an answer posted where
+  the ask was posted is now actually read. The issue stays open for the queue; merging and the
+  reviewer poke belong to the supervisor.
