@@ -34,16 +34,21 @@
   edit; the tree was clean at it, so the checkpoint IS the rollback target), recording the question,
   the three options, the choice, and what lost: the body-mention channel, and the head-shape-alone
   option that would drop GitHub's own closing link.
-- The gate, measured on this head: `make verify` rc=0 -- `factory/selftest.sh` 1312 passed, 0
-  failed, 0 unknown; `python3 scripts/check-decisions.py` rc=0 with H-0514 in: 564 entries, 1637
-  `path:line` citations read, 361 owing an anchor, 0 refused; `check-commit-verbs.sh` clean over
-  both messages; the draft message tested neutral against the checker directly (`-: neutral #143,
-  #566`).
+- The branch was merged with current main, which had moved to carry #142/H-0513 (the conflict arm's
+  broker push). The one conflict -- `factory/selftest.sh`'s proc-leg call site, where H-0513 changed
+  the push path to the broker and this branch changed the expected tick count -- was resolved by
+  combining both: main's four-argument broker call, this branch's `ticks_started=1`.
+- The gate, measured on this head (the merge with main included): `make verify` rc=0 --
+  `factory/selftest.sh` 1316 passed, 0 failed, 0 unknown; `python3 scripts/check-decisions.py`
+  rc=0 with H-0514 in: 565 entries, 1639 `path:line` citations read, 361 owing an anchor, 0
+  refused; `check-commit-verbs.sh` clean over the 3 messages between origin/main and HEAD, and the
+  merge message tested neutral against the checker directly (`-: no closing keyword and no
+  Refs/Part of line`).
 
 ## What this branch did not deliver
 
-- The merge: merging belongs to the supervisor and is denied to units. The standing approval sweep
-  is the route.
+- The pull-request merge: merging belongs to the supervisor and is denied to units. The standing
+  approval sweep is the route.
 - A reviewer ask: the poke is the supervisor's (the timer's `factory_request_review` toward
   `FACTORY_REVIEWER_TEAM`); a unit never requests reviewers, and `gh pr edit --add-reviewer` is
   dead on this account anyway (H-0010).
