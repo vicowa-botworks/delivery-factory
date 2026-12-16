@@ -56,7 +56,7 @@ deliberately *not* suppressed: a dry run you cannot audit afterwards is a dry ru
 | `address_review` | newest `CHANGES_REQUESTED` is newer than the head commit, **and its body carries an ask** | a tick, and the ask rides in its instruction |
 | `review_unreadable` | that same change request, with nothing in its body: empty, a bare path, an `@`-mention, or under 40 bytes | nothing: one throttled comment says what arrived, and the row waits |
 | `checks_failing` | a check concluded failure; the detail names whether the red gates the merge -- `mergeStateStatus=UNSTABLE` is the one red GitHub does **not** gate on (its blocking state is BLOCKED, DIRTY or BEHIND), so that row ranks below the work the merge waits on and gets one `CHECKS-UNSTABLE` journal line (#58) | a tick |
-| `unclaimed` | open issue nothing claims -- no closing reference from an open pull request, and no claim verb in an open body. A merged body that named it and was refused rides along as a `[merged:PR#…]` marker | a tick |
+| `unclaimed` | open issue nothing claims -- no closing reference from an open pull request, and no open pull request standing on its `issue-<N>` work branch; a body that merely mentions it claims nothing (#143). A merged body that named it and was refused rides along as a `[merged:PR#…]` marker | a tick |
 | `delivered` | an **issue**: a merged pull request claims it, it landed on `main`, the issue has said nothing since, and no earlier closure was rejected. A **branch** (#291): a merged pull request ran under that name into `main`, and the ref holds no content the trunk lacks. Either way the row names the pull request, **the branch that carried it**, the instant and the words | nothing: the supervisor logs it, and closes nothing |
 | `parked` | an **issue or pull request** carrying the escalation label -- the name comes from `FACTORY_ESCALATION_LABEL` (`factory/common.sh`) and is read through `factory/escalation-label.sh`, never spelled here; it **must be a label this repository carries**, because a name it does not have parks nothing (#311, settled 18 Nov as H-0250 after six days of a default that could never fire). It is the marker a unit applies when it reaches one of the four decisions that are not its to make (#313). `delivered` outranks it: a fix verifiably on the trunk is a delivery, not a wait | nothing: the supervisor logs the row and dispatches no tick |
 | `branch_without_pr` | **content** ahead of `main` -- at least one file the trunk lacks, measured from the merge base -- and no open pull request | a tick, to adopt or refuse the stranded work |
@@ -105,8 +105,8 @@ direction: one comment on the issue puts it back in the queue for a tick.
 a unit that reaches a reserved decision with the same three steps -- comment on the issue, apply the
 label, stop -- and only the comment was machine-visible: `grep -c labels` answered `0` for `triage.sh`
 and `0` for `factory.sh` at `65e980b`, re-measured at `f5e0fe9`. An honest escalation ships no pull
-request, and an open body's claim verb plus `closingIssuesReferences` are the only things standing
-between its own ticket and the next tick. Measured 13 Nov: `#301` went out at 20:11, 21:07 and 22:03Z
+request, and no open claim -- a closing reference or an `issue-<N>` work branch -- stands between
+its own ticket and the next tick. Measured 13 Nov: `#301` went out at 20:11, 21:07 and 22:03Z
 and each pass ended `TICK-FAILED … exit=124 (124 means the 2700s ceiling)`, its `updatedAt` unmoved
 since the previous day because the terminal write is the first thing a truncated budget costs -- while
 `#284`, an open enhancement with no claim of any kind, never reached a tick at all behind it. So the
@@ -163,14 +163,14 @@ is a queue nobody can audit -- except `delivered` stops printing on its own when
 `parked` stops only when a person acts, which is why the row carries the name it read.
 
 Precedence is unchanged -- `delivered` is reached only where nothing open claims the issue -- and that
-has a consequence worth writing down before the class surprises anybody, because the open-claim channel
-drops an issue named *anywhere* in any open body, not only one a pull request claims. Running the
+has a consequence worth writing down before the class surprises anybody. The open-claim channel
+then dropped an issue named *anywhere* in any open body, not only one a pull request claims. Running the
 shipped `triage.sh` against GitHub at 15:22Z on 8 Nov, #232 and #222 printed no row at all: the first is
 named by the pull request that fixes it, the second by draft #233, whose body says `Refs #220 and #222`.
 The issue rows that pass printed were #237, #213 and #199, every one `unclaimed`, the latter two held
 out of `delivered` by the claim count. So `delivered` means "the queue will not work on this, and here
 is the merged pull request it is leaning on", and it does not mean "every finished ticket appears
-here" -- an open body naming an issue hides it from both classes at once.
+here" -- an open body naming an issue hid it from both classes at once; #143 retired the body channel.
 
 Both reads are bounded, and a bounded read says so rather than answering as if it had seen everything.
 The GraphQL call asks for the first 100 open pull requests and the first 100 open issues, so each
@@ -184,7 +184,7 @@ against GitHub at 16:29Z on 8 Nov on eleven open pull requests and three open is
 answered `false` and neither warning printed; neither is due to go quiet on its own, and a queue that
 has outgrown its read should say so in the log rather than look finished.
 
-A claim is a verb plus **every** number still in the same list, which is a rule that only measurement
+A merged-body claim is a verb plus **every** number still in the same list, which is a rule that only measurement
 would have produced. #221's shipped body has `Refs #219, #220, #204` on one line with
 `(Part of #219 only; the umbrella is not finished …)` eight lines above it, and open PR #233 says
 `Refs #220 and #222`; a verb plus ONE number reads either line as a claim on its first issue, which on
@@ -421,11 +421,11 @@ pull request sitting on `fix/weird-branch` claiming #212, demand that name in th
 copy that builds the name from the number: it prints `issue-212`, and the leg fails on it. A merged row
 whose head branch GitHub no longer names says nothing about a branch and keeps its `delivered`.
 
-**An issue only a draft names is named out loud.** Any open pull request whose body claims an issue
-takes that issue out of the table entirely (`triage.sh`'s `claimed_issues`, by design: the open channel
-outranks a merged claim, #216's stacked chain). While the pull request can still merge, the silence ends
-when it does. A **draft** never merges, so the silence has no end. Measured on the live queue at 13:36Z
-on 11 Nov, three open issues have no row of any class and nothing to look forward to:
+**An issue only a draft claims is named out loud.** An open pull request claims through GitHub's closing
+reference or an `issue-<N>` work-branch head -- never through a sentence in its body (#143) -- and takes
+that issue out of the table entirely (`triage.sh`'s `claimed_issues`, by design: the open channel outranks
+a merged claim, #216's stacked chain). While the pull request can still merge, the silence ends when it
+does. A **draft** never merges, so the silence has no end. Measured 13:36Z on 11 Nov, three open issues had no row of any class:
 
 | issue | the only thing naming it | what that pull request says about itself |
 |---|---|---|
@@ -439,8 +439,8 @@ hours before the pass above, on branch `issue-241` into `main`, under a body car
 the delivered scan asks for. So what the draft is suppressing is not a bare `unclaimed` row that might
 have been worked, it is the delivered verdict the scan already computed. #285 is the pre-rebase copy of
 the very work that closed the ticket, and its existence in the queue is what hides that the ticket closed.
-Reading that silence as "nothing to do" is the #235 failure arriving by a new route. The pass now says this, on
-stderr, every pass it is true -- the measured output, 13:36Z on 11 Nov:
+Reading that silence as "nothing to do" is the #235 failure arriving by a new route. The pass says this, on
+stderr, every pass it is true -- the measured output predates #143, 13:36Z on 11 Nov:
 
 ```
 triage: 3 open issue(s) get no row of any class because the only pull requests naming them are drafts: #284 (named only by #285 on `backup-tip`) #241 (named only by #285 on `backup-tip`) #222 (named only by #233 on `wip/issue-220-refused-frames`) -- a draft never merges, so neither scan reports these again
@@ -452,10 +452,10 @@ real work. Whether #241 should be closed and #285 deleted are judgements about s
 pull request, and they are the operator's -- the harness's failure was hiding the pair, not failing to
 resolve it. Four answers are "nothing said", and each is a different reason: the pull request is not a
 draft (it can still deliver); GitHub's own `closingIssuesReferences` links it (a draft today, work in
-progress); a non-draft pull request names the same issue anywhere (one real claim outranks a tombstone);
-or the issue was never named at all. A control deletes the filter that separates a draft from a
-mergeable pull request and demands the sentence fire on the one that can still deliver, so the four
-`ok` lines above are that filter deciding.
+progress); a non-draft pull request claims the same issue -- work-branch head or closing link (one real
+claim outranks a tombstone); or the issue was never claimed at all. A control deletes the filter that
+separates a draft from a mergeable pull request and demands the sentence fire on the one that can still
+deliver, so the four `ok` lines above are that filter deciding.
 
 Two claims in #291 that this section does *not* implement, because both measured false. It asked for
 `headRefName` to be added to the merged read -- it has been in that field list since #277

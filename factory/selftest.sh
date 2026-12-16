@@ -9697,18 +9697,18 @@ claim_merged 'map(if .number == 229 then .body = "feat(web): the navigation\n\nR
 claim_rows >/dev/null
 claim_leg 'two issues is a cross-reference' claim_class_is 213 unclaimed
 
-# 8. a mention with no verb claims nothing. #218's sentence about #149 is the live text ("Not here:
-#    #149's per-control commit policy"), and PR #215's about #213 is the one the shipped comment in
-#    triage.sh already quotes. #149 and #212 are planted open; both legs are about the shape.
+# 8. an open body claims nothing, with or without a verb: #143 measured a `Refs #N` in an open body
+#    freezing #N out of the queue, so the open channel reads no bodies now. #215's "Refs #212" and
+#    "#213 stands" are both planted; neither claims, and #212 keeps its row.
 claim_reset
 claim_open '[{"number":215,"title":"fix(capture): the artifacts of one run reproduce","body":"Refs #212.\n\n**#213 stands and is unchanged.**\n","claims":[]}]'
 claim_rows >/dev/null
 claim_leg 'an open mention does not claim #213' claim_class_is 213 unclaimed
-claim_leg '…while the verb in it claims #212' claim_no_row 212
+claim_leg '…and an open verb mention does not claim #212 either' claim_class_is 212 unclaimed
 
-# 9. the open channel outranks the merged one, by both of its halves: GitHub's own closing reference,
-#    and a verb in an open body -- the form #1256 forces, and the one that registers no reference at
-#    all. This is the case that used to be the common one and is now a comment in the shipped code.
+# 9. the open channel outranks the merged one through GitHub's own closing reference -- and through
+#    nothing else: #143 retired the open body's verb, so a body `Refs #232` no longer holds the issue
+#    back and the merged claim stands. The first half is the form #1256 forces; the second the gap.
 claim_reset
 claim_open '[{"number":236,"title":"fix(factory): the classifier","body":"Part of #232 only; the umbrella is not finished.","claims":[232]}]'
 claim_rows >/dev/null
@@ -9717,7 +9717,7 @@ claim_leg '…and that PR is still polled itself' claim_class_is 236 needs_revie
 claim_reset
 claim_open '[{"number":236,"title":"fix(factory): the classifier","body":"Refs #232.","claims":[]}]'
 claim_rows >/dev/null
-claim_leg 'an open `Refs #232` outranks #234' claim_no_row 232
+claim_leg 'an open body `Refs #232` no longer outranks #234' claim_class_is 232 delivered
 
 # 10. the newest merged claim is the one that counts, and a merge nobody can date is no evidence.
 claim_reset
@@ -9801,11 +9801,11 @@ claim_leg '…and says nothing below the limit' bash -c '! grep -q "at its own l
 #
 # 12. a claim can name several issues in one sentence, and this repository's shipped bodies spell it
 #     both ways: merged PR #221 `Refs #219, #220, #204`, and open PR #233 `Refs #220 and #222`
-#     (measured 8 Nov, both verbatim out of `gh pr list --json body`). A verb plus ONE number reads
-#     either line as a claim on the first issue only, and both halves of that are wrong in
-#     opposite directions: on the open channel it leaves the second issue to a duplicate tick, and on
-#     the merged channel it turns `Closes #10, #11` into a SOLE claim on #10 -- the bundle this
-#     verdict exists to refuse, arriving through a comma instead of a second sentence.
+#     (measured 8 Nov, both verbatim out of `gh pr list --json body`). #143 emptied the open channel
+#     of body reads, so the list rule is now a merged-body rule alone: open PR #233's `Refs #220 and
+#     #222` claims neither number, and on the merged channel a verb plus ONE number reads `Closes #10,
+#     #11` into a SOLE claim on #10 -- the bundle this verdict exists to refuse, arriving through a comma
+#     instead of a second sentence.
 #
 #    Which two numbers go in the list is the leg's whole power, and getting it wrong was measured:
 #    with #228 as the second number a scan that read only the LAST number of the phrase left all 175
@@ -9827,8 +9827,8 @@ claim_leg '…on both sides of the word' claim_class_is 213 unclaimed
 claim_reset
 claim_open '[{"number":233,"title":"fix(web): the users page names its own blocking profile","body":"Refs #212 and #213.\n","claims":[]}]'
 claim_rows >/dev/null
-claim_leg 'an open list claims its first issue' claim_no_row 212
-claim_leg '…and its second, on the same line' claim_no_row 213
+claim_leg 'an open list claims neither of its numbers' claim_class_is 212 unclaimed
+claim_leg '…the list rule is a merged-body rule now' claim_class_is 213 unclaimed
 
 # 12b. the other side of a list rule: the separator has to BE a separator. Two sentences about two
 #      issues are one claim, because the second number has no verb and no list marker in front of it
@@ -10201,12 +10201,12 @@ claim_leg 'a merged row with no head branch says nothing about one' claim_row_sa
 claim_leg '…and it is still delivered' claim_class_is 149 delivered
 claim_reset
 
-# The draft, exactly as the live one is shaped: not a draft of a work in progress, but a tombstone that
-# says do not merge in its title, on a `backup/`-shaped branch, naming the issue with `Refs`.
-claim_open '[{"number":260,"title":"do not merge: the record of a drop","body":"Refs #212.\n","claims":[],
-	"isDraft":true,"headRefName":"backup-tip"}]'
+# The draft, as the work-branch shape now claims it: a draft standing on `issue-212` -- the branch the
+# dispatcher cuts for the issue -- claims it, and while that is the only claim the issue is hidden.
+claim_open '[{"number":260,"title":"the capture rig, not ready yet","body":"Refs #212.\n","claims":[],
+	"isDraft":true,"headRefName":"issue-212"}]'
 claim_rows >/dev/null
-claim_leg 'an issue only a draft names is named on stderr' claim_err_has '#212 (named only by #260 on `backup-tip`)'
+claim_leg 'an issue only a work-branch draft claims is named' claim_err_has '#212 (named only by #260 on `issue-212`)'
 claim_leg '…and it still gets no row, because a row is an offer' claim_no_row 212
 claim_reset
 
@@ -10238,8 +10238,8 @@ claim_draft_filter_off() { # the mutant: every claim counts as draft-hidden
 		'| [ $rows[] | select(.draft) | .issue as $i | select(($live | index($i)) | not) ]' \
 		'| [ $rows[] ]'
 }
-# The plant still in the fixture is the pair above: the issue is named by a draft AND by a mergeable
-# pull request, which is the case the shipped code stays silent about.
+# The plant still in the fixture is the pair above: the issue's only claim is a mergeable pull request's
+# work-branch head, which the shipped draft filter drops and the mutant keeps.
 if claim_draft_filter_off; then
 	if claim_err_has 'named only by'; then
 		printf '        control: the same fixture, with the filter that separates a draft from a\n'
@@ -29717,10 +29717,10 @@ proc_push_killed_at_bound() { # <journal> <ssh-argv-record> <abox-argv-record> <
 	# The death did not eat the pass: the shipped default bound (120 s, not a leg knob here) would
 	# have held this push open for two minutes inside a 120 s budget; killed at the leg's bound,
 	# the box reaches its END AND still spends its remaining slots on the units behind the parked
-	# write -- the two unclaimed issues the fixture ships with. `END rc=0` with two ticks is the
-	# budget half of #419: a parked write neither eats the pass nor starves the queue behind it.
-	[ -n "$(proc_journal_line "$j" 'END rc=0 ticks_started=2')" ] || {
-		printf '            the pass with the killed push never reached `END rc=0 ticks_started=2\n' >&2
+	# write -- the one unclaimed issue left, #900 being claimed by the parked PR's `issue-900` head.
+	# `END rc=0` with one tick is the budget half of #419: a parked write starves neither the pass nor the queue.
+	[ -n "$(proc_journal_line "$j" 'END rc=0 ticks_started=1')" ] || {
+		printf '            the pass with the killed push never reached `END rc=0 ticks_started=1\n' >&2
 		printf '            ` -- the units behind a deferred conflict must still get their turns.\n' >&2
 		return 1
 	}
@@ -29733,7 +29733,7 @@ proc_extra_env=("SSH_REC=$proc_work/push-ssh-shipped.txt" "GIT_SSH_COMMAND=$proc
 proc_push_box shipped
 proc_run push-shipped-1
 proc_leg 'a parked conflict push is killed at the bound and says which silence' \
-	'FAILED (124) on the push, the bound sentence on CONFLICT-UNPUSHED with no quote, DEFERRED one line below, no conflict tick, END rc=0 ticks_started=2' \
+	'FAILED (124) on the push, the bound sentence on CONFLICT-UNPUSHED with no quote, DEFERRED one line below, no conflict tick, END rc=0 ticks_started=1' \
 	proc_push_killed_at_bound "$proc_journal" "$proc_work/push-ssh-shipped.txt" "$proc_work/push-abox-shipped.txt" "$proc_ticks"
 proc_leg 'and the deferral cleans its stream' 'no stream file survives a pass that read it into its journal line' \
 	proc_no_markers 'a conflict pass whose push was killed'
@@ -30022,8 +30022,8 @@ proc_death_leg_clean() { # <journal> <rc> <planted> -> one verdict-shaped END, n
 		return 1
 	}
 	last=$(tail -n 1 "$j")
-	printf '%s\n' "$last" | grep -q 'END rc=0 ticks_started=2$' || {
-		printf '            the single END does not read `END rc=0 ticks_started=2` -- the units\n' >&2
+	printf '%s\n' "$last" | grep -q 'END rc=0 ticks_started=1$' || {
+		printf '            the single END does not read `END rc=0 ticks_started=1` -- the units\n' >&2
 		printf '            behind the deferred conflict still get their turns, and the planned\n' >&2
 		printf '            line is what a verdict looks like: %s\n' "$last" >&2
 		return 1
@@ -30075,7 +30075,7 @@ proc_kill=''
 proc_death_box clean && proc_death_clean_planted=1 || proc_death_clean_planted=0
 proc_run death-clean-1
 proc_leg 'a clean pass writes one verdict-shaped END and no death' \
-	'one END rc=0 ticks_started=2, no died= anywhere, END is the journal last word, rc 0' \
+	'one END rc=0 ticks_started=1, no died= anywhere, END is the journal last word, rc 0' \
 	proc_death_leg_clean "$proc_journal" "$proc_rc" "$proc_death_clean_planted"
 
 proc_death_box forged && proc_death_forged_planted=1 || proc_death_forged_planted=0

@@ -364,30 +364,30 @@ issue_for_pr() {
 
 claimed_issues=$(printf '%s' "$closing_json" | jq -c '[.[].c[]]' 2>/dev/null || printf '[]')
 
-# A second claim channel, because GitHub's parser is deliberately narrow: `Closes #207` registers
-# a closing reference and `Part of #207; it does not close it` does not. The second form is the one
-# this repository writes on purpose (#1256 -- an adjacent inflection of "close" on an umbrella issue
-# closes it the moment the merge lands), so a classifier that reads only closing references reports
-# the issue as untouched and opens a second PR for work already under review. Measured on this very
-# tree: #212 has no closing reference and is the fix for #207.
-#
-# So an issue counts as claimed if GitHub says a PR closes it OR any open PR body names it with a
-# VERB. "Names it" alone was the first version and it over-claims: measured on 5 Nov, the then-open
-# bodies mentioned #213 (PR #215: "**#213 stands and is unchanged**"), #212 (PR #214: "which #212
-# adds"), #202 and #149 (PR #218: "Not here: #149's per-control commit policy") and #206/#209/#214/#215
-# (PR #217's own review table), none of which is anybody claiming an issue. On the issue half those
-# rows are not cosmetic -- a mentioned issue is *dropped* from `unclaimed`, so every prose cross-reference
-# retires a ticket from the queue silently, and the queue shrinks fastest right where the discussion is
-# densest. A claim is a verb plus a number: closes/fixes/resolves (what GitHub would register), refs
-# and "part of" (what this repository writes for partial work, #1256), and nothing else.
-#
-# Spelled once, in one variable, because the merged bodies below are read with this same expression
-# and the two channels must not be able to disagree about what a claim is. A verb list that drifts
-# apart would make `delivered` fire on sentences `claimed` refuses, which is the over-claim above
-# wearing the other class's clothes.
-#
-# Still one body read per state, not one per PR.
-#
+# A claim on an OPEN pull request is GitHub's own closing reference or the issue's work-branch head
+# computed below -- never a sentence in the body. The body channel was the first version of this
+# block, and #143 measured what it costs: any `Refs #N` in an open body DROPPED #N from `unclaimed`
+# with no row and no dispatch, so a docs-only or escalation-receipt PR that merely MENTIONS an issue
+# froze it -- permanently once the mentioning PR is itself parked, which is the deadlock
+# parental-lockout #566 hit: #569's body line `Refs #566` was the only thing claiming it while #569
+# waited on a human decision, and the decision a human settled could not be acted on. The guard's
+# intent was sound -- assuming an issue is unclaimed while a PR for it exists opens a second PR for
+# the same work -- but it cannot tell a PR that delivers an issue from one that merely references
+# it. A body names what a PR discusses; GitHub's closing reference, and the branch a dispatcher
+# names after the issue it works for, say what a PR delivers.
+
+# The open channel therefore reads no bodies at all: one read per state would still be a read of
+# prose that claims nothing here, and the read is gone with the channel. The verb list below
+# survives for the channel it was built for: the MERGED bodies, where a claim is evidence about
+# work that already landed -- `delivered` reads it, and the sole-claim and `Part of` refusals keep
+# a bundle from retiring its neighbours. The #1256 form -- an adjacent inflection of "close" on an
+# umbrella issue, which GitHub's parser does not register -- still reads there, where a body is a
+# report about work that landed and not a claim on work in flight. It is spelled once, in one
+# variable, because the merged scan reads it twice and the two verdicts must not be able to
+# disagree about what a claim is: a verb list that drifted apart would make `delivered` fire on
+# sentences the open channel never reads, which is the over-claim above wearing the other class's
+# clothes.
+
 # The tail of the expression is the part that was missing from the first version, and PR #221's
 # shipped body is what found it: `Refs #219, #220, #204` on one line, and the sentence eight lines
 # above it, `(Part of #219 only; the umbrella is not finished — …)`. A verb plus ONE number reads that
@@ -401,16 +401,16 @@ claimed_issues=$(printf '%s' "$closing_json" | jq -c '[.[].c[]]' 2>/dev/null || 
 # and a rule that swallowed the second number would be the over-claim again.
 CLAIM_RE='(?i)\b(?:clos(?:e|es|ed|ing)|fix(?:e[sd])?|resolv(?:e|es|ed|ing)|refs?|part of)\b[^#\n]{0,20}#[1-9][0-9]*(?:[ \t]*[,&/|][ \t]*#[1-9][0-9]*|[ \t]+and[ \t]+#[1-9][0-9]*)*'
 
-body_json=$(gh pr list --state open --limit 100 --json number,body 2>/dev/null || printf '[]')
-mentioned_issues=$(printf '%s' "$body_json" | jq -c --arg re "$CLAIM_RE" '
-  [ .[] | (.body // "")
-    | scan($re)
-    | scan("#[1-9][0-9]*") | ltrimstr("#") | tonumber ] | unique' 2>/dev/null || printf '[]')
-# GitHub's own list, kept apart before the body claims are merged into it. An issue GitHub says an OPEN
-# pull request closes really is in flight; an issue a prose body merely mentions is not, and the draft
-# sentence below has to be able to tell those two apart.
+# The open channel's second claim: a pull request standing on the issue's own work branch,
+# `issue-<N>` -- the one branch shape this repository's dispatcher creates for an issue unit, so
+# the name says which issue a PR works for where a body's prose only says what it mentions (#143:
+# a parked receipt PR froze the issue it mentioned; a mention is not a claim). `closing_issues`
+# stays the closing-only list: the draft sentence below tells a tombstone from work in progress,
+# and GitHub's own link is the difference.
 closing_issues=$claimed_issues
-claimed_issues=$(jq -cn --argjson a "$claimed_issues" --argjson b "$mentioned_issues" '($a + $b) | unique' 2>/dev/null || printf '%s' "$claimed_issues")
+branch_claimed=$(printf '%s' "$pr_json" | jq -c '
+  [ .[] | (.headRefName // "") | select(test("^issue-[1-9][0-9]*$")) | ltrimstr("issue-") | tonumber ] | unique' 2>/dev/null || printf '[]')
+claimed_issues=$(jq -cn --argjson a "$claimed_issues" --argjson b "$branch_claimed" '($a + $b) | unique' 2>/dev/null || printf '%s' "$claimed_issues")
 
 # ------------------------------------------------ the claims no pull request can deliver
 #
@@ -421,13 +421,13 @@ claimed_issues=$(jq -cn --argjson a "$claimed_issues" --argjson b "$mentioned_is
 #
 # A DRAFT is the case where it does not. A draft never merges, so the merged scan can never pick the
 # issue up, and the open channel that was supposed to deliver it says `do not merge` in its own title.
-# Measured on the live queue at 13:3xZ on 11 Nov, from this repository as it stands: #241 and #284 have
-# no row of any class, and the only thing in the world that connects either of them to a pull request is
-# draft #285 -- branch `backup-tip`, title beginning `do not merge: the real bug is unfixable, so this
-# is the record of a drop` -- which names #241 with `Refs #241` and #284 with `fix in #284`. #241's own
-# fix merged as #273 on 10 Nov, so the queue is not merely quiet about a ticket that deserves a second
-# look; it is quiet about it forever, and `#291`'s own report of "#241 is not in the queue" is that
-# silence being read as a verdict.
+# The claim a draft carries is the branch it stands on, never a sentence in its body: #143 measured a
+# body mention freezing an issue from a pull request that was never going to deliver it, so the open
+# channel reads no bodies at all and a draft claims only through `issue-<N>` and GitHub's own closing
+# link. A draft on `issue-<N>` is work in flight the way any work branch is, and when it is the only
+# claim on #N and never merges, #N is hidden with no end. #241 and #284 on 11 Nov were that silence's
+# first measurement -- through a body mention this file no longer reads, and `#291`'s report of "#241
+# is not in the queue" was that silence being read as a verdict.
 #
 # So: named, not swallowed. What is said is a sentence on stderr, the channel this file already uses for
 # every read that came back degraded (#494, the merged-window bound, the issue-list bound), and what is
@@ -441,14 +441,14 @@ claimed_issues=$(jq -cn --argjson a "$claimed_issues" --argjson b "$mentioned_is
 # An issue a NON-draft pull request names is excluded from this, and so is one GitHub itself says an
 # open pull request closes (`closing_issues`), which is the difference between a tombstone and work in
 # progress that has not been marked ready yet. Nothing here changes a class or a verdict.
-draft_only_map=$(jq -cn --argjson prs "$pr_json" --argjson bodies "$body_json" --arg re "$CLAIM_RE" \
-	--argjson closing "$closing_issues" '
-  ($bodies | map({key: (.number | tostring), value: (.body // "")}) | from_entries) as $body_of
-  | [ $prs[] | . as $p
-      | [ ($body_of[($p.number | tostring)] // "") | scan($re) | scan("#[1-9][0-9]*")
-          | ltrimstr("#") | tonumber ]
-      | .[] | {issue: ., pr: $p.number, head: ($p.headRefName // ""), draft: ($p.isDraft == true)} ] as $rows
-  | ($rows | map(select(.draft | not) | .issue) + $closing | unique) as $live
+draft_only_map=$(jq -cn --argjson prs "$pr_json" --argjson closing_refs "$closing_json" --argjson live_closing "$closing_issues" '
+  [ $prs[] | . as $p
+    | (([ $p.number as $q | $closing_refs[] | select(.n == $q) | .c[] ]
+        + (if ($p.headRefName // "") | test("^issue-[1-9][0-9]*$")
+           then [($p.headRefName | ltrimstr("issue-") | tonumber)]
+           else [] end)) | unique) as $claimed
+    | $claimed[] | {issue: ., pr: $p.number, head: ($p.headRefName // ""), draft: ($p.isDraft == true)} ] as $rows
+  | ((($rows | map(select(.draft | not) | .issue)) + $live_closing) | unique) as $live
   | [ $rows[] | select(.draft) | .issue as $i | select(($live | index($i)) | not) ]
   | group_by(.issue)
   | map({key: (.[0].issue | tostring),
@@ -959,7 +959,7 @@ if [ "$CLOSING_OK" = "1" ]; then
 	while IFS=$'\x1f' read -r number title updated; do
 		[ -n "${number:-}" ] || continue
 		issue_rows=$((issue_rows + 1))
-		# GitHub says an open PR closes it, or an open PR body claims it with a verb.
+		# GitHub says an open PR closes it, or an open PR stands on the issue's own work branch.
 		if printf '%s' "$claimed_issues" | jq -e --argjson n "$number" 'index($n) != null' >/dev/null 2>&1; then
 			# The one suppression that can never resolve itself gets a sentence on the way out, because
 			# `no row` and `nothing to report` look identical in the table and are not the same fact. See
