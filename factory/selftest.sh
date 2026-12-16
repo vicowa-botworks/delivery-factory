@@ -3521,7 +3521,7 @@ proc_bin=$proc_work/bin
 proc_fix=$proc_work/fixture
 proc_rec=$proc_work/gh-calls
 proc_up=$proc_work/up
-mkdir -p "$proc_bin" "$proc_fix"
+mkdir -p "$proc_bin" "$proc_fix" && . "$HERE/selftest-fixture.sh"
 
 # One trunk, one commit, holding the shipped scripts, the decision log and a file a leg can dirty.
 # The scripts are committed (not copied in afterwards) so the clone is clean the way a real checkout is: an untracked
@@ -7807,16 +7807,14 @@ proc_union_merged() {
 		sed 's/^/              /' "$proc_journal" >&2
 		return 1
 	}
-	# The read-back (#1180): a resolved merge is journalled with what GitHub now says, so the
-	# RESOLVED line never stands alone as the account of the state.
+	# The read-back (#1180): the RESOLVED line never stands alone -- GitHub's answer sits beside it.
 	proc_journal_line "$proc_journal" 'CONFLICT-READBACK pr:900' | grep -q 'mergeable=' || {
 		printf '            no `CONFLICT-READBACK pr:900 mergeable=…` line after the push.\n' >&2
 		return 1
 	}
 	# No conflict tick is the ticket's whole point: 35 model runs retired by this arm, and a
-	# silently-reenabled one would wear the same journal lines as a pass that unioned.
-	# (`proc_journal_line` prints the hit or nothing and always exits 0, so these are emptiness
-	# tests, the way the kill family writes them.)
+	# silently-reenabled one would wear the same journal lines. (`proc_journal_line` always exits
+	# 0, so these are emptiness tests, the way the kill family writes them.)
 	if [ -n "$(proc_journal_line "$proc_journal" 'UNION-REFUSED')" ] ||
 		[ -n "$(proc_journal_line "$proc_journal" 'TICK-START conflict:900')" ] ||
 		grep -q 'conflict:900' "$proc_ticks" 2>/dev/null; then
@@ -7859,9 +7857,8 @@ proc_union_refused() {
 		return 1
 	}
 	# The residue the model was promised: a merge git left ABORTED, not a half-staged index. The
-	# tick that reads the tree must find `git status` answerable, which a staged-logs-above-a-live-
-	# conflict merge is not. (A worktree's gitdir is outside the tree, so git answers this, not a
-	# path test on `.git`.)
+	# tick must find `git status` answerable, which a staged-logs-above-a-live-conflict merge is
+	# not. (A worktree's gitdir is outside the tree, so git answers this, not a path test.)
 	[ -z "$(git -C "$proc_trees/issue-900" rev-parse -q --verify MERGE_HEAD 2>/dev/null)" ] || {
 		printf '            the refused merge was left in progress in the tree the tick takes over.\n' >&2
 		return 1
@@ -7874,7 +7871,10 @@ proc_union_refused() {
 }
 
 proc_union_box merged
+# The push rides the scripted broker (#142) into this box's private bare; origin is a local path.
+proc_extra_env=("FAKE_ABOX_MODE=push" "FAKE_ABOX_REAL=$proc_work/union-up-merged.git" "FAKE_ABOX_REC=$proc_work/union-abox-merged.txt")
 proc_run union-merged-1
+proc_extra_env=()
 proc_leg 'logs-only conflict merges as code' \
 	'CONFLICT-RESOLVED by decision-log union, no conflict tick, both entries on origin' \
 	proc_union_merged
@@ -29598,25 +29598,25 @@ printf '[]\n' >"$proc_fix/pr-open.json"
 # pass had this arm's read AND this arm's write inside the one budget window.
 #
 # The box is the transport family with the transport's roles split: the scripted ssh ANSWERS reads
-# from a private local bare (it execs `git upload-pack`) so the pass reaches its merge, and PARKS
-# writes (`git-receive-pack`) for `FAKE_SSH_HOLD_PUSH` seconds before failing. The pass therefore
-# does everything the shipped arm does correctly up to the one step under test, and the step under
-# test is the only step that can park. The argv record pins the box really saw both roles: the
-# write is proven asked only by a `git-receive-pack` line in it.
+# from a private local bare (it execs `git upload-pack`) so the pass reaches its merge, and the
+# WRITE rides the scripted broker instead (#142: raw git has no credential on a broker-only
+# machine) -- `fake-abox` PARKS it for `FAKE_ABOX_HOLD` seconds before failing. The pass does
+# everything the shipped arm does up to the one step under test, and that step is the only one
+# that can park. The argv records pin both roles: the write is proven asked only by the broker's.
 #
 # The shipped legs pin `timeout`'s 124 against the push, that CONFLICT-UNPUSHED names the bound it
-# hit and not a git quote (a push killed mid-park wrote nothing), that the arm still only defers
-# and spends no tick, and that the pass still reaches its END; the control removes the wrapper from
-# the exec line and nothing else -- the same park then runs to the stub's late ssh sentence and
-# quotes it, the bound sentence never appears, and the deferral still stands. The same split
+# hit and not a quote (a push killed mid-park wrote nothing), that the arm still only defers and
+# spends no tick, and that the pass still reaches its END; the control removes the bound from the
+# door's own line in common.sh and nothing else -- the same park runs to the broker's late sentence
+# and quotes it, no bound sentence, and the deferral still stands. The same split
 # `transport-ctl-nobound` measured for the read side.
 
 cat >"$proc_bin/fake-ssh-push" <<'FAKESSHP'
 #!/usr/bin/env bash
 # The scripted transport with split roles (#419). Reads are answered locally against the bare in
-# $FAKE_SSH_REAL, so the pass reaches its merge; writes park for $FAKE_SSH_HOLD_PUSH seconds and
-# then fail with ssh's own line -- the shape #419 measured, moved to the write. Anything else is
-# the box being wrong, and it says so loudly rather than by succeeding.
+# $FAKE_SSH_REAL, so the pass reaches its merge. The WRITE no longer rides here -- the broker door
+# (`fake-abox`, #142) carries it -- so the receive-pack arm below is a safety net: a box that still
+# rides ssh for a write, or asks for anything else, fails loudly rather than succeeding.
 printf '%s\n' "$*" >> "${SSH_REC:-/dev/null}"
 case "$*" in
 *git-receive-pack*)
@@ -29631,10 +29631,10 @@ exit 255
 FAKESSHP
 chmod +x "$proc_bin/fake-ssh-push"
 
-# The private bare is the `proc_union_box` shape: this family's mutant can push if the stub ever
+# The private bare is the `proc_union_box` shape: this family's mutant can push if a door ever
 # fails open, and a pushed `issue-900` in the shared `$proc_up` would be a side effect every later
-# box inherited. The scripted transport remains the only way origin is reached -- the bare is what
-# it answers FROM, not what git talks to.
+# box inherited. The scripted ssh remains the only way the READ reaches origin -- the bare is what
+# it answers FROM -- and the write rides the scripted broker (#142), which this family parks.
 proc_push_box() { # <name> -> a conflict whose fetch is answered and whose push parks
 	local name=$1
 	local up=$proc_work/pushup-$name.git
@@ -29657,24 +29657,24 @@ proc_push_box() { # <name> -> a conflict whose fetch is answered and whose push 
 		proc_conflict_row
 }
 
-proc_push_killed_at_bound() { # <journal> <ssh-argv-record> <tick-record>
-	local j=$1 rec=$2 ticks=$3 line
+proc_push_killed_at_bound() { # <journal> <ssh-argv-record> <abox-argv-record> <tick-record>
+	local j=$1 rec=$2 rec2=$3 ticks=$4 line
 	# The fixture's precondition first, the roles in order: the read the pass took was proven by
-	# the ssh record existing, and the write it ASKED for by the receive-pack line. A pass that
-	# died before the push leaves every assertion below vacuously satisfied -- 124 is also what
-	# the FETCH bound answers, the same numeric shape saying something entirely different.
+	# the ssh record existing, and the write it ASKED for by the broker door's record (#142: the
+	# write rides `abox`, not ssh). A pass that died before the push leaves every assertion below
+	# vacuously satisfied -- 124 is also what the FETCH bound answers, a different shape entirely.
 	[ -s "$rec" ] || {
 		printf '            the scripted transport was never run, so the box never even read.\n' >&2
 		return 1
 	}
-	grep -q 'git-receive-pack' "$rec" || {
-		printf '            the scripted transport was never asked for `git-receive-pack`: the\n' >&2
-		printf '            pass never reached the push, so nothing was parked and the bound had\n' >&2
-		printf '            nothing to bite. Journal:\n' >&2
+	if ! { [ -s "$rec2" ] && grep -q -- '--ref heads/issue-900' "$rec2"; }; then
+		printf '            the broker door was never asked for the write: the\n' >&2
+		printf '            pass never reached the push, so nothing was parked and the bound\n' >&2
+		printf '            had nothing to bite. Journal:\n' >&2
 		sed 's/^/              /' "$j" >&2
 		return 1
-	}
-	proc_journal_line "$j" ' FAILED (124)' | grep -q 'push origin HEAD:refs/heads/issue-900' || {
+	fi
+	proc_journal_line "$j" ' FAILED (124)' | grep -q 'abox push --repo x/y --ref heads/issue-900' || {
 		printf '            no FAILED (124) for the push: the parked write was not killed at the\n' >&2
 		printf '            bound. Journal:\n' >&2
 		sed 's/^/              /' "$j" >&2
@@ -29690,8 +29690,8 @@ proc_push_killed_at_bound() { # <journal> <ssh-argv-record> <tick-record>
 		printf '            the failed push does not name the bound it hit: %s\n' "$line" >&2
 		return 1
 	}
-	printf '%s\n' "$line" | grep -qF -- 'git said:' && {
-		printf '            the killed push quotes git, which wrote nothing: %s\n' "$line" >&2
+	printf '%s\n' "$line" | grep -qE '; (git|the push) said:' && {
+		printf '            the killed push quotes a late sentence, which wrote nothing: %s\n' "$line" >&2
 		return 1
 	}
 	# The promise the deferral line makes, pinned literally as on the fetch side: `the reason is
@@ -29729,12 +29729,12 @@ proc_push_killed_at_bound() { # <journal> <ssh-argv-record> <tick-record>
 
 proc_kill=''
 proc_push_timeout=2
-proc_extra_env=("SSH_REC=$proc_work/push-ssh-shipped.txt" "GIT_SSH_COMMAND=$proc_bin/fake-ssh-push" "FAKE_SSH_HOLD_PUSH=8" "FAKE_SSH_REAL=$proc_work/pushup-shipped.git")
+proc_extra_env=("SSH_REC=$proc_work/push-ssh-shipped.txt" "GIT_SSH_COMMAND=$proc_bin/fake-ssh-push" "FAKE_ABOX_MODE=park" "FAKE_ABOX_HOLD=8" "FAKE_ABOX_REC=$proc_work/push-abox-shipped.txt" "FAKE_SSH_REAL=$proc_work/pushup-shipped.git")
 proc_push_box shipped
 proc_run push-shipped-1
 proc_leg 'a parked conflict push is killed at the bound and says which silence' \
-	'FAILED (124) on the push, the bound sentence on CONFLICT-UNPUSHED with no git quote, DEFERRED one line below, no conflict tick, END rc=0 ticks_started=2' \
-	proc_push_killed_at_bound "$proc_journal" "$proc_work/push-ssh-shipped.txt" "$proc_ticks"
+	'FAILED (124) on the push, the bound sentence on CONFLICT-UNPUSHED with no quote, DEFERRED one line below, no conflict tick, END rc=0 ticks_started=2' \
+	proc_push_killed_at_bound "$proc_journal" "$proc_work/push-ssh-shipped.txt" "$proc_work/push-abox-shipped.txt" "$proc_ticks"
 proc_leg 'and the deferral cleans its stream' 'no stream file survives a pass that read it into its journal line' \
 	proc_no_markers 'a conflict pass whose push was killed'
 proc_extra_env=()
@@ -29742,24 +29742,24 @@ printf '[]\n' >"$proc_fix/pr-open.json"
 
 proc_ctl_push_nb_planted=1
 proc_push_box ctl-nobound
-PROC_MUT_LINE='		git -C "$tree" push origin "HEAD:refs/heads/$branch" 2>"$push_err" || push_rc=$?' \
-	proc_mutate_last 'timeout --signal=TERM --kill-after=5 "$FACTORY_PUSH_TIMEOUT" git -C "$tree" push origin' || proc_ctl_push_nb_planted=0
+PROC_MUT_LINE='	abox push --repo "$repo" --ref "heads/$branch" --cwd "$tree" || return $?' \
+	proc_mutate_common_last 'timeout --signal=TERM --kill-after=5 "$FACTORY_PUSH_TIMEOUT" abox push' || proc_ctl_push_nb_planted=0
 # The park is the same 8 s: with the wrapper gone the mutant has no bound at all, so this box
-# measures what the SAME parked connection costs the pass -- it waits for the stub's own exit and
-# then quotes the ssh sentence that arrives, where the shipped box stopped at 2 s and named the
+# measures what the SAME parked connection costs the pass -- it waits for the door's own exit and
+# then quotes the broker sentence that arrives, where the shipped box stopped at 2 s and named the
 # bound instead. 8 s is under the shipped 120 s default, so a box that mutated nothing would also
 # park to the end rather than kill -- the planted guard below is what tells those apart.
-proc_extra_env=("SSH_REC=$proc_work/push-ssh-ctl-nobound.txt" "GIT_SSH_COMMAND=$proc_bin/fake-ssh-push" "FAKE_SSH_HOLD_PUSH=8" "FAKE_SSH_REAL=$proc_work/pushup-ctl-nobound.git")
+proc_extra_env=("SSH_REC=$proc_work/push-ssh-ctl-nobound.txt" "GIT_SSH_COMMAND=$proc_bin/fake-ssh-push" "FAKE_ABOX_MODE=park" "FAKE_ABOX_HOLD=8" "FAKE_ABOX_REC=$proc_work/push-abox-ctl-nobound.txt" "FAKE_SSH_REAL=$proc_work/pushup-ctl-nobound.git")
 proc_run push-ctl-nobound-1
 proc_extra_env=()
 
-proc_push_ctl_nobound() { # <journal> <ssh-argv-record> -> the blinded pass parks to the end and never names a bound
-	local j=$1 rec=$2 line
+proc_push_ctl_nobound() { # <journal> <ssh-argv-record> <abox-argv-record> -> the blinded pass parks to the end and never names a bound
+	local j=$1 rec=$2 rec2=$3 line
 	[ "${proc_ctl_push_nb_planted:-0}" = 1 ] || {
 		printf '            the mutant could not be planted, so this control ran the bound code.\n' >&2
 		return 1
 	}
-	if ! { [ -s "$rec" ] && grep -q 'git-receive-pack' "$rec"; }; then
+	if ! { [ -s "$rec2" ] && grep -q -- '--ref heads/issue-900' "$rec2"; }; then
 		printf '            the blinded pass never asked for the write, so this box measured a\n' >&2
 		printf '            pass that died before the push, not a bound that was removed.\n' >&2
 		sed 's/^/              /' "$j" >&2
@@ -29770,8 +29770,8 @@ proc_push_ctl_nobound() { # <journal> <ssh-argv-record> -> the blinded pass park
 		return 1
 	}
 	line=$(proc_journal_line "$j" 'CONFLICT-UNPUSHED pr:900')
-	printf '%s\n' "$line" | grep -qF -- '; git said: ssh: connect to host github.invalid port 22: Connection timed out' || {
-		printf '            the unbounded pass did not end up quoting the late ssh sentence: %s\n' "$line" >&2
+	printf '%s\n' "$line" | grep -qF -- '; the push said: abox: broker: connection timed out' || {
+		printf '            the unbounded pass did not end up quoting the late broker sentence: %s\n' "$line" >&2
 		sed 's/^/              /' "$j" >&2
 		return 1
 	}
@@ -29784,8 +29784,8 @@ proc_push_ctl_nobound() { # <journal> <ssh-argv-record> -> the blinded pass park
 }
 
 proc_leg 'the push bound is the kill: without it the same park just runs long' \
-	'mutant journal has no bound sentence, quotes the late ssh line instead, and still defers' \
-	proc_push_ctl_nobound "$proc_journal" "$proc_work/push-ssh-ctl-nobound.txt"
+	'mutant journal has no bound sentence, quotes the late broker line instead, and still defers' \
+	proc_push_ctl_nobound "$proc_journal" "$proc_work/push-ssh-ctl-nobound.txt" "$proc_work/push-abox-ctl-nobound.txt"
 printf '[]\n' >"$proc_fix/pr-open.json"
 
 # ------------------------- the death of an activation writes its own END (#419 repair 2, H-0333)
@@ -29804,25 +29804,25 @@ printf '[]\n' >"$proc_fix/pr-open.json"
 # END at all.
 #
 # The kill is the #364 family's with the signal changed, and the pattern is anchored to the
-# START of `BASH_COMMAND` (`timeout *push origin*`), not a substring: the `log_event` line
-# describing the push carries `push origin` in its expanded text too, and a substring needle
-# would land the TERM one command earlier, before the ACTION line was even journalled -- the
-# leg's own precondition would plant the kill in the wrong place. The box needs no parked
-# transport -- the TERM lands BEFORE the push command starts -- so the scripted ssh stub sits
-# at its `FAKE_SSH_HOLD_PUSH` default of 0: it exists so a mutant that somehow misses the kill
-# fails loudly rather than pushing into a shared bare.
+# START of `BASH_COMMAND` (`timeout *abox push*`), not a substring: the `log_event` line
+# describing the push carries `abox push` too, and the needle must name the DOOR -- the
+# trunk-CI read (`gh run list --event push`) also starts with `timeout` and carries `push`,
+# so a bare `*push*` lands the TERM THERE, before triage. The pattern lands inside
+# `factory_broker_push` (#142), where the bound rides: the TERM lands on the helper's own
+# `timeout ... abox push` command -- still BEFORE the push starts. The box needs no parked
+# door: the scripted broker sits in `fail` mode, so a mutant that misses the kill fails loudly.
 
 proc_kill_enable_term() { # SIGTERM the pass at the supervisor's own bounded-push command
 	local f=$proc_work/kill-trap-term.sh
 	cat >"$f" <<'KILLTRAP'
 set -o functrace
 # `if`, not `&&`: a DEBUG trap that returns non-zero SKIPS the command it interrupted.
-trap 'if [[ $0 == *factory.sh && $BASH_COMMAND == timeout*push*origin* ]]; then kill -TERM -- "$$"; fi' DEBUG
+trap 'if [[ $0 == *factory.sh && $BASH_COMMAND == timeout*abox\ push* ]]; then kill -TERM -- "$$"; fi' DEBUG
 KILLTRAP
 	proc_kill=$f
 }
 
-proc_death_box() { # <name> -> the conflict box from the push family's shape, transport unheld
+proc_death_box() { # <name> -> the conflict box from the push family's shape, the write door refusing
 	local name=$1
 	local up=$proc_work/deathup-$name.git
 	proc_new "death-$name" || return 1
@@ -29845,7 +29845,7 @@ proc_death_leg_verdict() { # <journal> <rc> -> the death line is the pass's last
 	# The fixture's precondition: the kill had its instruction. Without the ACTION line for the
 	# bounded push, the box died somewhere else and every assertion below is vacuous -- the same
 	# "prove the fixture before trusting the leg" order the push family keeps.
-	proc_journal_line "$j" 'push origin HEAD:refs/heads/issue-900' | grep -q 'ACTION timeout --signal=TERM' || {
+	proc_journal_line "$j" 'abox push --repo x/y --ref heads/issue-900' | grep -q 'ACTION timeout --signal=TERM' || {
 		printf '            the pass never journalled the push it was to be TERMed at, so this\n' >&2
 		printf '            box measured a death somewhere else. Journal:\n' >&2
 		sed 's/^/              /' "$j" >&2
@@ -29893,7 +29893,7 @@ proc_death_leg_verdict() { # <journal> <rc> -> the death line is the pass's last
 	return 0
 }
 
-proc_extra_env=("SSH_REC=$proc_work/death-ssh-shipped.txt" "GIT_SSH_COMMAND=$proc_bin/fake-ssh-push" "FAKE_SSH_REAL=$proc_work/deathup-shipped.git")
+proc_extra_env=("SSH_REC=$proc_work/death-ssh-shipped.txt" "GIT_SSH_COMMAND=$proc_bin/fake-ssh-push" "FAKE_ABOX_MODE=fail" "FAKE_ABOX_REC=$proc_work/death-abox-shipped.txt" "FAKE_SSH_REAL=$proc_work/deathup-shipped.git")
 proc_death_box shipped && proc_death_shipped_planted=1 || proc_death_shipped_planted=0
 proc_kill_enable_term
 proc_run death-shipped-1
@@ -29911,7 +29911,7 @@ proc_death_ctl_noreg() { # <journal> <rc> -> without the registrations the same 
 		printf '            ran a shipped trap.\n' >&2
 		return 1
 	}
-	proc_journal_line "$j" 'push origin HEAD:refs/heads/issue-900' | grep -q 'ACTION timeout --signal=TERM' || {
+	proc_journal_line "$j" 'abox push --repo x/y --ref heads/issue-900' | grep -q 'ACTION timeout --signal=TERM' || {
 		printf '            the mutant box never reached the push either -- same precondition, or\n' >&2
 		printf '            the control is not measuring the same death.\n' >&2
 		sed 's/^/              /' "$j" >&2
@@ -29934,7 +29934,7 @@ proc_death_ctl_noreg() { # <journal> <rc> -> without the registrations the same 
 	}
 	# The incident's shape at fixture scale: the journal's last word is the work it was doing.
 	local last
-	last=$(proc_journal_line "$j" 'push origin HEAD:refs/heads/issue-900')
+	last=$(proc_journal_line "$j" 'abox push --repo x/y --ref heads/issue-900')
 	if ! { printf '%s\n' "$last" | grep -q 'ACTION timeout --signal=TERM' &&
 			[ "$(tail -n 1 "$j")" = "$last" ]; }; then
 		printf '            the untrapped journal did not end mid-work on its ACTION line -- the\n' >&2
@@ -29945,7 +29945,7 @@ proc_death_ctl_noreg() { # <journal> <rc> -> without the registrations the same 
 	return 0
 }
 
-proc_extra_env=("SSH_REC=$proc_work/death-ssh-ctl-noreg.txt" "GIT_SSH_COMMAND=$proc_bin/fake-ssh-push" "FAKE_SSH_REAL=$proc_work/deathup-ctl-noreg.git")
+proc_extra_env=("SSH_REC=$proc_work/death-ssh-ctl-noreg.txt" "GIT_SSH_COMMAND=$proc_bin/fake-ssh-push" "FAKE_ABOX_MODE=fail" "FAKE_ABOX_REC=$proc_work/death-abox-ctl-noreg.txt" "FAKE_SSH_REAL=$proc_work/deathup-ctl-noreg.git")
 proc_death_box ctl-noreg || true
 # Both registrations go: the TERM one is the line-maker, and the EXIT one is the line-FAKER.
 # Measured on this bash (5.3.9): with only a plain EXIT trap registered, a default-TERM death
@@ -29991,7 +29991,7 @@ proc_death_leg_clean() { # <journal> <rc> <planted> -> one verdict-shaped END, n
 	# The fixture's preconditions, before any assertion: the box must have journalled the bounded
 	# push AND the arm's deferral AND dispatched the units behind it. A box that ended early
 	# measures an early exit, not the disarm.
-	proc_journal_line "$j" 'push origin HEAD:refs/heads/issue-900' | grep -q 'ACTION timeout --signal=TERM' || {
+	proc_journal_line "$j" 'abox push --repo x/y --ref heads/issue-900' | grep -q 'ACTION timeout --signal=TERM' || {
 		printf '            the pass never journalled the bounded push, so this box did not\n' >&2
 		printf '            run the conflict arm at all. Journal:\n' >&2
 		sed 's/^/              /' "$j" >&2
@@ -30070,7 +30070,7 @@ proc_mutate_disarm_pair() { # -> the planned END's both guards out of $proc_dir/
 	mv "$proc_work/disarm-mut" "$proc_dir/factory.sh"
 }
 
-proc_extra_env=("SSH_REC=$proc_work/death-ssh-clean.txt" "GIT_SSH_COMMAND=$proc_bin/fake-ssh-push" "FAKE_SSH_REAL=$proc_work/deathup-clean.git")
+proc_extra_env=("SSH_REC=$proc_work/death-ssh-clean.txt" "GIT_SSH_COMMAND=$proc_bin/fake-ssh-push" "FAKE_ABOX_MODE=fail" "FAKE_ABOX_REC=$proc_work/death-abox-clean.txt" "FAKE_SSH_REAL=$proc_work/deathup-clean.git")
 proc_kill=''
 proc_death_box clean && proc_death_clean_planted=1 || proc_death_clean_planted=0
 proc_run death-clean-1
@@ -30088,7 +30088,7 @@ proc_death_leg_forged() { # <journal> <rc> <planted> <mutated> -> both guards go
 		printf '            land (%s), so this journal is not the forgery of the disarm pair.\n' "$mutated" >&2
 		return 1
 	}
-	proc_journal_line "$j" 'push origin HEAD:refs/heads/issue-900' | grep -q 'ACTION timeout --signal=TERM' || {
+	proc_journal_line "$j" 'abox push --repo x/y --ref heads/issue-900' | grep -q 'ACTION timeout --signal=TERM' || {
 		printf '            the mutant box never reached the push either -- not the same death\n' >&2
 		printf '            this family measures.\n' >&2
 		sed 's/^/              /' "$j" >&2
