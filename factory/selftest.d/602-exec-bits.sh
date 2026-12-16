@@ -8,8 +8,9 @@
 # README and hit "Permission denied". The audit that followed (H-0500) found every other mode
 # correct: sourced libraries -- common.sh, watchlist.sh, the selftest.d legs -- and scripts every
 # call site runs through an interpreter (`bash X`, `python3 X`) keep 100644 on purpose, because a
-# bit no call site reads is noise. What this leg pins is the shipped set: the thirteen files that
-# carry 100755 after the fix, dashboard.sh among them.
+# bit no call site reads is noise. What this leg pins is the shipped set: the files that carry
+# 100755 -- thirteen after the #124 fix, sixteen since #148 added the phase-marker scripts --
+# dashboard.sh among them.
 #
 # Both directions are checked, because each fails differently. Forward: a set member that loses
 # its bit -- a core.fileMode=false checkout committing it back down, a hand-edited index -- or
@@ -31,7 +32,9 @@ eb_exec_bits_hold() {
 	root=$(cd -- "$HERE/.." && pwd) || return 1
 	# The set, measured 11 Dec 2026: every factory/ script with a usage line or a timer arm, the
 	# two scripts/ linters the Makefile runs by name, split-decisions.py which ships executable,
-	# and dashboard.sh -- the #124 fix.
+	# and dashboard.sh -- the #124 fix. Extended 16 Dec by #148: the two phase-marker scripts run
+	# by path (`factory/phase.sh <phase> <start|end>`) and the check-phases linter the Makefile
+	# runs by name join the same set.
 	local -a set=(
 		factory/dashboard.sh
 		factory/escalation-label.sh
@@ -40,10 +43,13 @@ eb_exec_bits_hold() {
 		factory/install-timer.sh
 		factory/install.sh
 		factory/next-decision-id.sh
+		factory/phase-report.sh
+		factory/phase.sh
 		factory/retention-census.sh
 		factory/selftest.sh
 		factory/triage.sh
 		scripts/check-commit-verbs.sh
+		scripts/check-phases.sh
 		scripts/check-shell.sh
 		scripts/split-decisions.py
 	)

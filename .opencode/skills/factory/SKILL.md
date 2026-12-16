@@ -755,3 +755,31 @@ the comments are where it now is readable. Two limits, both measured: there is n
 (`gh issue edit --remove-label` exits 2 with "no abox equivalent"), so releasing a park from this box
 is a web-UI act; and a comment is not a write channel -- `issue-comment` posts, nothing edits or
 deletes one.
+
+## Phase markers: emit them at every phase boundary (#148)
+
+A tick's time attribution is a marker line in the tick's own log, not a
+reconstruction afterwards. At each phase boundary run `factory/phase.sh
+<phase> <start|end>`: its one stdout line (`PHASE <unit> <phase> <start|end>
+<epoch-utc>`) is captured into the transcript verbatim, and
+`factory/phase-report.sh --line <unit> <transcript>` turns the markers into
+per-phase durations. The vocabulary is fixed -- `recon decision implement
+verify push pr` -- and anything else is refused, loudly: a refusal is a
+spelling to fix, not a hole to leave.
+
+The mapping onto the steps above: `recon` spans Step 0 and Step 1 -- start
+when the claim check opens, end when the API state is in hand. `decision`
+wraps each judgement call -- start before the checkpoint, end after the entry
+is committed; a second judgement is a second span, which is exactly what the
+reporter counts (`spans=N`). `implement` is the code and Step 4's commit
+discipline. `verify` is Step 2's gate -- at least the final `make verify`.
+`push` is Step 5's push. `pr` is the pull request's open or update and Step
+6's hand off.
+
+Emit the start when the phase opens and the end when it closes, in the same
+breath as the work that closes them -- a marker emitted at the end of a
+retrospective says when you remembered, not when you worked. The epoch is
+stamped at emission and never typed by you; the unit comes from the
+dispatch's `FACTORY_TICK_UNIT`, which is why a marker exists only inside a
+dispatched tick -- and a tick that emits none has no per-phase story to tell,
+which is the gap #148 measured and this section closes.
