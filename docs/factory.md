@@ -3786,7 +3786,11 @@ is fixed -- `recon decision implement verify push pr` -- and an unknown phase
 is REFUSED, not emitted: a typo accepted is a phase that never aggregates,
 and the hole it leaves reads as time nobody worked in. The unit comes from
 the dispatch's own `FACTORY_TICK_UNIT` (#345's attribution env), and unset
-means refusal: a marker that names no unit names nothing. The epoch is
+means refusal: a marker that names no unit names nothing. A unit carrying a
+character outside the marker grammar (`[A-Za-z0-9:._-]`) is refused too --
+it would print a line the reader counts as malformed, and the refusal
+contract is total: every field of the marker is validated before the line
+prints (PR #150's review, point 2). The epoch is
 stamped at emission, never typed by the caller -- a hand-written epoch is a
 hallucination with a timestamp, and the point of the marker is that a clock,
 not a model, says when.

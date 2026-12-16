@@ -22,6 +22,9 @@
 # The unit comes from the dispatch's own `FACTORY_TICK_UNIT` (#345's attribution env), so a
 # marker is only ever emitted by a process the supervisor dispatched as that unit; unset or empty,
 # the script refuses rather than printing `unknown` -- a marker that names no unit names nothing.
+# A unit carrying a character outside the marker grammar (`[A-Za-z0-9:._-]`) is refused too: it
+# would print a line the reader counts as malformed, and the refusal contract is total -- every
+# field of the marker is validated before the line prints (PR #150's review, point 2).
 # The epoch is stamped here, never typed by the caller: a hand-written epoch is a hallucination
 # with a timestamp, and the whole point of the marker is that a clock, not a model, says when.
 #
@@ -43,6 +46,13 @@ if [ -z "${FACTORY_TICK_UNIT:-}" ]; then
 	printf 'phase.sh: FACTORY_TICK_UNIT is not set -- a phase marker names the unit that emitted it, and this process was not dispatched as one\n' >&2
 	exit 1
 fi
+
+case "$FACTORY_TICK_UNIT" in
+*[!A-Za-z0-9:._-]*)
+	printf 'phase.sh: FACTORY_TICK_UNIT "%s" carries a character outside the marker grammar -- a unit that cannot appear in one field would print a line the reader counts as malformed, so it is refused here, at emission, where the spelling can be fixed\n' "$FACTORY_TICK_UNIT" >&2
+	exit 1
+	;;
+esac
 
 case "$phase" in
 recon | decision | implement | verify | push | pr) ;;
