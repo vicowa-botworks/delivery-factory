@@ -156,7 +156,8 @@ row printed>`, the name `factory/escalation-label.sh` prints and never a spellin
 next pass reads that issue as workable again. Nothing is reopened and no marker is cleared, but the queue
 reads only one of an escalation's two writes: `is_parked()` sees the label, never the thread, so the
 label alone stops and releases the row while the comment is what the next dispatched tick will read as
-the answer. What `delivered` gets from `FACTORY_DELIVERED_WINDOW`, a park does not have: a park has no
+the answer -- and the comment is readable now: `abox issue-comments --repo <repo> --number N`, or
+`gh issue view N --json comments`, which the shim translates to the same verb. What `delivered` gets from `FACTORY_DELIVERED_WINDOW`, a park does not have: a park has no
 expiry, so the label is the only release and a label nobody removes prints `PARKED` on every pass. That
 repetition is the `delivered)` arm's own choice -- a queue that reports a thing once and then goes quiet
 is a queue nobody can audit -- except `delivered` stops printing on its own when the window runs out and
@@ -221,8 +222,7 @@ The read itself is one bulk call -- `gh pr list --state merged --limit $FACTORY_
 --json number,body,mergedAt,baseRefName,headRefName` -- because the per-PR shape the channels above use
 would cost one call per merged pull request. The window is a bound on the read, not on the claim: an
 issue whose fix landed outside it keeps the verdict it always had, `unclaimed`, and the row prints the
-window it
-leaned on so a stale-looking verdict can be re-checked by raising it. It is a bound on the read and also
+window it leaned on so a stale-looking verdict can be re-checked by raising it. It is a bound on the read and also
 on what a single pass costs, because merged bodies are big: 100 of them were 632,601 bytes on 8 Nov,
 which is why the payload is handed to `jq` on standard input rather than as an argument -- Linux
 refuses any one argument over 128 KiB, and a scan that cannot run must say so rather than answer
