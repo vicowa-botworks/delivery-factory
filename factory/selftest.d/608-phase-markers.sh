@@ -12,8 +12,9 @@
 # (factory/phase-report.sh); the skill's phase-marker section is where a unit learns to emit them.
 #
 # What the legs pin:
-#   (a) the emitter refuses an unknown phase, a missing FACTORY_TICK_UNIT, a bogus boundary, and a
-#       wrong arity -- each with nothing on stdout, so a refused marker can never aggregate;
+#   (a) the emitter refuses an unknown phase, a missing FACTORY_TICK_UNIT, a unit carrying a
+#       character outside the marker grammar, a bogus boundary, and a wrong arity -- each with
+#       nothing on stdout, so a refused marker can never aggregate;
 #   (b) the emitter's happy path IS the marker grammar, and the epoch is a clock (within 120s of
 #       `date -u +%s`), not a typo -- the caller never types an epoch;
 #   (c) the reporter pairs FIFO per (unit, phase) -- a reopened phase is two spans, not one -- and
@@ -58,6 +59,18 @@ d608_emitter_refuses() {
 	case "$err" in
 	*FACTORY_TICK_UNIT*) ;;
 	*) d608_say "the unit-less refusal does not name the variable: [$err]"; return 1 ;;
+	esac
+	# A unit carrying a character outside the marker grammar would print a line the reader cannot
+	# parse -- six fields, not five -- so it is refused at emission, where the spelling can be
+	# fixed, not counted malformed at read time (PR #150's review, point 2).
+	rc=0
+	out=$(FACTORY_TICK_UNIT='my unit' "$HERE/phase.sh" recon start 2>/dev/null) || rc=$?
+	[ "$rc" -ne 0 ] || { d608_say 'a unit with a space was accepted'; return 1; }
+	[ -z "$out" ] || { d608_say "the ungrammatical-unit marker still printed: [$out]"; return 1; }
+	err=$(FACTORY_TICK_UNIT='my unit' "$HERE/phase.sh" recon start 2>&1 >/dev/null) || true
+	case "$err" in
+	*FACTORY_TICK_UNIT*) ;;
+	*) d608_say "the unit-charset refusal does not name the variable: [$err]"; return 1 ;;
 	esac
 	# The boundary is a word, not a mood; and the arity is two, not one or three.
 	rc=0
@@ -192,7 +205,7 @@ d608_recipe_is_wired() {
 }
 
 dpn_leg '608: the emitter refuses what it cannot vouch for' \
-	'unknown phase, missing unit, bogus boundary and wrong arity all refuse with no marker' \
+	'unknown phase, missing unit, ungrammatical unit, bogus boundary and wrong arity all refuse with no marker' \
 	d608_emitter_refuses
 dpn_leg '608: the emitter'"'"'s marker is the grammar' \
 	'the happy path prints PHASE <unit> <phase> <start|end> <epoch> and the epoch is a clock' \
