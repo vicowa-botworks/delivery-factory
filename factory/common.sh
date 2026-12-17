@@ -7113,3 +7113,45 @@ factory_broker_push() { # <tree> <branch> <owner/name> -> 0 pushed and corrobora
 	fi
 	return 0
 }
+
+# --------------------------------------------------------------------------- phase journal
+
+# The tick's phase breakdown as a journal line (#149): the owed read side of #148's markers. The
+# emitter (`factory/phase.sh`) puts one marker line at each phase boundary of a tick's own log;
+# this reads them back through the reporter's `--line` shape and journals what they measure, as a
+# `TICK-PHASES` line beside the other end-of-tick reads. Three answers, three postures, and the
+# difference between them is the ticket's whole point: a transcript carrying no marker for this
+# unit answers `none` at rc 0 and NOTHING is journalled, because a pre-mechanism tick is honestly
+# silent; a transcript the reporter cannot read is rc 2, and that journals its own line, because a
+# missing or broken mechanism must never read as a quiet tick -- the two answers are the same
+# silence otherwise, and #149 exists so they never are. Any other nonzero is a refusal of the read
+# itself and journals too: only the `none` answer is silence. The reporter is the supervisor's own
+# copy ($FACTORY_DIR), not the unit tree's: the journal records what THIS supervisor measured.
+factory_journal_phases() {
+	local unit=${1:-} transcript=${2:-} line='' rc=0
+	if [ -z "$unit" ] || [ -z "$transcript" ]; then
+		log_event "TICK-PHASES ${unit:-<no unit>} record-unreadable (factory_journal_phases was called without a unit or a transcript)"
+		return 0
+	fi
+	line=$("$FACTORY_PHASE_REPORT" --line "$unit" "$transcript" 2>/dev/null) || rc=$?
+	case "$rc" in
+	0)
+		# The reporter's `none` is the pre-mechanism tick: no markers, nothing measured, no line.
+		[ "$line" = none ] || log_event "TICK-PHASES $unit $line"
+		;;
+	*)
+		# rc 2 is the unreadable record and any other nonzero a refusal of the read: neither is
+		# silence, and both journal, so a missing mechanism never reads as a quiet tick. The tick
+		# log's name rides along, as the TICK-DONE line's `see` field does.
+		log_event "TICK-PHASES $unit record-unreadable (phase-report exit=$rc, see $(basename -- "$transcript"))"
+		;;
+	esac
+	return 0
+}
+
+# The reporter's location is resolved next to THIS file at source time, not read through
+# $FACTORY_DIR at call time: the suite's fixture box re-points FACTORY_DIR at $work/halt
+# (factory/selftest.sh) before the legs run, and a helper that read the reporter through it
+# finds a fixture path and answers exit 127 -- the leg measured exactly that before this
+# line existed. Env override so a leg can plant one, the philosophy of the block at the top.
+FACTORY_PHASE_REPORT=${FACTORY_PHASE_REPORT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/phase-report.sh}

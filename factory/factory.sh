@@ -2031,6 +2031,11 @@ is open or updated. Merging belongs to the supervisor and is denied to you.$scra
 	# id whose provenance nobody saw is for a human to weigh, not for the pass to act on.
 	factory_decision_provenance "$unit" "$branch" "$tree"
 
+	# The tick's phase breakdown beside the reads of this zone (#149): a tick that emitted no
+	# markers journals nothing -- silence is the honest answer for a pre-mechanism tick -- while a
+	# record the reporter cannot read journals its own line; a missing mechanism is not a quiet tick.
+	factory_journal_phases "$unit" "$log" || true
+
 	# The tree claim dies with the activation's last touch of the tree (#421) -- above both exits
 	# below, because a delivered tick and a failed one are equally done with the tree, and a
 	# release that runs on only one path turns every failed tick into a 45-minute hold. The
@@ -2044,14 +2049,9 @@ is open or updated. Merging belongs to the supervisor and is denied to you.$scra
 	factory_claim_release_active # the activation's last touch of the tree (#421, H-0340)
 
 	if [ "$status" -eq 0 ]; then
-		# Exit 0 means the session stopped cleanly; it does not mean anything was delivered. The two
-		# came apart on the first unclaimed unit this harness worked properly: issue #199, started
-		# 01:05:27Z, `TICK-DONE` 01:30:43Z, and the tree still held nine commits on branch `issue-199`
-		# with no pull request and nothing pushed -- the session's own last line was "I'm holding the
-		# push until those logs land". The unit then fell straight back into `unclaimed`, so every later
-		# pass re-offers the same issue while the work sits invisible in one worktree. A tick's authority
-		# ends at an open or updated pull request (#1823), so a pull request on that branch is the only
-		# evidence that the unit moved forward, and the cheapest thing to ask for.
+		# Exit 0 means the session stopped cleanly; it does not mean anything was delivered -- the two
+		# came apart on issue #199: nine commits sat in the tree while the unit fell back into `unclaimed`.
+		# A tick's authority ends at an open or updated pull request (#1823), so the branch is asked for one.
 		local pr_now pr_read=0 iss_state='' iss_closed='' iss_read=0 iss_verdict=undelivered
 		# `checks_failing` is deliberately absent: a failing check is not a unit that was expected
 		# to produce a pull request, and the branch it sits on may already have one whose checks are red.
