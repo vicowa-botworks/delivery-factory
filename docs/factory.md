@@ -3808,12 +3808,12 @@ markers" and "could not read the record" are different answers. `gaps` can
 read negative when phases overlapped; that is information, not an error to
 hide.
 
-What this does NOT yet carry: the supervisor's journal does not yet hold a
-TICK-PHASES line -- the reporter's `--line` shape is what that line will
-carry. That wiring is owed -- filed as #149 -- because it touches
-`factory/factory.sh`'s cited regions and deserves its own checkpoint, its own
-decision and its own unit. The mechanism lands first so units can start
-emitting markers; the journal line lands when the wiring does.
+What this now carries: the supervisor's journal holds a TICK-PHASES line --
+the reporter's `--line` shape is what that line carries. The wiring (#149) is
+`factory_journal_phases` in common.sh, called from the end-of-tick zone of
+`factory_tick` above both exits: markers journal `TICK-PHASES <unit>
+<report-line>`; a markerless tick is honestly silent; an unreadable record
+journals its own line. Leg 609 pins all three postures.
 
 The gates: `make check-phases` -- the fast loop, wired into `verify` beside
 the other script checks -- pins the emitter's grammar and refusals and the
