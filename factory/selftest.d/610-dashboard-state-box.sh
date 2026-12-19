@@ -118,19 +118,40 @@ d610_slug_mirror() {
 claim_leg '610: the slug mirror answers what factory_state_home answers' d610_slug_mirror
 
 d610_state_box_answers() {
-	local out=$d610_work/snap-a.json errf=$d610_work/snap-a.err rc
-	# This shell holds the box's run lock open: fuser lists this pid, and the holder's comm is
-	# whatever the suite process is called, so the pid prefix is the pin. Unlike
-	# factory_lock_holder, the probe carries no `exec 9>&-`: its caller never holds the lock,
-	# and a leg that closed its own descriptor would blind the very answer it plants.
-	exec 9>"$d610_state/$d610_slug/run/lock" || return 1
+	local out=$d610_work/snap-a.json errf=$d610_work/snap-a.err rc holderpid=$d610_work/holder.pid
+	# A dedicated holder process stands in for the tick and is the ONLY holder: python opens
+	# the box's run lock, writes its pid, and sleeps. It forks no children, so no fd
+	# inheritance can add a holder, and the probe's smallest-pid answer is this process's pid
+	# under any pid-allocation state. The earlier shape held the lock in the suite shell with
+	# `exec 9>`: bash leaves that fd to every descendant it forks while held, and a post-wrap
+	# descendant pid -- lower than the suite shell's -- won the answer once, measured
+	# 2026-12-19: holder '120798:bash' against a suite pid of 3822140, the box mid pid-wrap.
+	rm -f -- "$holderpid"
+	python3 - "$d610_state/$d610_slug/run/lock" "$holderpid" <<'PY' &
+import os
+import sys
+import time
+
+fd = os.open(sys.argv[1], os.O_WRONLY)
+with open(sys.argv[2], 'w') as f:
+    f.write('%d\n' % os.getpid())
+time.sleep(60)
+PY
+	local hpid=$! i=0
+	while [ ! -s "$holderpid" ] && [ "$i" -lt 100 ]; do sleep 0.05; i=$((i + 1)); done
+	if [ ! -s "$holderpid" ]; then
+		kill "$hpid" 2>/dev/null || true
+		echo '  the holder process never planted its fd' >&2
+		return 1
+	fi
 	DASH_NO_FETCH=1
 	dashboard_local_snapshot fx-a "$d610_work/co-a" >"$out" 2>"$errf"
 	rc=$?
 	DASH_NO_FETCH=0
-	exec 9>&-
+	kill "$hpid" 2>/dev/null || true
+	wait "$hpid" 2>/dev/null || true
 	[ "$rc" = 0 ] || { echo "  the snapshot died: $(cat "$errf")" >&2; return 1; }
-	python3 - "$out" "$$" <<'PY' || return 1
+	python3 - "$out" "$(cat "$holderpid")" <<'PY' || return 1
 import json
 import sys
 
