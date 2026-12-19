@@ -258,7 +258,9 @@ want = [
 ]
 problems = []
 for path, expected in want:
-    cur = d.get(path)
+    cur = d
+    for part in path.split('.'):
+        cur = cur.get(part) if isinstance(cur, dict) else None
     if cur != expected:
         problems.append('%s=%r want %r' % (path, cur, expected))
 if problems:
