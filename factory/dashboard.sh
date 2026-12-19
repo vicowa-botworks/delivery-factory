@@ -2,44 +2,39 @@
 # shellcheck shell=bash
 # dashboard.sh -- one read-only view of every factory instance and every project's queue (#115).
 #
-# What it answers, per INSTANCE: liveness (is the timer armed and what does the manager say, is a
-# pass running -- the run lock's holder -- is HALT set with its reason and age, harness HEAD vs
-# origin/main), the last tick the journal records, the queue depth of the project it watches, and
-# box health (MemAvailable / swap -- the #461 thrash class). Per PROJECT: open issues, open pull
-# requests with mergeability and who is asked to review, and last activity.
+# What it answers, per INSTANCE: liveness (timer armed and what the manager says, pass running --
+# the run lock's holder -- HALT set with its reason and age, harness HEAD vs origin/main), the
+# last tick the journal records, the queue depth of the project it watches, and box health
+# (MemAvailable / swap -- the #461 thrash class). Per PROJECT: open issues, open pull requests
+# with mergeability and who is asked to review, and last activity.
 #
 # Sources, every one a direct measurement: the instance's own harness checkout (its journal, run
 # lock, HALT marker, /proc/meminfo, and the installed unit's own files), the GitHub REST API
-# anonymous (mergeability computes only on the single-PR GET, never in a list -- the same fact the
-# approval sweep depends on, #223), and for remote instances a published status snapshot on
-# refs/heads/h-status-<name>, fetched from a git origin. A remote row is as-of its publish and
-# says so with its age; it is never presented as live.
+# anonymous (mergeability computes only on the single-PR GET, never in a list -- #223), and for
+# remote instances a published status snapshot on refs/heads/h-status-<name>: as-of its publish,
+# with its age, never presented as live.
 #
-# Rate budget: the anonymous API is 60 requests/hour per IP, shared by every process on
-# the box -- the budget is per-box, not per-checkout, so the dashboard's ledger is too: a run
-# tracks X-RateLimit-Remaining across every project it polls, refuses a poll the budget cannot pay
-# for, and falls back to the labelled cache under the state home (~/.local/state/factory/
-# dashboard-cache, or FACTORY_DASHBOARD_CACHE_DIR) -- machine state, one per box, outside every
-# tree -- or to an honest "never polled" row. TTL 600 s bounds how old a fallback row may be while
-# still answering as a queue answer; cached rows are always labelled with their age and are never
-# presented as live.
+# Rate budget: the anonymous API is 60 requests/hour per IP, shared by every process on the box
+# -- the budget is per-box, not per-checkout, so the dashboard's ledger is too: a run tracks
+# X-RateLimit-Remaining across every project it polls, refuses a poll the budget cannot pay for,
+# and falls back to the labelled cache under the state home (~/.local/state/factory/dashboard-cache,
+# or FACTORY_DASHBOARD_CACHE_DIR) -- machine state, outside every tree -- or to an honest "never
+# polled" row. TTL 600 s bounds how old a fallback row may be; cached rows carry their age.
 #
 # Read-only: the only write this file reaches is --publish, one snapshot commit on
 # refs/heads/h-status-<name>, append-only, never force. No merge, no review ask, and no other
 # GitHub write exists in this file -- a selftest leg pins that by text and by behaviour.
 #
 # Sourced, never executed, the way common.sh is: a leg sources this file and calls the functions;
-# the guard at the foot keeps sourcing silent. Dependencies: bash, git, curl and python3 (the
-# JSON half -- the same interpreter `make verify` already runs every gate through). `gh` is NOT
-# used: reads need no auth (#115's non-goal), and the review decision itself is GraphQL-only, so
-# an anonymous read answers "who is asked" and "is it mergeable", not "is it approved".
+# the guard at the foot keeps sourcing silent. Dependencies: bash, git, curl and python3. `gh` is
+# NOT used: reads need no auth (#115's non-goal), and the review decision itself is GraphQL-only,
+# so an anonymous read answers "who is asked" and "is it mergeable", not "is it approved".
 
 set -euo pipefail
 
 # --------------------------------------------------------------------------- configuration
 # Every value is an environment override with a default, the shape common.sh takes: the dashboard
-# has to be runnable from a human's shell, a tick, or a cron, and a box that needs a different home
-# for any of it says so in its environment.
+# runs from a human's shell, a tick, or a cron, and a box that needs another home says so in its env.
 
 DASH_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 DASH_SELF=${FACTORY_DASHBOARD_SELF_CHECKOUT:-$(cd -- "$DASH_DIR/.." && pwd)}
@@ -62,10 +57,9 @@ DASH_FRESH=0
 
 # --------------------------------------------------------------------------- small helpers
 
-# Seconds since a file was last touched; nothing when the file does not exist. The shape
-# factory_file_age takes in common.sh, re-derived here because sourcing common.sh from a linked
-# worktree can exit at its no-target door, and a dashboard is a reader: it must not die on the
-# premise of the thing it reads.
+# Seconds since a file was last touched; nothing when the file does not exist. factory_file_age's
+# shape from common.sh, re-derived because sourcing common.sh can exit at its no-target door: a
+# dashboard is a reader and must not die on the premise of the thing it reads.
 dashboard_file_age() { # path -> seconds, or nothing when the file does not exist
 	local m now
 	now=$(date -u +%s)
@@ -74,9 +68,8 @@ dashboard_file_age() { # path -> seconds, or nothing when the file does not exis
 }
 
 # owner/name from an origin URL, the expression common.sh's repo resolution takes: both the SSH
-# form (git@host:owner/name.git) and the HTTPS form (https://host/owner/name.git), with the .git
-# suffix stripped BEFORE the match so the greedy capture cannot swallow it. What comes back is not
-# yet trusted: dashboard_valid_repo is the gate, and a URL that shapes like nothing gets nothing.
+# (git@host:owner/name.git) and HTTPS forms, the .git suffix stripped BEFORE the match so the
+# greedy capture cannot swallow it. Not yet trusted: dashboard_valid_repo is the gate.
 dashboard_repo_from_url() { # url -> owner/name on stdout, nothing when not derivable
 	local url=$1
 	url=${url%.git}
@@ -87,14 +80,41 @@ dashboard_valid_repo() { # repo -> rc 0 when it is one owner/name pair of safe c
 	[[ $1 =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]
 }
 
+# The per-target state box's directory name (#112, H-0491): factory_state_home's expression --
+# the origin URL under factory_repo_key under factory_slug and the '!'-fold, mirrored here.
+dashboard_state_slug() { # url -> the state-dir component, nothing when the URL names no repo
+	local u=${1:-}
+	[ -n "$u" ] || return 0
+	u=${u#*://}
+	u=${u#*@}
+	u=${u%.git}
+	u=${u%%/}
+	u=${u/://}
+	u=$(printf '%s' "$u" | tr '[:upper:]' '[:lower:]' | tr '/' '-' | tr '!' '-')
+	[ -n "$u" ] || return 0
+	printf '%s' "$u"
+}
+
+# Where one component of the #112 box lives for this probe: the state component when the state
+# home holds it, else the legacy component beside the code, else nothing -- the read-side of
+# factory_state_redefault's rule: a dashboard reads, it never adopts, never creates.
+dashboard_state_component() { # <state-home> <component> <legacy-path> -> path or nothing
+	local home=$1 comp=$2 legacy=$3
+	if [ -n "$home" ] && [ -e "$home/$comp" ]; then
+		printf '%s\n' "$home/$comp"
+	elif [ -n "$legacy" ] && [ -e "$legacy" ]; then
+		printf '%s\n' "$legacy"
+	fi
+}
+
 # The run lock's holder, the shape factory_lock_holder takes in common.sh: the pids fuser lists,
 # first one wins, comm folded so the holder stays one field. An empty answer means no holder --
 # the idle state -- and fuser's own failure prints nothing, so "nobody" is the only thing this
 # probe can say, which is exactly what an idle instance answers.
-dashboard_lock_holder() { # checkout-path -> "<pid>:<comm>" or nothing for idle
+dashboard_lock_holder() { # lock-path -> "<pid>:<comm>" or nothing for idle
 	local path=$1 pids pid comm
 	pids=$({
-		fuser "$path/factory/run/lock" 2>/dev/null
+		fuser "$path" 2>/dev/null
 		printf '\n'
 	} | tr -s '[:space:]' '\n' | grep -E '^[0-9]+$' | sort -n -u || true)
 	[ -n "$pids" ] || return 0
@@ -112,8 +132,7 @@ dashboard_poll_cost() { # <open-prs> -> requests one full poll costs
 }
 
 # dashboard_budget_verdict: may a fresh poll proceed? An unknown remaining ("") answers poll --
-# the guard only refuses on a measured insufficiency, and GitHub's own 403 is the backstop that
-# catches the unknown case honestly.
+# the guard only refuses a measured insufficiency; GitHub's own 403 backstops the unknown case.
 dashboard_budget_verdict() { # <remaining> <needed> -> "poll" | "refuse"
 	if [ -z "$1" ]; then
 		printf 'poll\n'
@@ -128,15 +147,12 @@ dashboard_budget_verdict() { # <remaining> <needed> -> "poll" | "refuse"
 #
 # The budget is per-IP, so the ledger is per-box: one cache directory under the state home, shared
 # by every checkout of every instance on this box, outside every tree (a probe that writes into a
-# checkout can leave untracked dirt there -- #415's class -- and a per-checkout cache would make
-# every checkout pay the same shared budget and fall back alone). The file holds the polled_at
-# epoch and the snapshot row; a row served from it is labelled `cache` with its age in seconds and
-# never `fresh`.
-#
-# The TTL (600 s by default) bounds the DEFAULT path's fallback: a cache older than the TTL does
-# not answer as a queue answer, it answers as an error naming its age. --cache-only serves whatever
-# the cache holds at any age, labelled -- the operator asked for the cache and the label is the
-# honesty. --fresh never reads the cache at all.
+# checkout can leave untracked dirt there -- #415's class; a per-checkout cache would make every
+# checkout pay the same shared budget and fall back alone). The file holds the polled_at epoch and
+# the snapshot row; a served row is labelled `cache` with its age, never `fresh`. The TTL (600 s by
+# default) bounds the DEFAULT path's fallback: past it a cache answers an error naming its age, not
+# a queue answer. --cache-only serves whatever the cache holds at any age, labelled; --fresh never
+# reads the cache at all.
 
 DASH_CACHE_ERR=''
 DASH_CACHE_DATA=''
@@ -147,11 +163,10 @@ dashboard_cache_path() { # <repo> -> the cache file's path
 	printf '%s/%s.json' "$DASH_CACHE_DIR" "${1//\//-}"
 }
 
-# Sets DASH_CACHE_DATA / DASH_CACHE_AGE -- or DASH_CACHE_ERR -- in the CALLER's shell: the state
-# is read by the code that decides what to answer, and a fallback called inside a command
-# substitution would set it where nobody reads. rc 0 when the cache can serve <repo>; rc 1 when it
-# cannot, with the reason in DASH_CACHE_ERR: `absent` (no file), `unreadable` (file without a
-# snapshot), or `stale <age>s (past the <ttl>s TTL)` -- the last only when <ttl> is passed as $2.
+# Sets DASH_CACHE_DATA / DASH_CACHE_AGE -- or DASH_CACHE_ERR -- in the CALLER's shell: a fallback
+# called inside a command substitution would set it where nobody reads. rc 0 when the cache can
+# serve <repo>; rc 1 when it cannot, with the reason in DASH_CACHE_ERR: `absent` (no file),
+# `unreadable` (file without a snapshot), or `stale <age>s (past the <ttl>s TTL)` when <ttl> is $2.
 dashboard_cache_state() { # <repo> [ttl]
 	local repo=$1 mode=${2:-} file polled age data
 	DASH_CACHE_ERR=''
@@ -191,8 +206,7 @@ except Exception:
 	return 0
 }
 
-# Builds the labelled row from the state dashboard_cache_state last set. The data is in hand;
-# there is nothing left to fail.
+# Builds the labelled row from the state dashboard_cache_state last set; nothing is left to fail.
 dashboard_cache_emit() { # <repo>
 	DASH_CF_REPO=$1 DASH_CF_AGE=$DASH_CACHE_AGE DASH_CF_DATA=$DASH_CACHE_DATA python3 - <<'PY' || true
 import json
@@ -208,8 +222,7 @@ PY
 }
 
 # Writes a project row into the cache under its repo. A failed write (read-only state home, no
-# space) is silent by design: the poll's own row still answers, and the cache is an optimisation
-# the budget can live without.
+# space) is silent by design: the poll's own row still answers.
 dashboard_cache_write() { # <repo> <row-json-file> -> rc 0 always unless the file is unreadable
 	local repo=$1 rowfile=$2 dest
 	[ -s "$rowfile" ] || return 1
@@ -231,11 +244,8 @@ PY
 # --------------------------------------------------------------------------- the registry
 
 # One entry per line: <name> <kind> <locator>. Whole-line # comments and blank lines are ignored;
-# anything else is refused with its line number -- a registry line the dashboard cannot read is a
-# line the operator believes, so it must not pass silently. Kinds: `local` (locator = a harness
-# checkout path on this box, or @self@ for the checkout the script runs from) and `remote`
-# (locator = <owner/name>[@<ref>], the repo and ref under refs/heads/ holding the published
-# snapshot; the ref defaults to h-status-<name>).
+# anything else is refused with its line number -- a line the operator believes must not pass
+# silently. Kinds: `local` (a harness checkout path, or @self@) and `remote` (<owner/name>[@<ref>]).
 dashboard_registry_read() { # path -> "<name>\t<kind>\t<locator>" per entry; rc 1 on any refusal
 	local path=$1 line n=0 name kind locator rest
 	[ -f "$path" ] || {
@@ -263,9 +273,8 @@ dashboard_registry_read() { # path -> "<name>\t<kind>\t<locator>" per entry; rc 
 		local) ;;
 		remote)
 			# The locator is <repo>[@<ref>]: the repo the snapshot lives on -- owner/name on
-			# the configured host, a git URL, or a path -- and, optionally, the ref under
-			# refs/heads/ holding it. The ref defaults to h-status-<name>, the namespace this
-			# tool publishes under.
+			# the configured host, a git URL, or a path -- and optionally the ref under
+			# refs/heads/ holding it, defaulting to h-status-<name>.
 			if ! dashboard_parse_locator "$locator" "$name"; then
 				printf 'dashboard: %s:%d: remote locator %s names no repo this dashboard can fetch (want owner/name, a git URL, or a path), optionally @ref\n' \
 					"$path" "$n" "$locator" >&2
@@ -284,9 +293,8 @@ dashboard_registry_read() { # path -> "<name>\t<kind>\t<locator>" per entry; rc 
 
 # --------------------------------------------------------------------------- the local probe
 #
-# One function gathers every measurement of one checkout and emits them as one JSON object. The
-# fields travel through the environment into python3 so no value -- a path, a journal line, a
-# comm with a space in it -- is ever interpolated into a JSON literal by hand.
+# One function gathers every measurement of one checkout and emits them as one JSON object; the
+# fields travel through the environment into python3, so no value is interpolated into JSON by hand.
 
 dashboard_local_snapshot() { # <name> <checkout-path> -> one JSON object on stdout
 	local name=$1 path=$2
@@ -294,37 +302,14 @@ dashboard_local_snapshot() { # <name> <checkout-path> -> one JSON object on stdo
 	local jline='' tick_at='' tick_verb='' tick_unit='' tick_tree='' tick_log=''
 	local utimer='' uservice='' candidate='' f es t_active='' t_last='' t_next='' t_state='none-armed'
 	local head_sha='' origin_sha='' behind='' origin_state='absent'
-	local froot='' target_url='' repo='' repo_source='none'
+	local froot='' target_url='' own_url='' legacy_root='' repo='' repo_source='none' state_home='' slug='' comp='' j=''
 	local mem_avail='' swap_free='' swap_total=''
 
-	if [ -e "$path/factory/HALT" ]; then
-		halt_set=1
-		halt_reason=$(tr -d '\n' <"$path/factory/HALT" | sed 's/ :: halt-target: .*$//' || true)
-		halt_age=$(dashboard_file_age "$path/factory/HALT")
-	fi
-	holder=$(dashboard_lock_holder "$path" || true)
-
-	# The journal's last TICK line: the tick the instance last ran or is running. The verbs the
-	# supervisor writes are TICK-START, TICK-DONE, TICK-FAILED and TICK-UNDELIVERED; the match is
-	# on the word shape, not the list, so a verb added later still reads.
-	local j="$path/factory/log/supervisor.log"
-	if [ -f "$j" ]; then
-		jline=$(tail -n 400 "$j" | grep -E ' TICK-[A-Z-]+ ' | tail -1 || true)
-	fi
-	if [ -n "$jline" ]; then
-		tick_at=$(awk '{print $1}' <<<"$jline")
-		tick_verb=$(awk '{print $2}' <<<"$jline")
-		tick_unit=$(awk '{print $3}' <<<"$jline")
-		tick_tree=$(grep -oE 'tree=[^ ]+' <<<"$jline" | head -1 | cut -d= -f2- || true)
-		tick_log=$(grep -oE 'log=[^ ]+' <<<"$jline" | head -1 | cut -d= -f2- || true)
-	fi
-
 	# The unit armed to exec this checkout: the .service whose ExecStart is this tree's
-	# factory.sh, the mapping #260 installed and factory_installed_tree reads. The timer's own
-	# state is asked of the manager; a box without systemctl answers unknown, and a checkout
-	# with no unit answers none-armed. The service is named only on a match -- a loop variable
-	# that survives the loop unmatched lets every checkout read some other instance's unit,
-	# which is how the fixture saw the live box's FACTORY_ROOT.
+	# factory.sh, the mapping #260 installed and factory_installed_tree reads. The timer's state
+	# is asked of the manager; a box without systemctl answers unknown, no unit none-armed. The
+	# service is named only on a match -- a loop variable surviving the loop unmatched let every
+	# checkout read some other instance's unit, which is how the fixture saw the live box's root.
 	for f in "$DASH_UNITS_DIR"/*.timer; do
 		[ -e "$f" ] || continue
 		candidate=${f%.timer}.service
@@ -361,9 +346,8 @@ dashboard_local_snapshot() { # <name> <checkout-path> -> one JSON object on stdo
 		fi
 	fi
 
-	# The project this instance watches: the unit's own FACTORY_ROOT first -- that is the tree
-	# the instance is armed to supervise -- then the checkout's own origin. Both are reads of
-	# git config and the filesystem; neither touches the network.
+	# The project this instance watches: the unit's own FACTORY_ROOT first -- the tree it is
+	# armed to supervise -- then the checkout's own origin. Both read git config and the fs.
 	if [ -n "$uservice" ] && [ -f "$uservice" ]; then
 		froot=$(grep -m1 '^Environment=FACTORY_ROOT=' "$uservice" |
 			sed -e 's/^Environment=FACTORY_ROOT=//' || true)
@@ -375,8 +359,9 @@ dashboard_local_snapshot() { # <name> <checkout-path> -> one JSON object on stdo
 			fi
 		fi
 	fi
+	own_url=$(git -C "$path" remote get-url origin 2>/dev/null || true)
 	if [ -z "$repo" ]; then
-		target_url=$(git -C "$path" remote get-url origin 2>/dev/null || true)
+		target_url=$own_url
 		if [ -n "$target_url" ]; then
 			repo=$(dashboard_repo_from_url "$target_url")
 			repo_source='checkout-origin'
@@ -385,6 +370,39 @@ dashboard_local_snapshot() { # <name> <checkout-path> -> one JSON object on stdo
 	if [ -n "$repo" ] && ! dashboard_valid_repo "$repo"; then
 		repo=''
 		repo_source='none'
+	fi
+
+	# The state box this target names (#112, H-0491): the slug comes from the same URL the
+	# repo above was derived from, so a row's box and its repo can never differ.
+	slug=$(dashboard_state_slug "$target_url" || true)
+	if [ -n "$slug" ]; then
+		state_home="$DASH_STATE_HOME/$slug"
+	fi
+	# The legacy fallback belongs to a tree whose target IS its own origin (#112's rule, the
+	# read side of factory_state_owns_legacy): another target's legacy would mix repositories.
+	legacy_root=''
+	if [ -z "$target_url" ] || [ "$target_url" = "$own_url" ]; then legacy_root=$path/factory; fi
+	comp=$(dashboard_state_component "$state_home" HALT "${legacy_root:+$legacy_root/HALT}" || true)
+	if [ -n "$comp" ]; then
+		halt_set=1
+		halt_reason=$(tr -d '\n' <"$comp" | sed 's/ :: halt-target: .*$//' || true)
+		halt_age=$(dashboard_file_age "$comp")
+	fi
+	comp=$(dashboard_state_component "$state_home" run "${legacy_root:+$legacy_root/run}" || true)
+	if [ -n "$comp" ]; then
+		holder=$(dashboard_lock_holder "$comp/lock" || true)
+	fi
+	# The journal's last TICK line: the word-shape match, not the verb list, so a verb added
+	# later still reads.
+	comp=$(dashboard_state_component "$state_home" log "${legacy_root:+$legacy_root/log}" || true)
+	j=${comp:+$comp/supervisor.log}
+	if [ -f "$j" ]; then
+		jline=$(tail -n 400 "$j" | grep -E ' TICK-[A-Z-]+ ' | tail -1 || true)
+	fi
+	if [ -n "$jline" ]; then
+		read -r tick_at tick_verb tick_unit _ <<<"$jline"
+		tick_tree=$(grep -oE 'tree=[^ ]+' <<<"$jline" | head -1 | cut -d= -f2- || true)
+		tick_log=$(grep -oE 'log=[^ ]+' <<<"$jline" | head -1 | cut -d= -f2- || true)
 	fi
 
 	if [ -r /proc/meminfo ]; then
@@ -425,16 +443,15 @@ def gi(k):
 
 def us_to_iso(v):
     # Two dialects arrive from the manager, both measured (systemd 259.9; #120's blocking review):
-    # the raw microseconds older systemd prints, and 259's human stamp ("Fri 2026-12-11 10:05:52
-    # EST"). Both answer one ISO instant. 0 means "never", which reads as nothing, not as 1970.
-    # The microseconds are divided before gmtime -- gmtime counts seconds, and the code this
-    # replaces fed it microseconds, rendering years in the fifty-five millions. The human stamp
-    # goes through date, which knows the zone abbreviation; python's %Z does not. What neither
-    # int nor date can parse reads as nothing -- the documented floor -- and a value whose
-    # seconds cannot land in a printable year reads as nothing too: gmtime and strftime sit inside
-    # the try, and an ISO-8601 year beyond six digits is refused here rather than rendered,
-    # because CPython's strftime takes huge values silently and would answer year 3170843. One bad
-    # value empties its field instead of killing the snapshot under set -e.
+    # the raw microseconds older systemd prints, and 259's human stamp. Both answer one ISO instant;
+    # 0 means "never", which reads as nothing, not as 1970. The microseconds are divided before
+    # gmtime -- gmtime counts seconds, and the code this replaces fed it microseconds, rendering
+    # years in the fifty-five millions. The human stamp goes through date, which knows the zone
+    # abbreviation; python's %Z does not. What neither int nor date can parse reads as nothing --
+    # the documented floor -- and a value whose seconds cannot land in a printable year reads as
+    # nothing too: gmtime and strftime sit inside the try, and an ISO-8601 year beyond six digits
+    # is refused rather than rendered -- CPython's strftime takes huge values silently, year
+    # 3170843. One bad value empties its field instead of killing the snapshot under set -e.
     s = str(v).strip()
     if not s:
         return ''
@@ -493,10 +510,9 @@ PY
 # --------------------------------------------------------------------------- the GitHub probe
 #
 # Anonymous REST only. The issues list carries pull requests as items with a `pull_request` key;
-# the PR list is the PR list; mergeability and the requested reviewers come from the single-PR
-# GET, because the list endpoint answers mergeable=null for every row (#223 -- measured, and the
-# reason the approval sweep fetches each PR alone). One full poll therefore costs 2 + open-PRs
-# requests, and the rate-limit headers on every response are the budget's own ledger.
+# mergeability and the requested reviewers come from the single-PR GET, because the list endpoint
+# answers mergeable=null for every row (#223 -- measured, and the reason the approval sweep fetches
+# each PR alone). One full poll costs 2 + open-PRs requests; rate-limit headers are the ledger.
 
 DASH_HTTP=0
 DASH_RATE_REMAINING=''
@@ -509,8 +525,7 @@ dashboard_api_get() { # <url> <body-out-file> -> rc 0 on HTTP 200; DASH_HTTP/DAS
 	DASH_HTTP=${code:-0}
 	DASH_RATE_REMAINING=$(grep -im1 '^x-ratelimit-remaining:' "$hdr" | tr -dc '0-9' || true)
 	DASH_RATE_RESET=$(grep -im1 '^x-ratelimit-reset:' "$hdr" | tr -dc '0-9' || true)
-	# The run-wide ledger: every response's remaining count, kept across projects, is the number
-	# the pre-poll budget guard reads.
+	# The run-wide ledger: every response's remaining count is the number the pre-poll guard reads.
 	[ -n "$DASH_RATE_REMAINING" ] && DASH_RATE_LAST=$DASH_RATE_REMAINING
 	rm -f -- "$hdr"
 	[ "$DASH_HTTP" = 200 ]
@@ -531,8 +546,7 @@ if v is not None:
 ' "$1" "$2" 2>/dev/null || true
 }
 
-# One shape for the project row on every path -- fresh, partial, error -- so the row's field set
-# never depends on which path built it. Reads the DASH_* fields set at the call.
+# One shape for the project row on every path -- fresh, partial, error -- reading the DASH_* fields.
 dashboard_project_emit() {
 	python3 - <<'PY' || true
 import json
@@ -581,8 +595,7 @@ dashboard_project_snapshot() { # <repo> <workdir> -> one JSON object on stdout
 	local rate_remaining='' rate_reset='' source='fresh' err=''
 	local row='' merged=''
 
-	# --cache-only: the API is not touched at all. Whatever the cache holds answers, labelled with
-	# its age; an empty cache is an error row, never an empty table.
+	# --cache-only: the API is not touched at all; an empty cache is an error row, never a table.
 	if [ "$DASH_CACHE_ONLY" = 1 ]; then
 		if dashboard_cache_state "$repo"; then
 			dashboard_cache_emit "$repo"
@@ -593,9 +606,8 @@ dashboard_project_snapshot() { # <repo> <workdir> -> one JSON object on stdout
 		return 0
 	fi
 
-	# The run-wide budget: the remaining count the last response this run carried. A poll it cannot
-	# pay for falls back to the cache within its TTL -- or, under --fresh, answers an error that
-	# names the budget and says the cache is not read.
+	# The run-wide budget: the remaining count the last response carried. A poll it cannot pay for
+	# falls back to the cache within its TTL -- or, under --fresh, answers an error naming the budget.
 	if [ -n "$DASH_RATE_LAST" ] &&
 		[ "$(dashboard_budget_verdict "$DASH_RATE_LAST" 2)" = refuse ]; then
 		if [ "$DASH_FRESH" != 1 ] && dashboard_cache_state "$repo" ttl; then
@@ -624,9 +636,8 @@ dashboard_project_snapshot() { # <repo> <workdir> -> one JSON object on stdout
 		rate_reset=${DASH_RATE_RESET:-}
 	fi
 
-	# The PR list, then one single-PR GET per open PR while the budget can pay for it. The guard
-	# reads the remaining count the PRs-list response just carried: when it cannot pay for the
-	# detail, the mergeability column reads budget-refused rather than a verdict never asked for.
+	# The PR list, then one single-PR GET per open PR while the budget can pay for it: the guard
+	# reads the remaining count the PRs-list response carried; unpaid detail reads budget-refused.
 	if [ "$source" != error ] &&
 		dashboard_api_get "$DASH_API/repos/$owner/$name/pulls?state=open&per_page=100" "$f_pulls"; then
 		rate_remaining=${DASH_RATE_REMAINING:-$rate_remaining}
@@ -652,8 +663,7 @@ dashboard_project_snapshot() { # <repo> <workdir> -> one JSON object on stdout
 				fi
 			done
 		fi
-		# One python pass merges the list with the per-PR detail files and answers the newest
-		# updated_at across issues and PRs -- last activity, at no request cost.
+		# One python pass merges the list with the per-PR detail files and answers last activity.
 		local merged
 		merged=$(python3 - "$f_pulls" "$f_issues" "${detail_files[@]}" <<'PY'
 import json
@@ -709,8 +719,7 @@ print(json.loads(sys.argv[1]).get("last_activity", ""))
 			DASH_MEASURED_AT=$(date -u +%FT%TZ) \
 			dashboard_project_emit)
 		if [ -n "$row" ]; then
-			# The row this poll measured is written to the box's cache; a failed write is silent
-			# by design -- the poll's own row still answers.
+			# The row is written to the box's cache; a failed write is silent -- the row still answers.
 			printf '%s\n' "$row" >"$work/row.json"
 			dashboard_cache_write "$repo" "$work/row.json" || true
 			printf '%s\n' "$row"
@@ -723,8 +732,7 @@ print(json.loads(sys.argv[1]).get("last_activity", ""))
 		fi
 		rate_remaining=${DASH_RATE_LAST:-${DASH_RATE_REMAINING:-$rate_remaining}}
 		rate_reset=${DASH_RATE_RESET:-$rate_reset}
-		# The poll failed: the cache answers within its TTL unless --fresh, and an error that
-		# names both the failure and the cache's state is what remains when it does not.
+		# The poll failed: the cache answers within its TTL unless --fresh; else an error naming both.
 		if [ "$DASH_FRESH" != 1 ] && dashboard_cache_state "$repo" ttl; then
 			dashboard_cache_emit "$repo"
 			return 0
@@ -745,16 +753,13 @@ print(json.loads(sys.argv[1]).get("last_activity", ""))
 
 # --------------------------------------------------------------------------- the remote probe
 #
-# A remote instance is read through the ref it publishes: a throwaway repo is initialised in the
-# scratch, the status ref is fetched into FETCH_HEAD (an explicit refspec creates no remote-tracking
-# ref anywhere, so the harness checkout's branch inventory never sees it), and the snapshot at the
-# tip is rendered as-of its publish. The row carries the age of the snapshot and says where it came
-# from; a published row is never presented as live, and an unreachable ref is an error row, not an
-# empty one.
+# A remote instance is read through the ref it publishes: a throwaway repo in the scratch fetches
+# the status ref into FETCH_HEAD (an explicit refspec creates no remote-tracking ref anywhere), and
+# the snapshot at the tip is rendered as-of its publish. The row carries the snapshot's age; a
+# published row is never presented as live, and an unreachable ref is an error row, not an empty one.
 
 # The locator's repo half, resolved to a fetchable git URL: `owner/name` becomes
-# https://$DASH_GIT_HOST/owner/name.git; a URL or path (file://, http(s)://, ssh://, git@host:path,
-# /absolute, ./relative) is used as it stands. Anything else is nothing.
+# https://$DASH_GIT_HOST/owner/name.git; a URL or path is used as it stands, anything else nothing.
 dashboard_remote_url() { # target -> fetch URL on stdout, rc 1 when the shape is unknown
 	local t=$1
 	if [[ $t =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
@@ -782,9 +787,8 @@ dashboard_remote_url() { # target -> fetch URL on stdout, rc 1 when the shape is
 	return 1
 }
 
-# Split <target>[@<ref>] into globals DASH_LOC_TARGET / DASH_LOC_REF. The ref is the part after
-# the LAST @ only when git accepts it as a ref name -- an scp-like URL's own @ (git@host:path) is
-# not a ref separator, and "git@host:o/r.git" must stay whole. The ref defaults to h-status-<name>.
+# Split <target>[@<ref>] into globals DASH_LOC_TARGET / DASH_LOC_REF. The ref is the part after the
+# LAST @ only when git accepts it as a ref name -- an scp-like URL's own @ (git@host:o/r.git) stays whole.
 dashboard_parse_locator() { # <locator> <instance-name> -> rc 0 when target + ref are usable
 	local loc=$1 name=$2 cand_target cand_ref
 	DASH_LOC_REF="h-status-$name"
@@ -903,23 +907,21 @@ PY
 #
 # The one write the dashboard reaches: a JSON snapshot of THIS box's view -- the local instance row
 # and the project rows polled at publish time -- committed to refs/heads/h-status-<instance-name>
-# and pushed. The ref is append-only: every publish chains a commit on the ref's current tip, and
-# the push is never a force, so a race between two publishers loses honestly and the next cadence
-# wins. The first publish creates the ref with an orphan commit; there is no trunk history on it,
-# because the ref carries snapshots and nothing else.
+# and pushed. The ref is append-only: every publish chains a commit on the ref's current tip, the
+# push is never a force, so a race between two publishers loses honestly and the next cadence wins.
+# The first publish creates the ref with an orphan commit; it carries snapshots and no trunk history.
 #
 # The push is git-first: `git push` works wherever credentials exist and on a fixture's local bare
-# origin. On a box with no credential -- measured on this one, where raw push fails and the broker
-# is the only door -- the fallback is `abox push`, whose allowlist covers refs/heads/h-*. Neither
-# door available, or both refused: an error naming both, rc non-zero, and nothing half-published.
+# origin. On a box with no credential -- measured on this one, where the broker is the only door --
+# the fallback is `abox push`, whose allowlist covers refs/heads/h-*. Neither door: an error naming
+# both, rc non-zero, and nothing half-published.
 
 dashboard_publish() {
 	local name='' rname rkind rlocator entries checkout_real url repo ref work rdir
 	checkout_real=$(cd -- "$DASH_SELF" && pwd -P)
 
 	# The instance name: the registry entry whose locator resolves to this checkout, else the
-	# checkout's own basename -- a box publishing a checkout the registry does not name still
-	# gets a ref, and the name it gets is the one a reader would guess.
+	# checkout's own basename -- an unnamed checkout still gets a ref, named as a reader would guess.
 	if entries=$(dashboard_registry_read "$DASH_REGISTRY" 2>/dev/null); then
 		while IFS=$'\t' read -r rname rkind rlocator; do
 			[ "$rkind" = 'local' ] || continue
@@ -1009,8 +1011,7 @@ PY
 			}
 	fi
 
-	# The commit carries the checkout's identity when it has one; the scratch repo inherits the
-	# box's global config otherwise.
+	# The commit carries the checkout's identity when it has one; else the box's global config.
 	local gname gemail
 	gname=$(git -C "$DASH_SELF" config user.name 2>/dev/null) || gname=''
 	gemail=$(git -C "$DASH_SELF" config user.email 2>/dev/null) || gemail=''
@@ -1026,8 +1027,7 @@ PY
 	fi
 
 	# Push: git first, broker second. Never a force -- a ref that moved under us is a refusal to
-	# report, not a rewrite to win. The broker door needs the origin to shape as owner/name, so
-	# that question is asked only on the path that needs the answer.
+	# report, not a rewrite to win. The broker door's owner/name question is asked only where needed.
 	local pushed='' repo=''
 	if git -C "$rdir" push --quiet origin "$ref" 2>/dev/null; then
 		pushed=git
