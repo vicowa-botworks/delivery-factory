@@ -392,12 +392,12 @@ dashboard_local_snapshot() { # <name> <checkout-path> -> one JSON object on stdo
 	if [ -n "$comp" ]; then
 		holder=$(dashboard_lock_holder "$comp/lock" || true)
 	fi
-	# The journal's last TICK line: the word-shape match, not the verb list, so a verb added
-	# later still reads.
+	# The journal's last TICK line, from the WHOLE journal: the word-shape match, not the verb
+	# list, so a verb added later still reads; a bounded tail answered ? on an idle box (H-0522).
 	comp=$(dashboard_state_component "$state_home" log "${legacy_root:+$legacy_root/log}" || true)
 	j=${comp:+$comp/supervisor.log}
 	if [ -f "$j" ]; then
-		jline=$(tail -n 400 "$j" | grep -E ' TICK-[A-Z-]+ ' | tail -1 || true)
+		jline=$(grep -E ' TICK-[A-Z-]+ ' "$j" | tail -1 || true)
 	fi
 	if [ -n "$jline" ]; then
 		read -r tick_at tick_verb tick_unit _ <<<"$jline"
