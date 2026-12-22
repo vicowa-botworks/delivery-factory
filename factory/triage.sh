@@ -681,15 +681,15 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 		;;
 	esac
 
-	# No verdict that still stands. Measured 4 Nov: #212, #214 and #215 had zero rows in /reviews and zero
-	# entries in /requested_reviewers three days after opening. That is not a slow reviewer, it is
-	# an unaddressed PR, and the two look identical to anything that reads only reviewDecision.
-	#
-	# The question is now "is there a verdict", not "are there rows", and the three details are the three
-	# ways to have no answer: never reviewed (the 4 Nov shape, whose sentence the legs pin unchanged),
-	# reviewed without approving (`COMMENTED`, which `reviewDecision` reads as REVIEW_REQUIRED exactly as
-	# it reads a dismissal), and reviewed then voided by a push -- the last one printed a wait until #272.
-	if [ "$verdicts" = "0" ] && [ -z "$requested" ]; then
+	# No verdict that still stands. Measured 4 Nov: #212, #214 and #215 had zero rows in /reviews and
+	# zero entries in /requested_reviewers three days after opening -- an unaddressed PR, not a slow
+	# reviewer, and the two look identical to anything that reads only reviewDecision. The question is
+	# now "is there a verdict", not "are there rows": never reviewed (the shape the legs pin), reviewed
+	# without approving (`COMMENTED` reads as REVIEW_REQUIRED), or voided by a push (a wait until #272).
+	# The first test below is #159's: a branch whose ledger still owes work is a tick, not a wait.
+	if [ "$verdicts" = "0" ] && factory_owes_continuation "$branch" "$oid"; then
+		rows+="$(emit pr "$number" continue_branch "the branch's hand-off ledger NEXT/$(factory_slug "$branch").md still declares outstanding unit work at this head -- read it, finish what it owes, update the page to match, then stop at the gate" "$branch" "$issue")"$'\n'
+	elif [ "$verdicts" = "0" ] && [ -z "$requested" ]; then
 		if [ -n "$voided" ]; then
 			rows+="$(emit pr "$number" needs_reviewer "every verdict voided by a push ($voided); nobody holds a request" "$branch" "$issue")"$'\n'
 		elif [ "$any_review" != "0" ]; then

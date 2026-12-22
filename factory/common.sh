@@ -7155,3 +7155,39 @@ factory_journal_phases() {
 # finds a fixture path and answers exit 127 -- the leg measured exactly that before this
 # line existed. Env override so a leg can plant one, the philosophy of the block at the top.
 FACTORY_PHASE_REPORT=${FACTORY_PHASE_REPORT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/phase-report.sh}
+
+# #159: does a pull request's branch still owe unit work? A unit that stops with work left hands it
+# to the next unit on a page under NEXT/ (the contract in .opencode/skills/factory/SKILL.md), and the
+# open work sits under a heading carrying the word "owed". This reads that page at the PR's own head
+# and answers yes when the LAST such section still declares work -- its first non-blank line is not a
+# "nothing owed" negation -- so a branch whose ledger already says the work landed is not sent a
+# continuation tick, while one that still owes it is. Read through git at $FACTORY_ROOT, the target
+# checkout triage already reads every ref through; never through the API, whose shim passthrough has
+# no contents route (#159 recon measured it). The page is read at the PR's own head; if that exact
+# oid is not in the checkout -- a fetch that lagged the API -- origin/<branch> is read instead, the
+# branch's current head, so a stale fetch cannot silently drop the dispatch. Fails open: a page that
+# is unreadable at both, or that no ledger has at all, is "nothing owed", which is today's
+# awaiting_review wait -- the predicate only ever adds a continuation dispatch, it never removes one,
+# so a misread cannot strand a branch that was already being worked.
+factory_owes_continuation() { # <branch> <head-oid> -> 0 when the branch's hand-off still owes work
+	local branch=${1:-} oid=${2:-} slug page body
+	[ -n "$branch" ] && [ -n "$oid" ] || return 1
+	slug=$(factory_slug "$branch")
+	page="NEXT/$slug.md"
+	body=$(git -C "$FACTORY_ROOT" show "$oid:$page" 2>/dev/null) ||
+		body=$(git -C "$FACTORY_ROOT" show "origin/$branch:$page" 2>/dev/null) ||
+		return 1
+	[ -n "$body" ] || return 1
+	# The last "owed" section wins: a page that grew an addendum never rewrites the older section
+	# (the contract forbids it), so an early section can still name work a later addendum landed.
+	printf '%s\n' "$body" | awk '
+		/^## / { if (inowed) last = verdict; inowed = (tolower($0) ~ /owed/); verdict = 0; checked = 0; next }
+		inowed && !checked && NF {
+			checked = 1
+			line = tolower($0)
+			sub(/^[[:space:]-]+/, "", line)
+			verdict = (line ~ /^(nothing|none|no known|no open|no owed|no further)/) ? 0 : 1
+		}
+		END { if (inowed) last = verdict; if (last == 1) exit 0; exit 1 }
+	'
+}

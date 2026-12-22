@@ -22,6 +22,7 @@
 #   checks_failing     fix red checks          one tick; an UNSTABLE red -- the one GitHub does not
 #                                              gate on -- ranks below the work the merge waits on (#58)
 #   branch_without_pr  assess stranded work    one tick
+#   continue_branch    finish the branch's owed work  one tick, WITH the hand-off ledger named in the row (#159)
 #   review_unreadable  say the ask is missing  bash, throttled: no tick, ever (#242)
 #   delivered          report the issue        bash: one journal line, nothing closed (#235)
 #   parked             report the issue or pull request  bash: one journal line, nothing dispatched --
@@ -34,8 +35,7 @@
 #   0  the pass is over and nothing failed
 #   3  the queue could not be read, so nothing was attempted
 #   4  a tick failed -- a model run that did not finish inside its ceiling
-#   7  another supervisor holds the lock, so this one did nothing; the refusal journalled
-#      `LOCK-SKIPPED holder=… lock=…` before the exit (#380)
+#   7  another supervisor holds the lock, so this one did nothing; the refusal journalled `LOCK-SKIPPED holder=… lock=…` before the exit (#380)
 #   8  the halt file exists
 #   9  the tree the installed unit execs was fast-forwarded to the trunk, so this pass stopped
 #      before dispatching anything -- the merge replaced the bytes of the script bash is reading,
@@ -449,7 +449,7 @@ factory_class_rank() { # <class> [<detail>] -> 0 dispatch now | 1 dispatch when 
 		*) printf '0\n' ;;
 		esac
 		;;
-	conflict | address_review) printf '0\n' ;;
+	conflict | address_review | continue_branch) printf '0\n' ;;
 	branch_without_pr) printf '2\n' ;;
 	*) printf '1\n' ;;
 	esac
@@ -2700,7 +2700,7 @@ factory_body() {
 			factory_review_note "$key" "$detail" || rc=4
 			factory_wait "$unit" "$key" "$class" "$detail"
 			;;
-		checks_failing | address_review | unclaimed | branch_without_pr)
+		continue_branch | checks_failing | address_review | unclaimed | branch_without_pr)
 			# #58: the red that does not gate the merge is named in the journal here, once per pass,
 			# whether or not this pass has a tick to spend on it -- the NEXT line is the dispatch's, and
 			# a row the tick cap defers never reaches it. The helper no-ops on every detail but the
