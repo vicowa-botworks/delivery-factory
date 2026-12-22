@@ -1513,7 +1513,7 @@ factory_resolve_conflict() {
 			union_outcome=$(python3 "$tree/scripts/merge-decisions.py" --tree "$tree" 2>&1) ||
 				union_rc=$?
 		else
-			union_rc=2
+			union_rc=1 # a branch that never carried the arbiter takes the old road to a tick, not the decline's wait
 			union_outcome="UNION-REFUSED reason=no-script $tree/scripts/merge-decisions.py is not on this branch"
 		fi
 		if [ "$union_rc" -eq 0 ]; then
