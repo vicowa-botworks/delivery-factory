@@ -9540,7 +9540,7 @@ claim_open() { # claim_open <json array of {number,title,body,claims,reviewDecis
 	jq -c '[.[] | {number, title, headRefName: (.headRefName // "fix/planted"), isDraft: (.isDraft // false),
 		reviewDecision: (.reviewDecision // ""), mergeable: (.mergeable // "MERGEABLE"),
 		mergeStateStatus: (.mergeStateStatus // "UNKNOWN"),
-		updatedAt: "2026-11-08T05:00:00Z", headRefOid: "0000000",
+		updatedAt: "2026-11-08T05:00:00Z", headRefOid: (.headRefOid // "0000000"),
 		statusCheckRollup: (.statusCheckRollup // []), labels: (.labels // [])}]' \
 		"$claim_fix/open-claims.json" >"$claim_fix/pr-open.json"
 	jq -c '[.[] | {number, body}]' "$claim_fix/open-claims.json" >"$claim_fix/pr-bodies.json"
