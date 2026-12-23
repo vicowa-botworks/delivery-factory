@@ -2704,7 +2704,7 @@ factory_body() {
 			# #58: the red that does not gate the merge is named in the journal here, once per pass,
 			# whether or not this pass has a tick to spend on it -- the NEXT line is the dispatch's, and
 			# a row the tick cap defers never reaches it. The helper no-ops on every detail but the
-			# UNSTABLE one, so the other three classes pass through untouched.
+			# UNSTABLE one, so the other four classes pass through untouched.
 			factory_checks_unstable_note "$unit" "$key" "$detail"
 			workable+="$(printf '%s\037%s\037%s\037%s\037%s\037%s\037%s' "$class" "$key" "$detail" "$branch" "$issue" "$ask" "$unit")"$'\n'
 
