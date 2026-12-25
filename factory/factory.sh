@@ -2558,23 +2558,23 @@ factory_body() {
 	# tree's head against `origin/main`, and a pass must judge against the refs it just fetched, not
 	# the last time this clone looked -- the same thesis as the H-0075 refresh above it. Before triage
 	# for the other half: a pass that cannot reach the queue is exactly the pass whose trees an
-	# operator goes looking for, and the census needs no network. Reported, not removed: see the
-	# function's header in common.sh for why a tree this arm names must stay a person's call.
+	# operator goes looking for, and the census needs no network. This arm reports and removes nothing;
+	# the reclamation arm that follows (#163) removes the provably dead subset the convention scopes.
 	while IFS= read -r census_line; do
 		[ -n "$census_line" ] || continue
 		log_event "$census_line"
 	done < <(factory_worktree_lines "$(factory_main_checkout)")
-	# The trunk's own CI verdict (#370), once per activation: every check read the loop had before
-	# this line was aimed at a pull request, and a pull request is green only AS A MERGE of its
-	# head with the base tip -- `main` carried a FAILURE for 1h49m04s while this file logged 36
-	# DELIVERED rows and one MERGED onto it, because nothing could ask the branch. Report-only by
-	# H-0257, deliberately: the line says TRUNK-RED when the trunk is red and refuses nothing,
-	# because H-0056 already refused the halt-the-loop-on-unhealthy-elsewhere posture and #341
-	# measured what a streak-driven halt costs. The read is bounded by FACTORY_FETCH_TIMEOUT and
-	# it sits inside the lock and inside the budget like the fetch above it (the #331 self-report
-	# lines stay network-free), and before triage so that even the activation which cannot read
-	# the queue still says what the trunk last showed. Every arm of it prints a line -- #228's
-	# polarity -- so a quiet journal is not a green trunk either down here.
+	local reclaim_line
+	while IFS= read -r reclaim_line; do
+		[ -n "$reclaim_line" ] || continue
+		log_event "$reclaim_line"
+	done < <(factory_worktree_reclaim "$(factory_main_checkout)")
+	# The trunk's own CI verdict (#370), once per activation: a pull request is green only AS A MERGE
+	# of its head with the base tip -- `main` carried a FAILURE 1h49m04s while this file logged 36
+	# DELIVERED rows and one MERGED onto it, nothing able to ask the branch. Report-only by H-0257:
+	# it says TRUNK-RED and refuses nothing (H-0056, #341). Bounded by FACTORY_FETCH_TIMEOUT, inside
+	# the lock and budget, before triage; every arm prints (#228's polarity), a quiet journal is no
+	# green trunk.
 	local trunk_line
 	while IFS= read -r trunk_line; do
 		[ -n "$trunk_line" ] || continue

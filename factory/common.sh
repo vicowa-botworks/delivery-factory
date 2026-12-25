@@ -7191,3 +7191,169 @@ factory_owes_continuation() { # <branch> <head-oid> -> 0 when the branch's hand-
 		END { if (inowed) last = verdict; if (last == 1) exit 0; exit 1 }
 	'
 }
+
+# The reclamation arm (#163). The census above reports the provably dead trees and removes none; this
+# arm acts on the subset the convention scopes. #163 measured the gap it closes: 48 trees / 4.4G
+# outlived their merges and the box hit disk 100% on 24 Dec, because the merge-time cleanup is keyed
+# to the merged branch's slug and reaches a tree only by dispatch, and the census -- by design, #348
+# -- prints and removes nothing. The deadness tests are the census's, unchanged: the head is an
+# ancestor of `origin/main`, and `factory_tree_dirt` answers 1 -- clean, with silence. Dirt 0 (a
+# finding) and dirt 2 (unreadable) both end the row here, for the reason `factory_worktree_verdict`'s
+# contract names: an unreadable tree is not a provably dead one, and #228's polarity runs the same
+# direction -- a tree this arm cannot prove dead prints no line.
+#
+# The convention's scope is the whole difference from the census: a DIRECT child of $FACTORY_TREES,
+# the shape `factory_worktree` mints, where no arm ever parks a person's own directory. Everything
+# off the convention stays #348's person's call, and the census's branch-ownership skip is lifted
+# here only within that scope -- a merged+clean tree no claim and no tick holds is dead whatever
+# branch named it, and the branch itself is judged below, not assumed live.
+#
+# The two guards the census does not make, fail-closed in both directions:
+#
+#		factory_claim_held (#421's instant file): 0 held -> HELD, nothing touched; 2 unreadable ->
+#		HELD (a guard that could not read may not answer free, #232's thesis); 1 free and 3 expired-
+#		and-swept proceed -- the deadline is the writer's own bound on its own life.
+#		factory_worktree_busy (the journal's answer): 0 busy -> HELD; 2 unreadable -> HELD; 1 proceeds.
+#
+# The removal is a plain `git worktree remove`, never --force. A tree dirt answered 1 about is one
+# git's own clean check agrees with -- ignored files are invisible to BOTH `ls-files --others
+# --exclude-standard` and `status --porcelain`, which is what `check_clean_worktree` runs (git
+# 2.53.0) -- so the removal cannot meet dirt this arm did not judge. If something wrote into the
+# tree between the verdict and the removal, git refuses and the FAILED line carries git's own words.
+# The branch the tree carried is deleted with `-d`, never `-D`: a head the trunk holds goes, and a
+# branch git will not prove merged stays, with the line naming git's words beside it.
+#
+# The vocabulary, one line per tree, journaled by the caller's loop as the census's are:
+#
+#		WORKTREE-RECLAIMED <path> head=<sha> reason=merged-and-clean
+#		WORKTREE-RECLAIM-BRANCH <branch> deleted with the tree -- its head is in the trunk
+#		WORKTREE-RECLAIM-BRANCH-KEPT <branch> <git's words> -- the tree is gone; the branch stays
+#		WORKTREE-RECLAIM-HELD <path> reason=claim|busy|claim-unreadable|busy-unreadable held-by=<who>
+#		WORKTREE-RECLAIM-FAILED <path> <git's first stderr line>
+#		DRY-RUN  git worktree remove <path> head=<sha>   -- DRY_RUN=1: named, nothing touched
+#
+# And an arm that could not run says so once, with git's own words: `WORKTREE-RECLAIM-FAILED <line>`.
+# Silence would read as "nothing to reclaim", the sentence the census's own failure line exists to
+# stop being free. Placed at the file's end on purpose: the census block above carries anchored
+# citations (H-0225 names `factory/common.sh:2409`), and an insertion there would move every one.
+factory_worktree_reclaim() { # [main-checkout] -> reclamation journal lines; removes convention-scoped provably dead trees
+	local main=${1:-$(factory_main_checkout)}
+	local raw err line path head branch trees_real main_real
+	local bare locked prunable
+
+	if [ ! -d "$main" ]; then
+		printf 'WORKTREE-RECLAIM-FAILED no checkout at %s, nothing could be listed\n' "$main"
+		return 0
+	fi
+	err=$(mktemp)
+	if ! raw=$(git -C "$main" worktree list --porcelain 2>"$err"); then
+		printf 'WORKTREE-RECLAIM-FAILED %s\n' "$(factory_git_said "$err")"
+		rm -f -- "$err"
+		return 0
+	fi
+
+	trees_real=$(realpath -- "$FACTORY_TREES" 2>/dev/null) || trees_real=$FACTORY_TREES
+	main_real=$(realpath -- "$main" 2>/dev/null) || main_real=$main
+	path='' head='' branch='' bare=0 locked=0 prunable=0
+	while IFS= read -r line; do
+		case $line in
+		'worktree '*)
+			factory_worktree_reclaim_act "$main" "$main_real" "$trees_real" \
+				"$path" "$head" "$branch" "$bare" "$locked" "$prunable" "$err"
+			path=${line#'worktree '}
+			head='' branch='' bare=0 locked=0 prunable=0
+			;;
+		'HEAD '*) head=${line#'HEAD '} ;;
+		'branch '*) branch=${line#'branch '} ;;
+		detached) ;;
+		bare) bare=1 ;;
+		'locked '*) locked=1 ;;
+		locked) locked=1 ;;
+		'prunable '*) prunable=1 ;;
+		esac
+	done <<<"$raw"
+	factory_worktree_reclaim_act "$main" "$main_real" "$trees_real" \
+		"$path" "$head" "$branch" "$bare" "$locked" "$prunable" "$err"
+	rm -f -- "$err"
+	return 0
+}
+
+# One row of the reclamation arm; the deadness tests, the guards, and the vocabulary are
+# `factory_worktree_reclaim'`s header. Removes the tree when every test passes and prints the line
+# that names what happened -- including the lines that name what was held and why nothing was touched.
+factory_worktree_reclaim_act() { # <main> <main-real> <trees-real> <path> <head> <branch-ref> <bare> <locked> <prunable> <errfile>
+	local main=$1 main_real=$2 trees_real=$3 path=$4 head=$5 branch=$6
+	local bare=$7 locked=$8 prunable=$9 errf=${10}
+	local real dirt_rc rc claim_rc busy_rc held_line busy_line bname
+
+	if [ -z "$path" ] || [ "$bare" = 1 ] || [ "$locked" = 1 ] || [ "$prunable" = 1 ]; then
+		return 0
+	fi
+	real=$(realpath -- "$path" 2>/dev/null) || real=$path
+	[ "$real" != "$main_real" ] || return 0
+	# The convention's scope: a direct child of the trees directory. Off the convention, #348's
+	# person's call, and not this arm's to judge however dead the tree looks.
+	[ "${real%/*}" = "$trees_real" ] || return 0
+	[ -n "$head" ] || return 0
+	git -C "$main" merge-base --is-ancestor "$head" origin/main 2>/dev/null || return 0
+	# The content verdict, the census's own: exactly 1 -- clean with silence -- is deadness. 0 and 2
+	# both end the row here, and the reason `factory_worktree_verdict`'s contract names is this
+	# arm's too: a gate that conflates 1 with 0 or 2 reclaims a tree it cannot prove dead.
+	dirt_rc=0
+	factory_tree_dirt "$path" >/dev/null || dirt_rc=$?
+	[ "$dirt_rc" = 1 ] || return 0
+	# The instant claim, before the journal: #421's guard is the one that answers for the tree THIS
+	# pass is about to touch. Expired (3) proceeds -- the probe swept the file, the deadline was the
+	# writer's own bound -- and free (1) proceeds; held (0) and unreadable (2) do not.
+	held_line='' claim_rc=0
+	held_line=$(factory_claim_held "$path") || claim_rc=$?
+	case $claim_rc in
+	0)
+		printf 'WORKTREE-RECLAIM-HELD %s reason=claim held-by=%s\n' "$path" "$held_line"
+		return 0
+		;;
+	2)
+		printf 'WORKTREE-RECLAIM-HELD %s reason=claim-unreadable\n' "$path"
+		return 0
+		;;
+	esac
+	busy_line='' busy_rc=0
+	busy_line=$(factory_worktree_busy "$path") || busy_rc=$?
+	case $busy_rc in
+	0)
+		printf 'WORKTREE-RECLAIM-HELD %s reason=busy held-by=%s\n' "$path" "$busy_line"
+		return 0
+		;;
+	2)
+		printf 'WORKTREE-RECLAIM-HELD %s reason=busy-unreadable\n' "$path"
+		return 0
+		;;
+	esac
+	if [ "$DRY_RUN" = "1" ]; then
+		printf 'DRY-RUN  git worktree remove %s head=%s\n' "$path" "$head"
+		return 0
+	fi
+	: >"$errf"
+	rc=0
+	git -C "$main" worktree remove -- "$path" >/dev/null 2>"$errf" || rc=$?
+	if [ "$rc" -ne 0 ]; then
+		printf 'WORKTREE-RECLAIM-FAILED %s %s\n' "$path" "$(factory_git_said "$errf")"
+		return 0
+	fi
+	printf 'WORKTREE-RECLAIMED %s head=%s reason=merged-and-clean\n' "$path" "$head"
+	# The branch the tree carried, deleted only when git proves the trunk holds it. `-d`, never `-D`:
+	# a refusal keeps the branch, and the line says git's words beside it rather than swallowing them.
+	if [ -n "$branch" ]; then
+		bname=${branch#refs/heads/}
+		: >"$errf"
+		rc=0
+		git -C "$main" branch -d -- "$bname" >/dev/null 2>"$errf" || rc=$?
+		if [ "$rc" -eq 0 ]; then
+			printf 'WORKTREE-RECLAIM-BRANCH %s deleted with the tree -- its head is in the trunk\n' "$bname"
+		else
+			printf 'WORKTREE-RECLAIM-BRANCH-KEPT %s %s -- the tree is gone; the branch stays\n' \
+				"$bname" "$(factory_git_said "$errf")"
+		fi
+	fi
+	return 0
+}
