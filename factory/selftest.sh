@@ -9072,7 +9072,7 @@ case "$1 $2" in
 		# channel. Distinguished by --json, which is the only thing that differs between them; a
 		# shim that served the wrong one would make `claimed_issues` silently empty.
 		case "$json" in
-		*body*) emit "$here/pr-bodies.json" ;;
+		*body*) [ -z "${CLAIM_OPEN_BODY_FAIL:-}" ] || { printf 'claim-shim: the open body read fails on purpose\n' >&2; exit 6; }; [ -z "${CLAIM_OPEN_BODY_GARBAGE:-}" ] || { printf 'gh: could not read the pull request bodies (http 502)\n'; exit 0; }; emit "$here/pr-bodies.json" ;;
 		*) emit "$here/pr-open.json" ;;
 		esac ;;
 	merged|closed)
@@ -9280,7 +9280,7 @@ claim_rows() {
 		CLAIM_MERGED_FAIL="${CLAIM_MERGED_FAIL:-}" CLAIM_GRAPHQL_FAIL="${CLAIM_GRAPHQL_FAIL:-}" \
 		CLAIM_MERGED_GARBAGE="${CLAIM_MERGED_GARBAGE:-}" \
 		CLAIM_LABEL_FAIL="${CLAIM_LABEL_FAIL:-}" CLAIM_LABEL_GARBAGE="${CLAIM_LABEL_GARBAGE:-}" \
-		FACTORY_ESCALATION_LABEL="${FACTORY_ESCALATION_LABEL:-}" \
+		CLAIM_OPEN_BODY_FAIL="${CLAIM_OPEN_BODY_FAIL:-}" CLAIM_OPEN_BODY_GARBAGE="${CLAIM_OPEN_BODY_GARBAGE:-}" FACTORY_ESCALATION_LABEL="${FACTORY_ESCALATION_LABEL:-}" \
 		"${claim_script:-$HERE/triage.sh}" 2>"$claim_err" |
 		tr '\037' '\t' >"$claim_rows_file" || true
 	if [ -n "${CLAIM_DEBUG:-}" ]; then
@@ -9568,7 +9568,7 @@ claim_reset() {
 	CLAIM_GRAPHQL_FAIL=''
 	CLAIM_MERGED_GARBAGE=''
 	CLAIM_LABEL_FAIL=''
-	CLAIM_LABEL_GARBAGE=''
+	CLAIM_LABEL_GARBAGE=''; CLAIM_OPEN_BODY_FAIL=''; CLAIM_OPEN_BODY_GARBAGE=''
 	CLAIM_LABELS_FIELD=''
 	FACTORY_ESCALATION_LABEL=''
 	CLAIM_PAGE_PRS=''

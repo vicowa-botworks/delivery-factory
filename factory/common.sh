@@ -378,6 +378,11 @@ FACTORY_ESCALATE_AFTER=${FACTORY_ESCALATE_AFTER:-86400}
 #       purpose, name a label that exists nowhere, and stay.
 FACTORY_ESCALATION_LABEL=${FACTORY_ESCALATION_LABEL:-question}
 
+# The drop-verdict vocabulary: ONE spelling for the two readers that judge a record's disposition -- triage's open-row arm
+# and the closed-unmerged scan -- because two readers disagreeing about what a verdict is are the #134 loop re-armed (#165).
+# shellcheck disable=SC2034  # read by triage.sh, which sources this file; common.sh analysed alone cannot see the reader.
+FACTORY_DROP_VOCAB='should be dropped|close without merging|close it without merging|do not merge|drop record'
+
 # A halt is more urgent than a wait: a wait costs one unit its turn, a halt costs every unit the
 # queue. So the halt speaks on its own clock, an hour rather than a day, and it speaks on the issue
 # or pull request the halted unit names rather than a bulletin nobody subscribes to (issue #248:
@@ -409,8 +414,7 @@ FACTORY_STREAK_HALT=${FACTORY_STREAK_HALT:-0}
 FACTORY_STALL_SECS=${FACTORY_STALL_SECS:-3600}
 
 # The timer this supervisor is triggered by, named rather than derived: `--status` has to quote what
-# systemd will do next, and the unit's name is the one fact the script cannot read out of its own
-# state -- it is decided by whoever ran `install-timer.sh`.
+# systemd will do next, and the name is decided by whoever ran `install-timer.sh`, not by the script.
 FACTORY_TIMER_UNIT=${FACTORY_TIMER_UNIT:-delivery-factory-factory.timer}
 
 # How far back the `delivered` verdict looks: one `gh pr list --state merged --limit N` per pass, so
@@ -431,36 +435,33 @@ FACTORY_TIMER_UNIT=${FACTORY_TIMER_UNIT:-delivery-factory-factory.timer}
 FACTORY_DELIVERED_WINDOW=${FACTORY_DELIVERED_WINDOW:-100}
 
 # How many open pull-request heads `factory/triage.sh` asks the duplicate-content question of, per
-# branch that reached the `branch_without_pr` emit (#284). It is a per-branch bound, not a global one,
-# because the question costs two or three local git reads per head and the heads are the same list for
-# every candidate branch: an account with a few hundred open pull requests would otherwise turn a pass
-# that reads git a handful of times into one that reads git thousands of times.
+# branch that reached the `branch_without_pr` emit (#284). A per-branch bound, not a global one: the
+# question costs two or three local git reads per head and the heads are the same list for every
+# candidate branch, so a few hundred open pull requests would otherwise read git thousands of times.
 #
 # The heads are taken in the order `gh pr list --state open` answers, which is newest-CREATED first --
-# measured 13 Nov over the five open pull requests here: `createdAt` strictly descending, `updatedAt`
-# not monotonic at all. So the bound drops the oldest-created open pull requests, which is squarely
-# where a stale duplicate of an old branch lives: a backup cut two years ago is a duplicate of a pull
-# request opened two years ago. That is why the bound is generous and why a branch that hit it says so
-# in its own detail as `[dup-scan-limited:N ...]` rather than printing a plain row: a scan that stops
-# early and reports nothing is indistinguishable from one that found nothing, and a verdict nobody can
-# re-check is not a verdict.
+# measured 13 Nov over the five open pull requests: `createdAt` strictly descending, `updatedAt` not
+# monotonic at all. So the bound drops the oldest-created open pull requests, squarely where a stale
+# duplicate of an old branch lives: a backup cut two years ago duplicates a pull request opened two
+# years ago. That is why the bound is generous and why a branch that hit it says so in its detail as
+# `[dup-scan-limited:N ...]` rather than printing a plain row: a scan that stops early and reports nothing
+# is indistinguishable from one that found nothing -- a verdict nobody can re-check is not a verdict.
 FACTORY_DUP_SCAN=${FACTORY_DUP_SCAN:-40}
 
 # The base branch a merged pull request has to have landed on for its claim to mean the work is on
-# the trunk. A pull request merged into another open pull request's branch is that branch's news, not
-# `main`'s, and #216's stacked-base chain is the shape this refuses: reporting an issue delivered by a
-# merge nobody can deploy is the false green this class exists to prevent.
+# the trunk: a pull request merged into another open pull request's branch is that branch's news, not
+# `main`'s, and #216's stacked-base chain is the shape this refuses: a merge nobody can deploy reads as false green.
 FACTORY_BASE=${FACTORY_BASE:-main}
 
 # The opening token of the refused-claim note `factory/triage.sh` puts in front of an `unclaimed`
 # row's detail when a MERGED pull request names the issue and the sole-claim/`Part of` arms refuse it
-# (#277). It is a shared literal rather than a sentence each side invents, because two files read it:
-# the classifier writes it as the first characters of the detail, and `factory/factory.sh`'s `unclaimed`
-# arm matches it at the START of the detail to decide whether to add the instruction that tells the
-# tick what the bracket means. Anchored, not `*substring*`, because the rest of that column is an
-# issue title somebody typed -- text this harness does not control -- and a title that happened to
-# contain the token must not buy itself an instruction. `factory/selftest.sh` pins both ends: a row
-# that reaches the table with the note, and a copy of `factory.sh` with the arm deleted.
+# (#277). A shared literal, not a sentence each side invents: two files read it -- the classifier
+# writes it as the first characters of the detail, and `factory/factory.sh`'s `unclaimed` arm matches
+# it at the START of the detail to decide whether to add the instruction that tells the tick what the
+# bracket means. Anchored, not `*substring*`, because the rest of that column is an issue title
+# somebody typed -- text this harness does not control -- and a title that happened to contain the
+# token must not buy itself an instruction. `factory/selftest.sh` pins both ends: a row that reaches
+# the table with the note, and a copy of `factory.sh` with the arm deleted.
 FACTORY_MERGED_MARK=${FACTORY_MERGED_MARK:-'[merged:PR#'}
 
 # The opening token of the duplicate-content note `factory/triage.sh` puts in front of a
@@ -476,8 +477,7 @@ FACTORY_DUP_MARK=${FACTORY_DUP_MARK:-'[content-on:PR#'}
 
 # The environment's intent on the four state knobs, snapshotted before the defaults below answer it
 # in place (#112): the per-target box re-default at the foot of this file moves only knobs the
-# environment never set, and `+x` keeps an explicitly EMPTY knob set -- today's answer, the default
-# above applies to it, and the re-default leaves it be.
+# environment never set, and `+x` keeps an explicitly EMPTY knob set -- the re-default leaves it be.
 FACTORY_STATE_ENV_LOG=${FACTORY_LOG+x} FACTORY_STATE_ENV_LEDGER=${FACTORY_LEDGER+x} FACTORY_STATE_ENV_RUN=${FACTORY_RUN+x} FACTORY_STATE_ENV_HALT=${FACTORY_HALT+x}
 FACTORY_LOG=${FACTORY_LOG:-$FACTORY_DIR/log}
 FACTORY_LEDGER=${FACTORY_LEDGER:-$FACTORY_DIR/ledger}

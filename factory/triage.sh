@@ -80,8 +80,8 @@ from the harness):
          of somebody else's OPEN pull request, so the supervisor refuses it; or with
          `[dup-scan-limited:N ...]`, which says the duplicate question was not asked of N open pull
          requests because `FACTORY_DUP_SCAN` ran out. Neither mark changes the class. A `parked` row
-         names the label it read (#313), which is the only trace an escalating unit can leave that a
-         later pass will see.
+         names the label it read (#313) -- the only trace an escalating unit can leave that a later
+         pass will see -- or, for an open drop record (#165), the verdict that parks it.
   branch the PR head / orphan branch
   issue  the issue GitHub says the PR closes, when there is one
   ask    the reviewer's own words for `address_review`, bounded at
@@ -189,7 +189,7 @@ pr_rows=$(printf '%s' "$pr_json" | jq -r "
     (.updatedAt // \"\"),
     .headRefOid,
     ((.statusCheckRollup) | $JQ_CHECKS),
-    ((.labels // []) | map(.name) | join(\",\"))
+    ((.labels // []) | map(.name) | join(\",\")), ((.statusCheckRollup // []) | length)
   ] | join(\"\\u001f\")") || die "could not read the pull-request payload"
 
 # Which issue each PR claims, from GitHub's own parser rather than a regex over the body.
@@ -414,33 +414,18 @@ claimed_issues=$(jq -cn --argjson a "$claimed_issues" --argjson b "$branch_claim
 
 # ------------------------------------------------ the claims no pull request can deliver
 #
-# The suppression above is silent, and silence is what #235 was filed about. An issue any open pull
-# request names gets no row of any class -- not `unclaimed`, not `delivered`, nothing -- on the argument
-# that the open channel outranks a merged claim (#216's stacked chain). While that pull request is a
-# real one the argument holds, because it eventually merges and the merged scan reports the issue.
-#
-# A DRAFT is the case where it does not. A draft never merges, so the merged scan can never pick the
-# issue up, and the open channel that was supposed to deliver it says `do not merge` in its own title.
-# The claim a draft carries is the branch it stands on, never a sentence in its body: #143 measured a
-# body mention freezing an issue from a pull request that was never going to deliver it, so the open
-# channel reads no bodies at all and a draft claims only through `issue-<N>` and GitHub's own closing
-# link. A draft on `issue-<N>` is work in flight the way any work branch is, and when it is the only
-# claim on #N and never merges, #N is hidden with no end. #241 and #284 on 11 Nov were that silence's
-# first measurement -- through a body mention this file no longer reads, and `#291`'s report of "#241
-# is not in the queue" was that silence being read as a verdict.
-#
-# So: named, not swallowed. What is said is a sentence on stderr, the channel this file already uses for
-# every read that came back degraded (#494, the merged-window bound, the issue-list bound), and what is
-# NOT said is a row. A row is an offer and this offer is the one #277 measured the price of: a class
-# that starts a tick at an issue whose work is sitting in a draft re-implements the draft, and a class
-# that starts no tick retires real work -- #253 was refused by a claim arm and needed the tick that
-# row dispatched. Whether #241 should be closed, and whether #285 should be un-drafted or deleted, are
-# both judgement calls about somebody else's in-flight pull request, and the harness's job here is to
-# stop hiding them, not to make them.
-#
-# An issue a NON-draft pull request names is excluded from this, and so is one GitHub itself says an
-# open pull request closes (`closing_issues`), which is the difference between a tombstone and work in
-# progress that has not been marked ready yet. Nothing here changes a class or a verdict.
+# The suppression above is silent, and silence is what #235 was filed about: an issue any open pull
+# request names gets no row of any class, on the argument that the open channel outranks a merged claim
+# (#216's stacked chain). That holds while the pull request is real -- it merges and the merged scan
+# reports the issue. A DRAFT is where it fails: a draft never merges, so the merged scan never picks the
+# issue up and the open channel says `do not merge` in its own title. A draft claims only through its
+# `issue-<N>` branch and GitHub's closing link, never a body sentence -- #143 measured a body mention
+# freezing an issue from a pull request that would never deliver it. A draft on `issue-<N>` that is the
+# only claim and never merges hides #N with no end: #241 and #284 (11 Nov) were that silence's first
+# measurement, and `#291`'s "#241 is not in the queue" read that silence as a verdict. So: named, not
+# swallowed -- a sentence on stderr, and no row, because a row is an offer and #277 measured its price.
+# An issue a NON-draft names, or one GitHub says an open pull request closes (`closing_issues`), is
+# excluded -- tombstone vs work not yet ready. Nothing here changes a class or a verdict.
 draft_only_map=$(jq -cn --argjson prs "$pr_json" --argjson closing_refs "$closing_json" --argjson live_closing "$closing_issues" '
   [ $prs[] | . as $p
     | (([ $p.number as $q | $closing_refs[] | select(.n == $q) | .c[] ]
@@ -467,6 +452,13 @@ fi
 draft_hidden=''
 draft_hidden_count=0
 
+# The open-body read (#165): the diversion arm below judges a drop verdict in a pull request's body as
+# well as its title, and the projection carries the title only -- this is the read the claim channel
+# makes, served from pr-bodies.json in the fixtures. Fail-open: a refused read costs one pass of body
+# diversion while the title arm still fires -- degradation, not the #139 silent absence.
+open_bodies=$(gh pr list --state open --limit "$FACTORY_DISPO_WINDOW" --json number,body 2>/dev/null) || { printf 'triage: the open-pull-request body read failed, so a drop verdict recorded only in a body is not diverted this pass; the title arm still fires (#165)\n' >&2; open_bodies=''; }
+drop_numbers=$(printf '%s' "$open_bodies" | jq -r --arg v "$FACTORY_DROP_VOCAB" '.[] | select((.body // "") | test($v; "i")) | .number' 2>/dev/null || printf '')
+
 rows=''
 
 # Fields are separated by U+001F, not by a tab, and it is not cosmetics. `read` treats every
@@ -481,7 +473,7 @@ rows=''
 # to name the `draft` column, so a variable called `pr_labels` here would make a column list decide a
 # class in the eyes of a rule that exists to stop a marker doing it in fact. The marker test lives a
 # hundred lines away from here and can only ever answer `parked`.
-while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_state updated oid checks pr_marker_names; do
+while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_state updated oid checks pr_marker_names rollup_n; do
 	[ -n "${number:-}" ] || continue
 	if [ -n "$ONLY_PR" ] && [ "$ONLY_PR" != "$number" ]; then continue; fi
 
@@ -489,6 +481,14 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 
 	if [ "$draft" = "true" ]; then
 		rows+="$(emit pr "$number" draft "marked draft" "$branch" "$issue")"$'\n'
+		continue
+	fi
+
+	# An OPEN drop record (#165): the verdict -- close it without merging -- is already recorded on the
+	# pull request, in its title or its body, and the conflict arm would otherwise machine-resolve it and
+	# the queue dispatch resolution ticks against a recorded verdict. Parked = reported, not worked.
+	if printf '%s' "$title" | grep -qiE "$FACTORY_DROP_VOCAB" || { [ -n "$drop_numbers" ] && grep -qx "$number" <<<"$drop_numbers"; }; then
+		rows+="$(emit pr "$number" parked "$FACTORY_DISPO_MARK$number] open drop record: the verdict on this pull request is to close it without merging; it is not a branch to resolve" "$branch" "$issue")"$'\n'
 		continue
 	fi
 
@@ -543,11 +543,9 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 			  else "\(.user.login // "someone") at \(if .commit_id then (.commit_id[0:7]) else "an unreadable commit" end)"
 			  end' 2>/dev/null || printf '')
 	# The program is `$JQ_REQUESTED_LIST` (common.sh), shared with the poke's own read-back so the two
-	# cannot disagree about who holds a request. It counts `teams[]` as well as `users[]`, because that
-	# is where a request addressed to a team lands -- and a row that called one `needs_reviewer` would
-	# hand it back to the poke every FACTORY_REVIEW_POKES for a request that is already outstanding.
-	# The `team:` prefix is what makes the detail column say who was asked instead of blending a team
-	# into a list of logins.
+	# cannot disagree about who holds a request. It counts `teams[]` as well as `users[]`, because a
+	# team request lands there -- a row that called one `needs_reviewer` would re-poke it every
+	# FACTORY_REVIEW_POKES. The `team:` prefix says who was asked instead of blending a team into logins.
 	requested=$(api_get "pulls/$number/requested_reviewers" "$JQ_REQUESTED_LIST" '')
 
 	# Two mergeability answers describe the world; anything else describes the read. `UNKNOWN` is
@@ -564,7 +562,9 @@ while IFS=$'\x1f' read -r number title branch draft decision mergeable merge_sta
 	# what is blocked here is the read.
 	case "$mergeable" in
 	CONFLICTING)
-		rows+="$(emit pr "$number" conflict "$mergeable/$merge_state; checks $checks" "$branch" "$issue")"$'\n'
+		checks_note="checks $checks"
+		if [ "$rollup_n" = "0" ]; then checks_note="checks none run -- a conflicting branch never runs CI, so the empty rollup is not a pass"; fi
+		rows+="$(emit pr "$number" conflict "$mergeable/$merge_state; $checks_note" "$branch" "$issue")"$'\n'
 		continue
 		;;
 	MERGEABLE) : ;;
@@ -1124,7 +1124,7 @@ unjudged_count=0
 # branch a human left there, and that branch is normally an open PR anyway.
 current_branch=$(git -C "$FACTORY_DIR" symbolic-ref --short -q HEAD || printf '')
 # The closed-unmerged read (#134): the disposition half of the branch scan. A branch whose drop
-# verdict is already recorded -- a pull request closed unmerged whose body carries the verdict, at
+# verdict is already recorded -- a pull request closed unmerged whose body or title carries the verdict, at
 # the branch's CURRENT head -- is dispositioned, not stranded, and the scan's job is to say so
 # rather than offer it for yet another assessment. The verdict vocabulary is the one the dispatched
 # units themselves write (#544-#548's bodies on parental-lockout all carry it); the head-unchanged
@@ -1132,17 +1132,17 @@ current_branch=$(git -C "$FACTORY_DIR" symbolic-ref --short -q HEAD || printf ''
 # (#139): every ordinary row below takes `$FACTORY_DISPO_UNREAD_MARK` and the dispatch loop refuses
 # it -- the fail-open re-armed the very loop #134 was filed to end. A marked row is work refused.
 closed_json=$(gh pr list --state closed --limit "$FACTORY_DISPO_WINDOW" \
-	--json number,body,state,mergedAt,headRefName,headRefOid 2>/dev/null || printf '')
+	--json number,title,body,state,mergedAt,headRefName,headRefOid 2>/dev/null || printf '')
 if [ -z "$closed_json" ]; then
 	printf 'triage: closed pull requests unreadable; no branch is reported dispositioned and none is dispatched this pass (#139)\n' >&2
 	closed_json='[]'; dispo_unreadable=1
 fi
-dispo_map=$(printf '%s' "$closed_json" | jq -c '
+dispo_map=$(printf '%s' "$closed_json" | jq -c --arg v "$FACTORY_DROP_VOCAB" '
   [ .[]
     | select((.mergedAt // "") == "")
     | select((.state // "CLOSED") != "MERGED")
     | select((.headRefName // "") != "")
-    | select((.body // "") | test("should be dropped|close without merging|do not merge"; "i"))
+    | select(((.body // "") + " " + (.title // "")) | test($v; "i"))
     | {branch: .headRefName, pr: .number, oid: .headRefOid}
   ]
   | group_by(.branch)
