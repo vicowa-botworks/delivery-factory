@@ -99,7 +99,7 @@ h606_plant() {
 	# br-dispo-moved now stands one commit past it: that gap is the whole of (c). #608 closed
 	# at tipA, #609 at tip2 where br-two stands: the newest number names (b2).
 	jq -n --arg o1 "$tip1" --arg o2 "$tip2" --arg o3 "$tip3" --arg o4 "$tip4" --arg oA "$tipA" \
-		'[{number: 604, state: "CLOSED", mergedAt: null, headRefName: "br-dispo", headRefOid: $o1, body: "**The work inside should be dropped.** Close without merging, per the disposition recorded in D-0111. Do not merge."}, {number: 605, state: "CLOSED", mergedAt: null, headRefName: "br-dispo-moved", headRefOid: $o1, body: "The work inside should be dropped; close without merging."}, {number: 606, state: "CLOSED", mergedAt: null, headRefName: "br-novocab", headRefOid: $o3, body: "Superseded by a later pull request. See the linked issue for the context."}, {number: 607, state: "MERGED", mergedAt: "2026-12-13T00:00:00Z", headRefName: "br-mergedonly", headRefOid: $o4, body: "The work inside should be dropped."}, {number: 608, state: "CLOSED", mergedAt: null, headRefName: "br-two", headRefOid: $oA, body: "The work inside should be dropped; close without merging."}, {number: 609, state: "CLOSED", mergedAt: null, headRefName: "br-two", headRefOid: $o2, body: "The work inside should be dropped. Close without merging."}]' \
+		'[{number: 604, title: "WIP on the dropped work", state: "CLOSED", mergedAt: null, headRefName: "br-dispo", headRefOid: $o1, body: "**The work inside should be dropped.** Close without merging, per the disposition recorded in D-0111. Do not merge."}, {number: 605, title: "More WIP on the dropped work", state: "CLOSED", mergedAt: null, headRefName: "br-dispo-moved", headRefOid: $o1, body: "The work inside should be dropped; close without merging."}, {number: 606, title: "A superseded attempt", state: "CLOSED", mergedAt: null, headRefName: "br-novocab", headRefOid: $o3, body: "Superseded by a later pull request. See the linked issue for the context."}, {number: 607, title: "The merged-only specimen", state: "MERGED", mergedAt: "2026-12-13T00:00:00Z", headRefName: "br-mergedonly", headRefOid: $o4, body: "The work inside should be dropped."}, {number: 608, title: "Two verdicts, first attempt", state: "CLOSED", mergedAt: null, headRefName: "br-two", headRefOid: $oA, body: "The work inside should be dropped; close without merging."}, {number: 609, title: "Two verdicts, second attempt", state: "CLOSED", mergedAt: null, headRefName: "br-two", headRefOid: $o2, body: "The work inside should be dropped. Close without merging."}]' \
 		>"$branch_fix/pr-closed.json" || return 1
 	return 0
 }
@@ -258,7 +258,7 @@ claim_leg 'a refused read fails closed on every row' h606_refused_read_fails_clo
 # the shim refuses them first and the read lands on the unread-read branch (g) pins.
 h606_refused_scan_fails_closed() {
 	local bak=$work/c606-payload.bak
-	printf '[{"number": 1, "state": "CLOSED", "mergedAt": null, "headRefName": "br-dispo", "headRefOid": "0000000000000000000000000000000000000000", "body": 42}]' \
+	printf '[{"number": 1, "title": "a title", "state": "CLOSED", "mergedAt": null, "headRefName": "br-dispo", "headRefOid": "0000000000000000000000000000000000000000", "body": 42}]' \
 		>"$branch_fix/pr-closed.json"
 	branch_rows >/dev/null
 	if ! grep -qF 'closed-PR disposition scan refused' "$branch_err"; then
