@@ -487,10 +487,14 @@ def self_test():
     if not rules_from({"bash": {"rm -r*": "deny"}, "question": "deny"}):
         fails.append("dict form: a config-shaped `permission` object parsed as no rules")
 
-    # 7: the config's one tool-level denial.
+    # 7: the config's two tool-level denials.
     if config_tool_rule("question") != "deny":
         fails.append("the config does not deny the `question` tool (it reads %r), so a tick can stall "
                      "on an answer nobody will give" % config_tool_rule("question"))
+    if config_tool_rule("subagent") != "deny":
+        fails.append("the config does not deny the `subagent` tool (it reads %r), so a factory child "
+                     "runs under its own permissions and carries denied commands past the boundary "
+                     "(#167, measured 31 Dec 2026)" % config_tool_rule("subagent"))
 
     # 8: the Makefile guard, both ways -- a commented step with an intact continuation is the shape that
     # passed round three.
@@ -683,14 +687,21 @@ def main():
     if not any(want == "allow" for _, want, _ in COMMANDS):
         problems.append("the allow-list is empty, so an over-reaching deny list would pass here")
 
-    # The one denial that is a tool rule rather than a command pattern. It is the denial the harness
+    # The denials that are tool rules rather than command patterns. `question` is the one the harness
     # depends on most -- a `question` in a headless run holds a worktree until the ceiling kills it,
     # with no reason recorded -- and it is invisible to everything above, because it never matches a
-    # command string.
+    # command string. `subagent` is the second, denied for the same structural reason (#167): a child
+    # runs under its own resolved permissions, so the boundary this file measures has a hole no
+    # command row can close.
     question = [r for r in rules if r["tool"] == "question"]
     if not any(r.get("effect") == "deny" for r in question):
         problems.append('the `question` tool is not denied (%s), so a tick can still stall on an '
                         'answer nobody will give' % (question or "no rule for it"))
+    subagent = [r for r in rules if r["tool"] == "subagent"]
+    if not any(r.get("effect") == "deny" for r in subagent):
+        problems.append('the `subagent` tool is not denied (%s), so a factory child runs under its own '
+                        'permissions and carries denied commands past the boundary (#167, measured 31 '
+                        'Dec 2026)' % (subagent or "no rule for it"))
 
     if problems:
         print("check-denies: %d problem(s) against the ruleset %s (%s) resolves for agent %r "

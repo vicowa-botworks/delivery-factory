@@ -40,6 +40,10 @@
 		"factory": {
 			"description": "One unit of delivery work, unattended: implement, verify, open the pull request. Never merge.",
 			"permission": {
+				// The child-launch tool, denied whole (#167, 31 Dec 2026, v2.7.0): a child runs under
+				// ITS OWN resolved permissions, not this table, so the measured bypass carried a refused
+				// command past the boundary. TOOL rule, as `question`. The record: H-0528.
+				"subagent": "deny",
 				// The tool that stops a headless session dead. It "pauses execution and presents
 				// the question to the user", and `opencode run` renders no question UI, so a tick
 				// that calls it holds its worktree until the wall-clock ceiling kills it -- with no
@@ -58,10 +62,9 @@
 				// rule the bash permission check evaluates.
 				"question": "deny",
 				"bash": {
-					// The catch-all first, the denials after it: rules are matched in order and the
-					// last match wins, so a `deny` placed before `*` would be erased by it. This
-					// line says out loud what `--auto` already does, and the entries under it are
-					// the exceptions.
+					// The catch-all first, the denials after it: rules are matched in order and the last match wins, so a
+					// `deny` placed before `*` would be erased by it. This line says out loud what `--auto` already does,
+					// and the entries under it are the exceptions.
 					"*": "allow",
 					// Merging is `factory.sh`'s job: it re-reads reviewDecision, mergeable,
 					// mergeStateStatus and every check from the API immediately before merging, and
@@ -114,26 +117,23 @@
 					// with `pr ready`, so the literal twin that systemctl and rm need does not apply
 					// here, the same reason `* pr merge*` and `* pr review*` carry no twin (#56).
 					"* pr ready*": "deny",
-					// A push of a branch is expected and is how a tick's work survives it. These are
-					// the push shapes that destroy other people's work. Each one is written with a
-					// leading `* ` because the pattern matches the whole command line, and a leading
-					// literal would miss `git -C /some/tree push --force` -- the form this harness
-					// uses constantly, and the reason the previous list was not merely mis-keyed.
+					// A push of a branch is expected and is how a tick's work survives it. These are the push shapes that
+					// destroy other people's work. Each one is written with a leading `* ` because the pattern matches the
+					// whole command line, and a leading literal would miss `git -C /some/tree push --force` -- the form
+					// this harness uses constantly, and the reason the previous list was not merely mis-keyed.
 					"* push --force*": "deny",
 					"* push -f*": "deny",
 					"* push --delete*": "deny",
 					"* push origin main*": "deny",
 					"* push origin master*": "deny",
-					// The dependency rule (#856): a `require` line is the user's decision, full stop.
-					// Both spellings, because `go get x` opens with the program and `GOTOOLCHAIN=… go
-					// get x` does not.
+					// The dependency rule (#856): a `require` line is the user's decision, full stop. Both spellings,
+					// because `go get x` opens with the program and `GOTOOLCHAIN=… go get x` does not.
 					"* go get*": "deny",
 					"go get*": "deny",
-					// A release is a public act, and this repository publishes from a tag. `git tag` with any argument
-					// is a create, move or delete; `git tag` alone only lists, so the pattern wants the
-					// space. The broad form `* tag*` was rejected deliberately: it also denies
-					// `git describe --tags`, which the packaging gate runs, and a deny that breaks the
-					// gate teaches the next tick to route around denies.
+					// A release is a public act, and this repository publishes from a tag. `git tag` with any argument is
+					// a create, move or delete; `git tag` alone only lists, so the pattern wants the space. The broad form
+					// `* tag*` was rejected deliberately: it also denies `git describe --tags`, which the packaging gate
+					// runs, and a deny that breaks the gate teaches the next tick to route around denies.
 					"* tag *": "deny",
 					"* release create*": "deny",
 					"* release delete*": "deny",
