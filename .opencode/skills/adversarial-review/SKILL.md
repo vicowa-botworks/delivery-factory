@@ -32,7 +32,7 @@ Collect, and paste into the subagent prompt (it has no memory of this session):
 
 ## 2. Attack
 
-Spawn a `general` subagent (foreground) with an explicitly adversarial brief. Do not summarise your
+Spawn the `reviewer` subagent (read-only by its own permission table, `.opencode/agents/reviewer.md`) with an explicitly adversarial brief -- the retired predecessor read "Spawn a `general` subagent (foreground) with an explicitly adversarial brief", naming an unrestricted child and a mode v2 does not have (#168). Do not summarise your
 own intent favourably — hand it the ticket and let it decide whether the code delivers it.
 
 Ask for a table of findings: `severity (blocker/major/minor) | file:line | claim | why it is wrong |
