@@ -380,17 +380,72 @@ def invocation_problems(recipe):
     return problems
 
 
-def config_tool_rule(tool):
+def strip_jsonc_comments(text):
+    """The config's bytes with `//` and block comments removed, string contents untouched.
+
+    The tool-rule witness reads the file with a regex, and a regex does not know what a comment is: a
+    rule commented out still carries its literal, and a witness that reads through the comment
+    documenting a rule's absence is no witness -- measured 31 Dec in #167's review round, where the
+    blind control that commented out `question` left the file-level gate green. Strings are tracked so
+    a `//` inside a value is not mistaken for a comment opener.
+    """
+    out = []
+    i, n = 0, len(text)
+    in_string = False
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if in_string:
+            out.append(c)
+            if c == "\\" and nxt:
+                out.append(nxt)
+                i += 2
+                continue
+            if c == '"':
+                in_string = False
+            i += 1
+            continue
+        if c == '"':
+            in_string = True
+            out.append(c)
+            i += 1
+            continue
+        if c == "/" and nxt == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if c == "/" and nxt == "*":
+            i += 2
+            while i < n - 1 and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def config_tool_rule(tool, text=None):
     """The effect the config writes for a whole tool, or None if it writes no rule for it.
 
     `question` is denied as a tool, not as a command pattern, so it is invisible to every command row in
     this file -- and it is the denial the harness needs most, because a `question` in a headless run
     holds a worktree until the ceiling kills it with no reason recorded. Read from the file so the
     self-test can assert it on a box with no CLI at all.
+
+    Comments are stripped first, and more than one occurrence reads as ambiguity rather than the last
+    one: without the strip a commented-out rule reads as present (measured, above), and without the
+    guard a later agent block or a quoted literal lets `found[-1]` answer for a rule the factory agent
+    does not carry -- the planned per-agent allow-list (#168) is the change that arms the second half.
+    `text` is injectable so the self-test can mutate the reader itself.
     """
-    with open(CONFIG, encoding="utf-8") as handle:
-        text = handle.read()
-    found = re.findall(r'"%s"[ \t]*:[ \t]*"(deny|allow|ask)"' % re.escape(tool), text)
+    if text is None:
+        with open(CONFIG, encoding="utf-8") as handle:
+            text = handle.read()
+    found = re.findall(r'"%s"[ \t]*:[ \t]*"(deny|allow|ask)"' % re.escape(tool),
+                       strip_jsonc_comments(text))
+    if len(found) > 1:
+        return "ambiguous:%d-occurrences" % len(found)
     return found[-1] if found else None
 
 
@@ -487,10 +542,37 @@ def self_test():
     if not rules_from({"bash": {"rm -r*": "deny"}, "question": "deny"}):
         fails.append("dict form: a config-shaped `permission` object parsed as no rules")
 
-    # 7: the config's one tool-level denial.
+    # 7: the config's tool-level denials.
     if config_tool_rule("question") != "deny":
         fails.append("the config does not deny the `question` tool (it reads %r), so a tick can stall "
                      "on an answer nobody will give" % config_tool_rule("question"))
+    if config_tool_rule("subagent") != "deny":
+        fails.append("the config does not deny the `subagent` tool (it reads %r), so a tick can hand "
+                     "a child the commands this table denies -- a child resolves under its own "
+                     "rules, not this one's" % config_tool_rule("subagent"))
+    if config_tool_rule("execute") != "deny":
+        fails.append("the config does not deny the `execute` tool (it reads %r), so a tick can reach "
+                     "the opencode namespace through Code Mode -- session.create and the rest -- and "
+                     "raise a default-agent session" % config_tool_rule("execute"))
+    if config_tool_rule("opencode_session_create") != "deny":
+        fails.append("the config does not deny `opencode_session_create` (it reads %r), so a tick can "
+                     "create a default-agent session directly -- the same namespace Code Mode "
+                     "reaches, and a direct tool beside it" % config_tool_rule("opencode_session_create"))
+
+    # 7b: the reader itself, mutated -- the three ways a file-level witness can be wrong. A rule
+    # present must read deny; a commented-out rule must read nothing, because a regex does not know
+    # what a comment is and the blind control that commented out `question` left this gate green
+    # until the strip landed; a second occurrence must read as ambiguity rather than the last one,
+    # which is the mask a later agent block or a quoted literal arms.
+    if config_tool_rule("question", '{"question": "deny"}') != "deny":
+        fails.append("reader-mutation: a rule present in the text did not read deny")
+    if config_tool_rule("question", '// "question": "deny"\n{}') is not None:
+        fails.append("reader-mutation: a commented-out rule read as present, so the file witness can "
+                     "be masked by the very comment documenting the rule's absence")
+    if config_tool_rule("question", '{"question": "deny", "subagent": "deny", "question": "allow"}') \
+            != "ambiguous:2-occurrences":
+        fails.append("reader-mutation: a second occurrence did not read as ambiguity, so found[-1] "
+                     "would answer for a rule the factory agent does not carry")
 
     # 8: the Makefile guard, both ways -- a commented step with an intact continuation is the shape that
     # passed round three.
@@ -683,14 +765,34 @@ def main():
     if not any(want == "allow" for _, want, _ in COMMANDS):
         problems.append("the allow-list is empty, so an over-reaching deny list would pass here")
 
-    # The one denial that is a tool rule rather than a command pattern. It is the denial the harness
-    # depends on most -- a `question` in a headless run holds a worktree until the ceiling kills it,
-    # with no reason recorded -- and it is invisible to everything above, because it never matches a
-    # command string.
+    # The four denials that are tool rules rather than command patterns, and invisible to everything
+    # above because they never match a command string. `question` is the one the harness depends on
+    # most -- a `question` in a headless run holds a worktree until the ceiling kills it, with no
+    # reason recorded; `subagent` is the one a child's own ruleset defeats -- a child resolves under
+    # its own permissions, so a denied command run through a `general` child is an ALLOW the
+    # parent's table never sees (measured end-to-end 31 Dec 2026, #167); `execute` and
+    # `opencode_session_create` are the Code Mode and direct-tool handles onto that same
+    # namespace, each measured raising a default-agent session after the door before it closed
+    # (H-0528 measurements 6 and 7), so every one of the four is witnessed in both gates.
     question = [r for r in rules if r["tool"] == "question"]
     if not any(r.get("effect") == "deny" for r in question):
         problems.append('the `question` tool is not denied (%s), so a tick can still stall on an '
                         'answer nobody will give' % (question or "no rule for it"))
+    subagent = [r for r in rules if r["tool"] == "subagent"]
+    if not any(r.get("effect") == "deny" for r in subagent):
+        problems.append('the `subagent` tool is not denied (%s), so a tick can launch a child whose '
+                        'own resolved rules carry the commands this table denies'
+                        % (subagent or "no rule for it"))
+    execute = [r for r in rules if r["tool"] == "execute"]
+    if not any(r.get("effect") == "deny" for r in execute):
+        problems.append('the `execute` tool is not denied (%s), so a tick can reach the opencode '
+                        'namespace through Code Mode and raise a default-agent session'
+                        % (execute or "no rule for it"))
+    osc = [r for r in rules if r["tool"] == "opencode_session_create"]
+    if not any(r.get("effect") == "deny" for r in osc):
+        problems.append('the `opencode_session_create` tool is not denied (%s), so a tick can create '
+                        'a default-agent session directly -- the same namespace Code Mode reaches'
+                        % (osc or "no rule for it"))
 
     if problems:
         print("check-denies: %d problem(s) against the ruleset %s (%s) resolves for agent %r "

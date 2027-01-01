@@ -168,7 +168,47 @@
 					// afternoon. Measured the same week this line was added.
 					"* worktree remove*": "deny",
 					"* worktree move*": "deny"
-				}
+				},
+				// Subagents are denied beside `question`, and for a reason this file's own
+				// philosophy states: the boundary is bounded here, not left to hoping the model
+				// behaves. A child does not inherit this table -- it runs under ITS OWN resolved
+				// rules, and the `general` child resolves allow-all with none of the denials
+				// above. Measured end-to-end on v2.7.0, 31 Dec 2026, in this agent's own dispatch
+				// shape (--standalone --auto, the MCP fence): the tick launched a `general` child
+				// told to run `systemctl --user is-system-running`, denied to the parent by
+				// `* systemctl*` and `systemctl*` outright, and the child ran it and reported the
+				// output back. The same route carries `gh pr merge`, a force-push, `rm -rf` and
+				// `go get` with the tick's credentials, so "a tick cannot merge at all" (H-0006)
+				// held only while the subagent tool did not exist. Denying the tool returns the
+				// tick to exactly that measured state. A read-only `reviewer` child agent
+				// (edit/shell/question denied, allow-listed here per agent) is the enabling
+				// option; it is parked as #167's open half, a permission grant on the harness,
+				// not shipped with this rule. `scripts/check-denies.py` pins this rule beside
+				// `question` in both its self-test and its live ruleset check.
+				"subagent": "deny",
+				// Execute is denied for the same reason, one mechanism over: Code Mode was the
+				// other door to an unbound child. Measured 31 Dec 2026 (#167's probe run, after
+				// this table denied the subagent tool): a tick called `execute` with
+				// `tools.opencode.session.create` and a session WAS created under the default
+				// agent -- `build`, which resolves allow-all with no shell denial -- in the
+				// tick's own worktree. This rule closes the Code Mode handle on that route and
+				// on the `opencode:///api/...` fetch route v2.7.0 graduated, which Code Mode is
+				// the only gate for; the same namespace is ALSO exposed as direct tools beside
+				// Code Mode, and that handle needed the rule below (measured the same day). No
+				// tick workflow reads this tool: the skill is bash, git, gh and make, and
+				// denying it costs the tick nothing it was ever asked to do.
+				"execute": "deny",
+				// And the same namespace is exposed as direct tools beside Code Mode, which is
+				// where this third rule comes from, measured 31 Dec 2026 (#167's probe run):
+				// with `execute` denied above, the tick still held `opencode_session_create`
+				// directly, and a forced call created a session -- `ses_d31056022ffe` -- in the
+				// tick's own worktree with the prompt delivered, under the default agent that
+				// resolves allow-all. Denying the tool that was measured to carry the bypass;
+				// the rest of the session namespace (interrupt, move, prompt, rename -- the
+				// runtime's own enumeration, H-0528 measurement 8) creates no session and runs
+				// no command; `prompt` needs a live session id and delivers text to it, the
+				// cross-session class recorded in H-0528, not shipped against here.
+				"opencode_session_create": "deny"
 			}
 		}
 	}

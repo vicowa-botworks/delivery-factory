@@ -2579,8 +2579,8 @@ patterns. A pattern written at the top level is read as an **action**, and no to
 named after a shell command, so `--auto` approves the command anyway: measured with the same entry both
 ways, flat `gh pr merge 999999` ran, nested under `bash` it returned `Permission denied: shell`. Check
 the keying of any copy of this harness with `opencode debug agents --standalone` -- every rule must
-come back as `"action": "shell"` with the pattern in `resource` (H-0013). Without `--standalone` the
-CLI answers from a running server's startup config, which is a different question.
+come back as `"action": "shell"` with the pattern in `resource` (H-0013). The flag is still accepted
+on v2.7.0; measured 31 Dec, the plain form answered byte-identically from disk.
 
 Spelling matters the same way, and getting it wrong is quieter. The matcher globs the **whole** parsed
 command line, so a pattern that opens on a literal only matches a command that opens on that literal.
