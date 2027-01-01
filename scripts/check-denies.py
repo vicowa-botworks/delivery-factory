@@ -199,13 +199,18 @@ def rules_from(container):
     return found
 
 
-def agent_entry(data):
-    """The `factory` entry inside whatever `debug agent`/`debug agents` printed, or None."""
+def agent_entry(data, agent=None):
+    """The `<agent>` entry inside whatever `debug agent`/`debug agents` printed, or None.
+
+    `agent` defaults to the factory agent; the reviewer child (#168, H-0530) is resolved through
+    the same reader so the live check asks the CLI about the one child the table allow-lists.
+    """
+    agent = agent or AGENT
     for entry in data if isinstance(data, list) else [data]:
         if not isinstance(entry, dict):
             continue
-        if entry.get("id") not in (None, AGENT) or entry.get("name") not in (None, AGENT):
-            if entry.get("id") != AGENT and entry.get("name") != AGENT:
+        if entry.get("id") not in (None, agent) or entry.get("name") not in (None, agent):
+            if entry.get("id") != agent and entry.get("name") != agent:
                 continue
         for key in ("permissions", "permission"):
             if key in entry:
@@ -213,8 +218,11 @@ def agent_entry(data):
     return None
 
 
-def resolved_rules():
+def resolved_rules(agent=None):
     """The agent's rules as the CLI resolves them, or None if the CLI would not say.
+
+    `agent` defaults to the factory agent; the reviewer child (#168, H-0530) goes through the
+    same path, so the live check reads the child's table the way a tick's spawn would meet it.
 
     `--standalone` first, on every verb, because it is the only form that resolves the config from
     disk: without it the CLI asks a running server, and a server answers from the config it loaded at
@@ -229,9 +237,10 @@ def resolved_rules():
     citation, like a pattern, has to resolve on somebody else's machine. If only the server-backed
     form answers, `main` compares the answer against this file and refuses to call it a pass.
     """
+    agent = agent or AGENT
     attempts = []
     for extra in (["--standalone"], []):
-        attempts.append([BINARY, "debug", "agent", AGENT] + extra)
+        attempts.append([BINARY, "debug", "agent", agent] + extra)
         attempts.append([BINARY, "debug", "agents"] + extra)
     answered = False
     for argv in attempts:
@@ -246,7 +255,7 @@ def resolved_rules():
             data = json.loads(proc.stdout)
         except (json.JSONDecodeError, ValueError):
             continue
-        rules = agent_entry(data)
+        rules = agent_entry(data, agent)
         if rules is not None:
             return rules, "--standalone" in argv, True
     return None, False, answered
@@ -436,7 +445,8 @@ def config_tool_rule(tool, text=None):
     Comments are stripped first, and more than one occurrence reads as ambiguity rather than the last
     one: without the strip a commented-out rule reads as present (measured, above), and without the
     guard a later agent block or a quoted literal lets `found[-1]` answer for a rule the factory agent
-    does not carry -- the planned per-agent allow-list (#168) is the change that arms the second half.
+    does not carry -- the per-agent allow-list (#168) shipped as the `subagent` table beside the bare
+    rules, and a later agent block is the second half this guard keeps ready.
     `text` is injectable so the self-test can mutate the reader itself.
     """
     if text is None:
@@ -447,6 +457,90 @@ def config_tool_rule(tool, text=None):
     if len(found) > 1:
         return "ambiguous:%d-occurrences" % len(found)
     return found[-1] if found else None
+
+
+SUBAGENT_TOOL = "subagent"
+# The one child the table allow-lists, and the door family its own table must close (#168, H-0530):
+# the H-0528 measurements are the reason each of these five is on the list -- `edit` and the shell
+# tool are the write-and-run doors a `general` child carried, `question` is the headless stall, and
+# `execute`/`opencode_session_create` are the Code Mode and direct-tool handles onto the session
+# namespace (measurements 6 and 7). The shell tool has two names across releases, exactly as the
+# `bash`/`shell` duality at the foot of this file, so the reader below accepts either.
+REVIEWER_FILE = os.path.join(ROOT, ".opencode", "agents", "reviewer.md")
+REVIEWER_DENIALS = ("edit", "bash", "question", "execute", "opencode_session_create")
+
+
+def config_subagent_table(text=None):
+    """The subagent allow-list as the config writes it: {child: effect}, or None if it writes none.
+
+    The #168 grant (H-0530) replaced a bare `"subagent": "deny"` with a table -- `*` deny first,
+    the one child after it, last match wins -- and the table is what the self-test and the live
+    check both read: a bare deny answers None here, so the witness cannot mistake the rule it
+    replaced for the grant. Comments are stripped for the same reason `config_tool_rule` strips
+    them, and `text` is injectable so the self-test can mutate the reader itself.
+    """
+    if text is None:
+        with open(CONFIG, encoding="utf-8") as handle:
+            text = handle.read()
+    text = strip_jsonc_comments(text)
+    head = re.search(r'"%s"[ \t]*:[ \t]*\{' % re.escape(SUBAGENT_TOOL), text)
+    if not head:
+        return None
+    depth, i, end = 0, head.end() - 1, len(text)
+    while i < len(text):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                end = i
+                break
+        i += 1
+    pairs = re.findall(r'"([^"]+)"[ \t]*:[ \t]*"(deny|allow|ask)"', text[head.end():end])
+    return dict(pairs) if pairs else None
+
+
+def reviewer_file_problems(text=None, path=None):
+    """The read-only reviewer child's own file, as one list of sentences, or [] when it holds.
+
+    The file is the second half of the #168 grant: the config's table names the child, this file
+    is what makes the named child read-only -- `mode: subagent` plus the five denials of the
+    H-0528 door family in its own `permission` front matter. Read from the file so the self-test
+    and CI can witness it on a box with no CLI at all; `text` is injectable so the self-test can
+    mutate the file itself.
+    """
+    if text is None:
+        path = path or REVIEWER_FILE
+        try:
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError as exc:
+            return ["the reviewer agent file %s cannot be read (%s), so the one child the "
+                    "subagent table allow-lists has no agent behind it"
+                    % (os.path.relpath(path, ROOT), exc)]
+    problems = []
+    front = re.match(r"^---\n(.*?)\n---\n", text, re.S)
+    if not front:
+        return ["the reviewer agent file has no front matter, so the CLI resolves neither its "
+                "mode nor its permission table"]
+    front = front.group(1)
+    mode = re.search(r"^mode:[ \t]*(\S+)", front, re.M)
+    if not mode or mode.group(1) != "subagent":
+        problems.append("the reviewer agent is not `mode: subagent` (it reads %r), so the child "
+                        "resolves as an agent a person drives, not the reviewer the skill spawns"
+                        % (mode.group(1) if mode else None))
+    perm = re.search(r"^permission:[ \t]*\n((?:[ \t]+\S.*\n?)+)", front, re.M)
+    if not perm:
+        return problems + ["the reviewer agent file has no `permission` block, so its table is "
+                           "whatever the CLI defaults to, not the five denials it claims"]
+    for tool in REVIEWER_DENIALS:
+        row = re.search(r"^[ \t]+%s:[ \t]*(\S+)" % re.escape(tool), perm.group(1), re.M)
+        if not row or row.group(1) != "deny":
+            problems.append("the reviewer agent's own table does not deny %s (it reads %r), so "
+                            "the child can carry a door the `general` child carried on 31 Dec "
+                            "(H-0528) and the allow-list re-opens"
+                            % (tool, row.group(1) if row else None))
+    return problems
 
 
 def synthetic_rulesets():
@@ -546,10 +640,22 @@ def self_test():
     if config_tool_rule("question") != "deny":
         fails.append("the config does not deny the `question` tool (it reads %r), so a tick can stall "
                      "on an answer nobody will give" % config_tool_rule("question"))
-    if config_tool_rule("subagent") != "deny":
-        fails.append("the config does not deny the `subagent` tool (it reads %r), so a tick can hand "
-                     "a child the commands this table denies -- a child resolves under its own "
-                     "rules, not this one's" % config_tool_rule("subagent"))
+    # 7a: the subagent allow-list (#168, H-0530), in both directions. The bare deny this replaced
+    # kept every child out by shutting the tool whole; the table opens the tool onto exactly one
+    # read-only child, and neither half holds without the other: a table without the `*` row binds
+    # nothing (under `--auto` every un-denied child is an allowed one), and a table without the
+    # `reviewer` row refuses the one spawn the adversarial-review skill exists to make.
+    sub = config_subagent_table()
+    if not sub or sub.get("*") != "deny":
+        fails.append("the subagent table does not carry the `*` deny (it reads %r), so the "
+                     "allow-list does not bind and every un-denied child runs under --auto" % (sub,))
+    if not sub or sub.get("reviewer") != "allow":
+        fails.append("the subagent table does not allow the `reviewer` child (it reads %r), so "
+                     "the adversarial-review skill's spawn is refused by the grant that made it "
+                     "possible" % (sub,))
+    if config_tool_rule(SUBAGENT_TOOL) is not None:
+        fails.append("the config still writes a bare `%s` tool rule beside the table, so the "
+                     "resolved surface carries two answers for one tool" % SUBAGENT_TOOL)
     if config_tool_rule("execute") != "deny":
         fails.append("the config does not deny the `execute` tool (it reads %r), so a tick can reach "
                      "the opencode namespace through Code Mode -- session.create and the rest -- and "
@@ -573,6 +679,53 @@ def self_test():
             != "ambiguous:2-occurrences":
         fails.append("reader-mutation: a second occurrence did not read as ambiguity, so found[-1] "
                      "would answer for a rule the factory agent does not carry")
+
+    # 7b-2: the subagent table reader itself, mutated -- the four ways a file-level witness of the
+    # #168 grant can be wrong. The shipped table must parse; a table missing the `*` row must parse
+    # as itself (so the case above sees the missing deny rather than the reader swallowing it); the
+    # bare deny that the grant replaced must read as no table at all, or the witness cannot tell the
+    # two apart; and a commented-out table must read as absent, the same mask that kept `question`
+    # green until the strip landed.
+    if config_subagent_table('{"subagent": {"*": "deny", "reviewer": "allow"}}') \
+            != {"*": "deny", "reviewer": "allow"}:
+        fails.append("table-reader-mutation: the shipped table shape did not parse, so the witness "
+                     "above reads nothing about the config it claims to pin")
+    if config_subagent_table('{"subagent": {"reviewer": "allow"}}') != {"reviewer": "allow"}:
+        fails.append("table-reader-mutation: a table without the `*` row did not parse as itself, so "
+                     "the missing-deny case above cannot see it")
+    if config_subagent_table('"subagent": "deny"') is not None:
+        fails.append("table-reader-mutation: the bare deny form parsed as a table, so the witness "
+                      "cannot tell the grant from the rule it replaced")
+    if config_subagent_table('// "subagent": {"*": "deny", "reviewer": "allow"}') is not None:
+        fails.append("table-reader-mutation: a commented-out table read as present, the same mask "
+                      "the `question` witness needed the strip for")
+
+    # 7c: the read-only reviewer child's own file -- the second half of the grant. The shipped file
+    # must satisfy the witness, and dropping one of its two claims (a denial row, the mode) must
+    # redden it, or the file is documentation and not the boundary.
+    try:
+        with open(REVIEWER_FILE, encoding="utf-8") as handle:
+            reviewer_text = handle.read()
+    except OSError:
+        reviewer_text = ""
+    if reviewer_file_problems(text=reviewer_text):
+        fails.append("the reviewer agent file does not satisfy the witness -- %s"
+                     % reviewer_file_problems(text=reviewer_text))
+    no_question = re.sub(r"^[ \t]*question:[ \t]*deny[ \t]*\n", "", reviewer_text, flags=re.M)
+    if no_question == reviewer_text:
+        fails.append("reviewer-mutation: the file carries no `question: deny` row to mutate, so "
+                      "this case asserts nothing")
+    elif not reviewer_file_problems(text=no_question):
+        fails.append("reviewer-mutation: dropping the child's `question` denial left the witness "
+                      "green, so the file is documentation and not the boundary")
+    no_mode = re.sub(r"^mode:[ \t]*subagent[ \t]*\n", "", reviewer_text, flags=re.M)
+    if no_mode == reviewer_text:
+        fails.append("reviewer-mutation: the file carries no `mode: subagent` row to mutate, so "
+                      "this case asserts nothing")
+    elif not reviewer_file_problems(text=no_mode):
+        fails.append("reviewer-mutation: dropping `mode: subagent` left the witness green, so the "
+                      "child resolves as an agent a person drives and the skill's spawn has nothing "
+                      "to meet")
 
     # 8: the Makefile guard, both ways -- a commented step with an intact continuation is the shape that
     # passed round three.
@@ -765,24 +918,46 @@ def main():
     if not any(want == "allow" for _, want, _ in COMMANDS):
         problems.append("the allow-list is empty, so an over-reaching deny list would pass here")
 
-    # The four denials that are tool rules rather than command patterns, and invisible to everything
-    # above because they never match a command string. `question` is the one the harness depends on
-    # most -- a `question` in a headless run holds a worktree until the ceiling kills it, with no
-    # reason recorded; `subagent` is the one a child's own ruleset defeats -- a child resolves under
-    # its own permissions, so a denied command run through a `general` child is an ALLOW the
-    # parent's table never sees (measured end-to-end 31 Dec 2026, #167); `execute` and
-    # `opencode_session_create` are the Code Mode and direct-tool handles onto that same
-    # namespace, each measured raising a default-agent session after the door before it closed
-    # (H-0528 measurements 6 and 7), so every one of the four is witnessed in both gates.
+    # The tool rules that are not command patterns, invisible to everything above because they
+    # never match a command string. `question` is the one the harness depends on most -- a
+    # `question` in a headless run holds a worktree until the ceiling kills it, with no reason
+    # recorded; `execute` and `opencode_session_create` are the Code Mode and direct-tool handles
+    # onto the child namespace, each measured raising a default-agent session after the door
+    # before it closed (H-0528 measurements 6 and 7). `subagent` was the fourth of those four --
+    # a bare deny, because a child resolves under its own permissions and a denied command run
+    # through a `general` child is an ALLOW the parent's table never sees (measured end-to-end
+    # 31 Dec 2026, #167) -- and since #168 it is the per-child allow-list checked below instead:
+    # the same door, opened onto exactly one read-only child, pinned in both directions here and
+    # in the self-test.
     question = [r for r in rules if r["tool"] == "question"]
     if not any(r.get("effect") == "deny" for r in question):
         problems.append('the `question` tool is not denied (%s), so a tick can still stall on an '
                         'answer nobody will give' % (question or "no rule for it"))
-    subagent = [r for r in rules if r["tool"] == "subagent"]
-    if not any(r.get("effect") == "deny" for r in subagent):
-        problems.append('the `subagent` tool is not denied (%s), so a tick can launch a child whose '
-                        'own resolved rules carry the commands this table denies'
-                        % (subagent or "no rule for it"))
+    # The subagent allow-list (#168, H-0530), in both directions on the resolved rules: the `*`
+    # row still refuses every child but the one allow-listed, and the `reviewer` row resolves, so
+    # the spawn the adversarial-review skill makes is not refused by the grant that made it
+    # possible.
+    for child, want, why in (("general", "deny", "the unrestricted child the bare deny kept out"),
+                             ("build", "deny", "an un-listed child is refused, not merely unlisted"),
+                             ("reviewer", "allow", "the one child the skill spawns")):
+        got = verdict(rules, SUBAGENT_TOOL, child)
+        if got != want:
+            problems.append('the resolved subagent rules answer %s for child %r, wanted %s -- %s'
+                            % (got.upper(), child, want.upper(), why))
+    # And the one child a tick may spawn is read-only, measured on the CLI a tick would meet: its
+    # own resolved table denies the H-0528 door family, so the child cannot carry what the
+    # `general` child carried on 31 Dec. The CLI is already resolved above -- a child that does
+    # not resolve here is a failure, not a skip.
+    child_rules, _, _ = resolved_rules("reviewer")
+    if child_rules is None:
+        problems.append('the CLI would not resolve the `reviewer` child that the subagent table '
+                        'allow-lists, so the adversarial-review skill\'s spawn has no agent behind it')
+    else:
+        for tool in REVIEWER_DENIALS:
+            names = TOOLS if tool in TOOLS else (tool,)
+            if not any(r["tool"] in names and r["effect"] == "deny" for r in child_rules):
+                problems.append('the resolved `reviewer` child does not deny %s, so it can carry a '
+                                'door the `general` child carried on 31 Dec (H-0528)' % tool)
     execute = [r for r in rules if r["tool"] == "execute"]
     if not any(r.get("effect") == "deny" for r in execute):
         problems.append('the `execute` tool is not denied (%s), so a tick can reach the opencode '
