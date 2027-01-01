@@ -40,11 +40,11 @@ after a shell command, so `--auto` approves the command anyway. Measured both wa
 same entry: flat, `gh pr merge 999999` ran; nested under `bash`, the same call came back
 `Permission denied: shell`. Check your own keying before you credit a deny rule with stopping
 anything -- `opencode debug agents --standalone` must show every rule as `"action": "shell"` with the
-pattern in `resource`, never as the pattern in `action`. `--standalone` is not decoration: without it
-the CLI answers from a running server's startup config, so a rule you just wrote, and a rule you just
-broke, both read as whatever was true when that server started. Here that is checked for you --
-`scripts/check-denies.py`, run by `make verify`, asserts both spellings of every denial and a short
-allow-list against what the CLI resolves, and refuses a pattern nothing witnesses.
+pattern in `resource`, never as the pattern in `action`. Measured 31 Dec on v2.7.0: `--standalone`
+is still accepted, and the plain form answered byte-identically -- the warning that it reads a
+server's startup config did not reproduce. Here that is checked for you -- `scripts/check-denies.py`,
+run by `make verify`, asserts both spellings of every denial and a short allow-list against what
+the CLI resolves, and refuses a pattern nothing witnesses.
 
 Two things that table is not. It is not a prefix list: a pattern is matched against the whole parsed
 command line, anchored at both ends, which is why the push rules here read `* push --force*` and would
