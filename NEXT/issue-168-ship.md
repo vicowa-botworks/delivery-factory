@@ -10,6 +10,7 @@
 ## What is still owed
 
 - The next tick that runs the adversarial-review skill exercises the grant end-to-end in anger for the first time; if the spawn surface misbehaves there, the measurements in H-0530 are the baseline to compare against.
+- The delegation route the adversarial review found and the tick reproduced before dispositioning: the reviewer child's own `subagent` surface carries no deny rule -- the built-in allow-all governs under last-match-wins -- so factory -> reviewer -> `general` carries commands one level down; the probe ran `id` through a grandchild (uid 1000, sudo group). Recorded open, not fixed in-unit: filed as #172 with the receipts and the proposed sixth denial (`subagent: deny` plus its witness), labeled `question` for a human word; this branch corrects its three overstated claims to the measured state instead.
 - Carried forward from NEXT/issue-168.md (the escalation wave), still true: the shell route to an unbound child (`opencode run --agent build "<denied>"`, `bash -c "<denied>"`) stays open by the table's own design -- closing it is a boundary decision the maintainer owns; the remaining session verbs (`interrupt`, `move`, `prompt`, `rename`) stay in the tick's runtime, none creating a session.
 
 ## Constraints a stranger would break

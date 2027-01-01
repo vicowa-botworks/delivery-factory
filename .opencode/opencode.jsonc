@@ -185,11 +185,20 @@
 				// child told to run `systemctl --user is-system-running`, denied to the parent
 				// by `* systemctl*` and `systemctl*` outright, and the child ran it and
 				// reported the output back. The same route carries `gh pr merge`, a force-push,
-				// `rm -rf` and `go get` with the tick's credentials. `reviewer` is read-only by
-				// its own table -- edit, bash, question, execute and opencode_session_create
-				// all denied, the H-0528 door family closed in the child -- so the one child a
-				// tick may spawn cannot carry any of it. The grant itself, allow-listing a
-				// child into a table that had denied every child, is a permission change on the
+				// `rm -rf` and `go get` with the tick's credentials. `reviewer` carries the five
+				// denials the receipts measured -- edit, bash, question, execute and
+				// opencode_session_create all resolve deny, structurally: those tools are absent
+				// from the child's toolset, not runtime-refused. The family is closed for those
+				// five; the child's own `subagent` surface is NOT denied -- no rule in its table,
+				// so the built-in `*/*: allow` governs under last-match-wins (measured 1 Jan 2027
+				// on the shipping bytes, `opencode debug agents --standalone`) -- and a probe
+				// proved the route open end-to-end: a reviewer child spawned `general`, which ran
+				// `id` (uid 1000, sudo group) -- a command this table denies outright, carried one
+				// level down, H-0528 door-1's mechanism at the next layer. That is recorded, not
+				// fixed here: the human's word named the five-denial child, a sixth denial is a
+				// permission change on the harness outside a unit, and the gap is filed as #172
+				// with the probe's receipts and the proposed fix. The grant itself, allow-listing
+				// a child into a table that had denied every child, is a permission change on the
 				// harness: the class AGENTS.md keeps outside a unit, escalated as H-0529 and
 				// answered by the human on #168 ("Go with option 1", 1 Jan 2027), which is the
 				// authority this rule ships under. `scripts/check-denies.py` pins both halves,
